@@ -142,9 +142,14 @@ async function exercise() {
   const base = `/api/campaigns/${campaign.id}`;
   const second = `/api/campaigns/${other.id}`;
   const members = base + "/admin/members";
+  const {campaign: personal} = await reader("/api/campaigns", {body:{...settings, name:"Player chronicle"}});
+  await owner(`/api/campaigns/${personal.id}/pages`, {status:404});
+  await owner("/api/admin/users", {method:"PATCH", body:{action:"set-campaign-membership", userId:1, campaignId:personal.id, role:"gm"},status:403});
   const added = await owner(members, { body: { email: player.login, role: "player" } });
   const userId = added.members.find(member => member.email === player.login).userId;
-  assert.deepEqual((await reader("/api/campaigns")).campaigns.map(row => row.id), [campaign.id]);
+  const listed = (await reader("/api/campaigns")).campaigns;
+  assert.deepEqual(listed.map(row => row.id).sort(), [campaign.id,personal.id].sort());
+  assert.equal(listed.find(row => row.id === campaign.id).repo, "");
 
   const page = { name: visible, category: "npc", visibility: "players" };
   await owner(second + "/pages", { body: { ...page, content: secret } });
@@ -152,6 +157,15 @@ async function exercise() {
   const created = await owner(base + "/pages", { body: { ...page, content: `Public lore [[${secret}]]\n:::gm\n${secret}\n:::` } });
   assert.equal(created.slug, visible);
   const detail = "/pages/" + encodeURIComponent(visible);
+  // Warm the manager graph, then verify both invalidation and role isolation.
+  assert.ok(JSON.stringify(await owner(base + "/graph")).includes(secret));
+  const original = (await owner(base + detail)).page;
+  const edit = {sha:original.sha,frontmatter:{...original.frontmatter,summary:"Changed summary"},content:original.content};
+  await owner(base + detail, {method:"PUT",body:edit});
+  assert.ok(JSON.stringify(await owner(base + "/graph")).includes("Changed summary"));
+  await owner(base + detail, {method:"PUT",body:{...edit,content:"stale"},status:409});
+  await owner(base + detail, {method:"DELETE",status:428});
+  await owner(base + "/imports/foundry", {body:{},status:404});
   await reader(second + detail, { status: 404 });
   await reader(base + "/pages/" + secret, { status: 404 });
   for (const suffix of ["/admin/members", "/export", detail + "/history"]) {
@@ -182,6 +196,13 @@ async function exercise() {
   await start();
   assert.ok((await reader(base + detail)).page.content.includes("Public lore"));
   await mobile(campaign.id);
+  await owner(members,{method:"PATCH", body:{userId,role:"gm"}});
+  assert.ok(JSON.stringify(await reader(base + "/graph")).includes(secret));
+  await reader(base + "/export",{status:403});
+  await reader(members,{method:"PATCH",body:{userId,role:"owner"},status:403});
+  await reader(members,{body:{email:"new@example.test",role:"player",createAccount:true,name:"New"},status:403});
+  await owner(members,{method:"PATCH", body:{userId,role:"player"}});
+  assert.ok(!JSON.stringify(await reader(base + "/graph")).includes(secret));
   await owner(members, { method: "DELETE", body: { userId } });
   await reader(base + detail, { status: 404 });
   await reader(base + "/graph", { status: 404 });

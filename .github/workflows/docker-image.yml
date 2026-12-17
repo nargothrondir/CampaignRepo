@@ -62,13 +62,23 @@ jobs:
             const db = require("better-sqlite3")(process.env.CAMPAIGNREPO_DB, {readonly: true})
             if (!db.prepare("SELECT 1 FROM users WHERE email=? AND isAdmin=1").get("ci@example.test")) process.exit(1)
           '
+          docker compose stop
+          docker compose run --rm --no-deps -T campaignrepo sh -ec '
+            age-keygen -o /tmp/key 2>/dev/null
+            node scripts/backup.mjs backup "$(age-keygen -y /tmp/key)" /tmp/backup.age
+            node scripts/backup.mjs verify-backup /tmp/key /tmp/backup.age
+            mkdir /tmp/recovered /tmp/db
+            export CAMPAIGNREPO_DB=/tmp/db/db CAMPAIGNREPO_ROOT=/tmp/recovered
+            node scripts/backup.mjs restore /tmp/key /tmp/backup.age
+            test -e /tmp/recovered/.ci-marker
+          '
       - name: Scan the exact tested image without sharing the Docker socket
         run: |
           docker image save "$(docker compose images -q campaignrepo)" -o "$RUNNER_TEMP/image.tar"
-          docker run --rm --cap-drop ALL --security-opt=no-new-privileges \
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
             -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+            --cache-dir /tmp/trivy image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
       - name: Stop disposable test services
         if: always()
         run: docker compose down --volumes

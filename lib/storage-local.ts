@@ -22,6 +22,20 @@ function mimeFromPath(p: string): string | undefined {
   return map[ext];
 }
 
+// Preserve directory order without opening a campaign's entire media library at once.
+async function mapFiles<T, R>(items: T[], read: (item: T) => Promise<R>) {
+  const output: R[] = [];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor++;
+      output[index] = await read(items[index]);
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(8, items.length)}, worker));
+  return output;
+}
+
 export class LocalFolderAdapter implements StorageAdapter {
   readonly isLocal = true;
   private readonly observed = new Map<string, string>();
@@ -94,19 +108,17 @@ export class LocalFolderAdapter implements StorageAdapter {
       const full = this.resolve(dir);
       try {
         const entries = (await fs.readdir(full, { withFileTypes: true })).filter(e => !e.name.startsWith(".campaignrepo-tmp-"));
-        return Promise.all(
-          entries.map(async (entry) => {
-            const entryPath = `${dir}/${entry.name}`;
-            const checked = this.resolve(entryPath);
-            if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
-            try {
-              const bytes = await fs.readFile(checked);
-              return { name: entry.name, path: entryPath, sha: this.remember(entryPath, bytes), type: "file", size: bytes.length };
-            } catch {
-              return { name: entry.name, path: entryPath, sha: "", type: "file" };
-            }
-          })
-        );
+        return mapFiles(entries, async (entry) => {
+          const entryPath = `${dir}/${entry.name}`;
+          const checked = this.resolve(entryPath);
+          if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
+          try {
+            const bytes = await fs.readFile(checked);
+            return { name: entry.name, path: entryPath, sha: this.remember(entryPath, bytes), type: "file", size: bytes.length };
+          } catch {
+            return { name: entry.name, path: entryPath, sha: "", type: "file" };
+          }
+        });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
         throw e;
@@ -119,20 +131,16 @@ export class LocalFolderAdapter implements StorageAdapter {
       const full = this.resolve(dir);
       try {
         const entries = (await fs.readdir(full, { withFileTypes: true })).filter(e => !e.name.startsWith(".campaignrepo-tmp-"));
-        return Promise.all(
-          entries
-            .filter((e) => e.name.endsWith(extension) && !e.isDirectory())
-            .map(async (entry) => {
-              const filePath = `${dir}/${entry.name}`;
-              const checked = this.resolve(filePath);
-              try {
-                const text = await fs.readFile(checked, "utf-8");
-                return { name: entry.name, path: filePath, sha: this.remember(filePath, text), text };
-              } catch {
-                return { name: entry.name, path: filePath, sha: "", text: null };
-              }
-            })
-        );
+        return mapFiles(entries.filter(e => e.name.endsWith(extension) && !e.isDirectory()), async (entry) => {
+          const filePath = `${dir}/${entry.name}`;
+          const checked = this.resolve(filePath);
+          try {
+            const text = await fs.readFile(checked, "utf-8");
+            return { name: entry.name, path: filePath, sha: this.remember(filePath, text), text };
+          } catch {
+            return { name: entry.name, path: filePath, sha: "", text: null };
+          }
+        });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
         throw e;
