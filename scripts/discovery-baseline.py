@@ -1,4 +1,5 @@
 """Linux, Python 3.11+. Run from an isolated build as described in docs/performance.md."""
+import argparse
 import base64
 import http.client
 import io
@@ -22,12 +23,15 @@ server = Path(".next/standalone/server.js").resolve(strict=True)
 
 
 @contextmanager
-def instance(root, db):
+def instance(root, db, campaigns=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(PATH=os.environ["PATH"], HOME=str(root), HOSTNAME="127.0.0.1",
                PORT=str(port), NEXT_TELEMETRY_DISABLED="1", CAMPAIGNREPO_DB=str(db))
+    if campaigns:
+        env.update(CAMPAIGNREPO_ROOT=str(campaigns), APP_URL=f"http://127.0.0.1:{port}",
+                   CAMPAIGNREPO_IMPORTS="1")
     started = clock()
     proc = subprocess.Popen(["node", server], env=env)
     cookie = ""
@@ -39,7 +43,7 @@ def instance(root, db):
         try:
             conn.request("GET" if data is None else "POST", path,
                          None if data is None else json.dumps(data),
-                         {"Content-Type": "application/json", "Cookie": cookie})
+                         {"Content-Type": "application/json", "Cookie": cookie, "Origin": f"http://127.0.0.1:{port}"})
             res = conn.getresponse()
             body = res.read()
             ms = (clock() - begin) * 1000
@@ -106,19 +110,36 @@ def quantiles(times):
     return [sorted(times)[math.ceil(len(times) * p) - 1] for p in (.5, .95)]
 
 
-def run(root, n):
+def run(root, n, foundation=False, paced_seconds=90):
     print("fixture", n)
     db = root / "live.sqlite"
     password = secrets.token_hex()
     api = "/api/campaigns/1"
     page = api + "/pages/Entry-1"
     search = "/api/search?campaignId=1&q=district1"
-    with instance(root, db) as (proc, req):
-        req("/api/auth/login", dict(login="admin", password="admin"))
-        req("/api/auth/change-password", dict(currentPassword="admin", newPassword=password))
-        folder = root / "city"
-        req("/api/campaigns", dict(mode="local", name="City", localPath=str(folder), gameType="Custom"))
+    login = "operator@example.test" if foundation else "admin"
+    campaigns = None
+    if foundation:
+        campaigns = root / "campaigns"
+        campaigns.mkdir()
+        with instance(root, db, campaigns) as (_, req):
+            subprocess.run(["node", "scripts/operator.mjs", "bootstrap", login],
+                           env=dict(PATH=os.environ["PATH"], HOME=str(root), CAMPAIGNREPO_DB=str(db)),
+                           input=password.encode(), check=True)
+            req("/api/auth/login", dict(login=login, password=password))
+            created = req("/api/campaigns", dict(mode="local", name="City", gameType="Custom"))
+            folder = campaigns / json.loads(created[1])["campaign"]["repo"]
+        # External edits are only supported with the application stopped.
         seed(folder, n)
+    with instance(root, db, campaigns) as (proc, req):
+        if foundation:
+            req("/api/auth/login", dict(login=login, password=password))
+        else:
+            req("/api/auth/login", dict(login="admin", password="admin"))
+            req("/api/auth/change-password", dict(currentPassword="admin", newPassword=password))
+            folder = root / "city"
+            req("/api/campaigns", dict(mode="local", name="City", localPath=str(folder), gameType="Custom"))
+            seed(folder, n)
         before = resources(proc)
         time.sleep(10)
         report(proc, before, "idle")
@@ -139,19 +160,29 @@ def run(root, n):
             times = list(pool.map(lambda i: req((page, search)[i % 2])[0], range(80)))
         print("mixed_ms", quantiles(times))
         report(proc, before, "mixed")
-        if n == 2500:
+        if n == 2500 and paced_seconds:
             before = resources(proc)
             times = []
-            while clock() - before[0] < 90:
+            while clock() - before[0] < paced_seconds:
                 times.append(req((page, search)[len(times) % 2])[0])
                 time.sleep(.1)
             print("paced_ms", len(times), quantiles(times))
             report(proc, before, "paced")
         actors = [dict(_id=f"{i:016}", name=f"Visitor {i}", type="npc",
                        system=dict(description=dict(value="A stranger enters. " * 12))) for i in range(n // 5)]
-        ms, body = req(api + "/imports/foundry-actors", dict(json=actors))
-        assert json.loads(body)["created"] == len(actors)
-        print("import_ms", ms)
+        if foundation:
+            begin = clock()
+            for i in range(0, len(actors), 50):
+                batch = dict(version=1, worldId="city", kind="Actor", documents=actors[i:i+50])
+                path = api + "/imports/foundry"
+                preview = json.loads(req(path, dict(batch, action="preview"))[1])
+                applied = json.loads(req(path, dict(batch, action="apply", review=preview["review"]))[1])
+                assert applied["applied"] and len(applied["items"]) == len(batch["documents"])
+            print("reviewed_import_ms", round((clock() - begin) * 1000, 2))
+        else:
+            ms, body = req(api + "/imports/foundry-actors", dict(json=actors))
+            assert json.loads(body)["created"] == len(actors)
+            print("import_ms", ms)
         ms, archive = req(api + "/export")
         print("zip_ms", ms, "bytes", len(archive), resources(proc)[2])
         ms, bundle = req(api + "/export?format=json")
@@ -161,6 +192,10 @@ def run(root, n):
         report(proc, before, "post_load")
         print("live_db_bytes", sum(p.stat().st_size for p in root.glob("live.sqlite*")))
     restored = root / "recovered"
+    recovered_root = None
+    if foundation:
+        recovered_root = restored
+        restored = recovered_root / folder.name
     shutil.copytree(folder, restored)
     files = {str(f.relative_to(folder)): f for f in folder.rglob("*") if f.is_file()}
     assert all(f.read_bytes() == (restored / path).read_bytes() for path, f in files.items())
@@ -195,8 +230,8 @@ def run(root, n):
         dest.execute("UPDATE campaigns SET localPath=? WHERE id=1", (str(restored),))
     src.close()
     dest.close()
-    with instance(root, backup) as (_, req):
-        req("/api/auth/login", dict(login="admin", password=password))
+    with instance(root, backup, recovered_root) as (_, req):
+        req("/api/auth/login", dict(login=login, password=password))
         count = json.loads(req(api + "/search-index", {})[1])["count"]
         assert count >= n + len(actors)
         assert json.loads(req(search)[1])["results"]
@@ -208,9 +243,15 @@ def run(root, n):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Enable Python assertions for verification")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--foundation", action="store_true", help="Use operator bootstrap and reviewed Foundry batches")
+    parser.add_argument("--sizes", nargs="+", type=int, choices=(50, 500, 2500), default=(50, 500, 2500))
+    parser.add_argument("--paced-seconds", type=int, default=90)
+    args = parser.parse_args()
+    print("foundation", args.foundation, "paced_seconds", args.paced_seconds)
     passed = []
-    for size in (50, 500, 2500):
+    for size in args.sizes:
         with tempfile.TemporaryDirectory() as path:
-            passed.append(run(Path(path), size))
+            passed.append(run(Path(path), size, args.foundation, args.paced_seconds))
     if not all(passed):
         raise SystemExit("ZIP verification failed, see individual results")
