@@ -69,6 +69,7 @@ export function recordSuccess(keys: string[]): void {
 
 /** Best-effort client IP from proxy headers, for use as a throttle key. */
 export function clientIp(req: Request): string {
+  if (process.env.TRUST_PROXY !== "1") return "local";
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0].trim() || "unknown";
   return req.headers.get("x-real-ip") || "unknown";

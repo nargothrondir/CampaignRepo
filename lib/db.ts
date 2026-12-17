@@ -1,3 +1,4 @@
+import { mayManageMember } from "@/lib/permissions";
 import { migrate } from "@/lib/migrations";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
@@ -73,27 +74,34 @@ function hashApiToken(token: string) {
 }
 
 /** Mint a personal access token for MCP/API use. Returns the plaintext once. */
-export function createApiToken(userId: number, name: string): { id: number; name: string; token: string } {
+export function createApiToken(userId: number, name: string, campaignId: number, scope: "read" | "write" = "read"): { id: number; name: string; token: string } {
+  const role = getCampaignRole(userId, campaignId);
+  if (!role || (scope === "write" && role === "player")) throw new Error("Forbidden");
   const label = name.trim() || "MCP token";
   const token = `crepo_${crypto.randomBytes(24).toString("hex")}`;
-  const info = db.prepare("INSERT INTO api_tokens (userId, name, tokenHash) VALUES (?, ?, ?)").run(userId, label, hashApiToken(token));
+  const info = db.prepare("INSERT INTO api_tokens (userId,name,tokenHash,campaignId,scope,expiresAt) VALUES (?,?,?,?,?,datetime('now','+30 days'))").run(userId,label,hashApiToken(token),campaignId,scope);
   return { id: Number(info.lastInsertRowid), name: label, token };
 }
 
 export function listApiTokens(userId: number): ApiToken[] {
-  return db.prepare("SELECT id, name, createdAt, lastUsedAt FROM api_tokens WHERE userId = ? ORDER BY createdAt DESC").all(userId) as ApiToken[];
+  return db.prepare("SELECT id, name, createdAt, lastUsedAt, campaignId, scope, expiresAt FROM api_tokens WHERE userId = ? ORDER BY createdAt DESC").all(userId) as ApiToken[];
 }
 
 export function revokeApiToken(userId: number, id: number) {
   db.prepare("DELETE FROM api_tokens WHERE id = ? AND userId = ?").run(id, userId);
 }
 
-export function getUserByApiToken(token: string): User | null {
+export function getUserByApiToken(token: string) {
   const hash = hashApiToken(token);
-  const row = db.prepare("SELECT users.* FROM api_tokens JOIN users ON users.id = api_tokens.userId WHERE api_tokens.tokenHash = ? AND users.disabled = 0").get(hash);
+  const row = db.prepare(`SELECT u.*, t.campaignId, t.scope FROM api_tokens t
+    JOIN users u ON u.id=t.userId
+    JOIN campaign_memberships m ON m.userId=u.id AND m.campaignId=t.campaignId
+    WHERE t.tokenHash=? AND u.disabled=0 AND u.mustChangePassword=0 AND t.expiresAt>CURRENT_TIMESTAMP
+      AND (t.scope='read' OR (t.scope='write' AND m.role IN ('gm','owner')))`).get(hash) as
+    (User & { campaignId: number; scope: "read" | "write" }) | undefined;
   if (!row) return null;
-  db.prepare("UPDATE api_tokens SET lastUsedAt = CURRENT_TIMESTAMP WHERE tokenHash = ?").run(hash);
-  return publicUser(row);
+  db.prepare("UPDATE api_tokens SET lastUsedAt=CURRENT_TIMESTAMP WHERE tokenHash=?").run(hash);
+  return { ...publicUser(row)!, campaignId: row.campaignId, scope: row.scope };
 }
 
 export function getUserAiSettings(userId: number): AiConfig {
@@ -378,7 +386,10 @@ export function setUserCampaignMembership(userId: number, campaignId: number, ro
 export function setUserDisabled(adminUserId: number, userId: number, disabled: boolean) {
   if (adminUserId === userId && disabled) throw new Error("You cannot disable your own account.");
   db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
-  if (disabled) db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
+  if (disabled) {
+    db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
+    db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
+  }
 }
 
 export function setUserAdmin(adminUserId: number, userId: number, isAdmin: boolean) {
@@ -558,25 +569,34 @@ export function listCampaignMembers(userId: number, campaignId: number): Campaig
     .all(campaignId) as CampaignMembership[];
 }
 
-export function addCampaignMember(adminUserId: number, campaignId: number, email: string, role: CampaignRole) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const user = db.prepare("SELECT id FROM users WHERE lower(email) = lower(?)").get(email) as { id: number } | undefined;
-  if (!user) throw new Error("No CampaignRepo account exists for that email.");
-  db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(campaignId, user.id, role);
+function requireMemberPermission(actorId: number, campaignId: number, targetId: number, next?: CampaignRole) {
+  if (!mayManageMember(getCampaignRole(actorId, campaignId), getCampaignRole(targetId, campaignId), next)) {
+    throw new Error("Forbidden");
+  }
 }
 
-export function updateCampaignMember(adminUserId: number, campaignId: number, memberUserId: number, role: CampaignRole) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const existing = getCampaignRole(memberUserId, campaignId);
-  if (existing === "owner" && role !== "owner") throw new Error("Owners cannot be demoted in the MVP.");
-  db.prepare("UPDATE campaign_memberships SET role = ? WHERE campaignId = ? AND userId = ?").run(role, campaignId, memberUserId);
+export function addCampaignMember(actorId: number, campaignId: number, email: string, role: CampaignRole) {
+  if (!canManageCampaign(actorId, campaignId)) throw new Error("Forbidden");
+  const user = db.prepare("SELECT id FROM users WHERE lower(email)=lower(?) AND disabled=0").get(email) as { id: number } | undefined;
+  if (!user) throw new Error("No active account exists for that email.");
+  requireMemberPermission(actorId, campaignId, user.id, role);
+  if (getCampaignRole(user.id, campaignId)) throw new Error("Already a member");
+  db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,?)").run(campaignId,user.id,role);
 }
 
-export function removeCampaignMember(adminUserId: number, campaignId: number, memberUserId: number) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const existing = getCampaignRole(memberUserId, campaignId);
-  if (existing === "owner") throw new Error("Owners cannot be removed in the MVP.");
-  db.prepare("DELETE FROM campaign_memberships WHERE campaignId = ? AND userId = ?").run(campaignId, memberUserId);
+export function updateCampaignMember(actorId: number, campaignId: number, targetId: number, role: CampaignRole) {
+  requireMemberPermission(actorId, campaignId, targetId, role);
+  db.prepare("UPDATE campaign_memberships SET role=? WHERE campaignId=? AND userId=?").run(role,campaignId,targetId);
+}
+
+export function removeCampaignMember(actorId: number, campaignId: number, targetId: number) {
+  requireMemberPermission(actorId, campaignId, targetId);
+  db.transaction(() => {
+    for (const table of ["api_tokens", "notifications", "page_watches", "campaign_memberships"]) {
+      db.prepare(`DELETE FROM ${table} WHERE campaignId=? AND userId=?`).run(campaignId,targetId);
+    }
+    db.prepare("UPDATE campaign_invites SET revokedAt=CURRENT_TIMESTAMP WHERE campaignId=? AND createdBy=?").run(campaignId,targetId);
+  })();
 }
 
 export function getMemberGroups(campaignId: number, userId: number): string[] {
@@ -585,13 +605,13 @@ export function getMemberGroups(campaignId: number, userId: number): string[] {
 }
 
 export function setMemberGroups(adminUserId: number, campaignId: number, memberUserId: number, groups: string[]) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
+  requireMemberPermission(adminUserId, campaignId, memberUserId);
   db.prepare("UPDATE campaign_memberships SET groups = ? WHERE campaignId = ? AND userId = ?").run(JSON.stringify(groups), campaignId, memberUserId);
 }
 
 /**
  * Single-owner transfer: make `newOwnerUserId` the campaign owner and demote any
- * current owner to GM. Authorization (current owner OR global admin) is enforced
+ * current owner to GM. Authorization (current owner) is enforced
  * by the caller — never expose this to a plain GM. The new owner must already be
  * a member of the campaign.
  */
@@ -608,7 +628,7 @@ export function transferCampaignOwnership(campaignId: number, newOwnerUserId: nu
 }
 
 export function createCampaignInvite(adminUserId: number, campaignId: number, role: Exclude<CampaignRole, "owner">) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
+  if (!mayManageMember(getCampaignRole(adminUserId,campaignId), null, role)) throw new Error("Forbidden");
   const token = `invite_${crypto.randomBytes(24).toString("hex")}`;
   const info = db
     .prepare("INSERT INTO campaign_invites (campaignId, token, role, createdBy) VALUES (?, ?, ?, ?)")
@@ -653,7 +673,9 @@ export function acceptCampaignInvite(userId: number, token: string) {
   const invite = getCampaignInvite(token);
   if (!invite || invite.revokedAt || invite.acceptedAt) throw new Error("Invite is no longer active.");
   const tx = db.transaction(() => {
-    db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(invite.campaignId, userId, invite.role);
+    requireMemberPermission(invite.createdBy, invite.campaignId, userId, invite.role);
+    if (getCampaignRole(userId, invite.campaignId)) throw new Error("Already a member");
+    db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,?)").run(invite.campaignId,userId,invite.role);
     db.prepare("UPDATE campaign_invites SET acceptedAt = CURRENT_TIMESTAMP, acceptedBy = ? WHERE id = ?").run(userId, invite.id);
   });
   tx();
@@ -719,11 +741,11 @@ export function createNotifications(userIds: number[], campaignId: number | null
 }
 
 export function listNotifications(userId: number, limit = 30): Notification[] {
-  return db.prepare("SELECT * FROM notifications WHERE userId = ? ORDER BY createdAt DESC LIMIT ?").all(userId, limit) as Notification[];
+  return db.prepare("SELECT * FROM notifications WHERE userId = ? AND EXISTS (SELECT 1 FROM campaign_memberships m WHERE m.userId=notifications.userId AND m.campaignId=notifications.campaignId AND m.role IN ('owner','gm')) ORDER BY createdAt DESC LIMIT ?").all(userId, limit) as Notification[];
 }
 
 export function countUnreadNotifications(userId: number): number {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND readAt IS NULL").get(userId) as { n: number };
+  const row = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND readAt IS NULL AND EXISTS (SELECT 1 FROM campaign_memberships m WHERE m.userId=notifications.userId AND m.campaignId=notifications.campaignId AND m.role IN ('owner','gm'))").get(userId) as { n: number };
   return row.n;
 }
 
