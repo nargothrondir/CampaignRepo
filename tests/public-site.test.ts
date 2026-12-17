@@ -40,6 +40,17 @@ describe("public site quests", () => {
     expect(storageMock.getTextFile).not.toHaveBeenCalled();
   });
 
+  it("accepts metadata-only remote listings only with a matching file revision", async () => {
+    storageMock = {
+      isLocal: false,
+      listDirectoryTextFiles: async () => [{ name: "a.md", path: "wiki/pages/a.md", text: null, sha: "1" }],
+      getTextFile: vi.fn(async () => ({ sha: "1", text: "---\nvisibility: players\napprovalStatus: approved\n---\nHello" }))
+    };
+    expect((await loadPublicPages(makeCampaign()))[0].content).toBe("Hello");
+    storageMock.getTextFile.mockResolvedValue({ sha: "2", text: "stale" });
+    await expect(loadPublicPages(makeCampaign())).rejects.toThrow("Inconsistent");
+  });
+
   it("does not fall back to the search index during an outage", async () => {
     storageMock = { listDirectoryTextFiles: vi.fn(async () => { throw new Error("offline"); }) };
     await expect(loadPublicPages(makeCampaign())).rejects.toThrow("offline");

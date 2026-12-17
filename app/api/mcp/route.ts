@@ -213,7 +213,7 @@ async function dispatch(req: Request, body: RpcRequest) {
         { name: "get_page", description: "Read a wiki page by slug.", inputSchema: obj({ campaignId, slug: { type: "string" } }, ["campaignId", "slug"]) },
         { name: "create_page", description: "Create a wiki page (lands as unapproved for GM review).", inputSchema: obj({ campaignId, name: { type: "string" }, category: { type: "string", enum: [...categoryIds] }, content: { type: "string", description: "Markdown body. :::gm blocks are GM-only." } }, ["campaignId", "name"]) },
         { name: "create_pages", description: "Create up to 50 unapproved drafts in a single commit.", inputSchema: obj({ campaignId, pages: { type: "array", description: "Pages to create.", items: { type: "object", properties: { name: { type: "string" }, category: { type: "string", enum: [...categoryIds] }, content: { type: "string", description: "Markdown body. :::gm blocks are GM-only." } }, required: ["name"] } } }, ["campaignId", "pages"]) },
-        { name: "propose_page_update", description: "Update a page (lands as unapproved for GM review).", inputSchema: obj({ campaignId, slug: { type: "string" }, expectedSha: { type: "string" }, content: { type: "string" }, frontmatter: { type: "object", additionalProperties: true } }, ["campaignId", "slug", "expectedSha"]) },
+        { name: "propose_page_update", description: "Revise a private, unapproved draft using its current revision.", inputSchema: obj({ campaignId, slug: { type: "string" }, expectedSha: { type: "string" }, content: { type: "string" }, frontmatter: { type: "object", additionalProperties: true } }, ["campaignId", "slug", "expectedSha"]) },
         { name: "list_templates", description: "List campaign templates grouped by game type.", inputSchema: obj({ campaignId }, ["campaignId"]) },
         { name: "list_media", description: "List uploaded campaign media and Markdown links.", inputSchema: obj({ campaignId }, ["campaignId"]) },
         { name: "get_campaign_graph", description: "Return relationship graph and timeline data.", inputSchema: obj({ campaignId }, ["campaignId"]) },
@@ -250,6 +250,9 @@ async function dispatch(req: Request, body: RpcRequest) {
       const page = parsePage(slug, current.text, current.sha);
       if (name === "get_page") return toolResult(body.id, page);
       if (!current.sha || args.expectedSha !== current.sha) return rpcError(body.id, -32009, "Revision conflict", 409);
+      if (page.frontmatter.visibility !== "gm" || page.frontmatter.approvalStatus !== "unapproved") {
+        return rpcError(body.id, -32002, "Only private, unapproved drafts can be revised", 403);
+      }
       const content = z.string().max(100_000).optional().parse(args.content) ?? page.content;
       const patch = z.object({
         name: z.string().trim().min(1).max(180).optional(), summary: z.string().max(2000).optional(),

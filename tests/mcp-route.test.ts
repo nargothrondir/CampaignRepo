@@ -112,6 +112,7 @@ describe("MCP route", () => {
   it("rejects stale updates, duplicate creates and invalid slugs", async () => {
     const invoke = (name: string, args: object) => call({ method: "tools/call", params: { name, arguments: { campaignId, ...args } } }, gmToken);
     expect((await invoke("propose_page_update", { slug: "Public", expectedSha: "stale" })).status).toBe(409);
+    expect((await invoke("propose_page_update", { slug: "Public", expectedSha: "sha" })).status).toBe(403);
     expect((await invoke("create_pages", { pages: [{ name: "A B" }, { name: "A-B" }] })).status).toBe(400);
     expect((await invoke("get_page", { slug: "../outside" })).status).toBe(400);
   });

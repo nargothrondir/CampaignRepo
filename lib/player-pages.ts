@@ -89,11 +89,24 @@ export async function readPublicationSource(storage: StorageAdapter, campaignId:
     SELECT slug FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1
     UNION SELECT slug FROM page_conflicts WHERE campaignId = ?
   `).all(campaignId, campaignId) as { slug: string }[]).map(row => row.slug));
-  return entries.flatMap(({ name, text }) => {
-    if (text == null) throw new Error("Incomplete page read");
-    const slug = name.replace(/\.md$/, "");
-    return restricted.has(slug) ? [] : [parsePage(slug, text, undefined, true)];
-  });
+  const pages: WikiPage[] = [];
+  for (const entry of entries) {
+    const slug = entry.name.replace(/\.md$/, "");
+    if (restricted.has(slug)) continue;
+    let text = entry.text;
+    if (text == null) {
+      // GitHub directory responses can omit bodies. Resolve one revision at a
+      // time and reject mixed snapshots rather than serving a stale document.
+      if (storage.isLocal || !entry.sha || entry.path !== "wiki/pages/" + entry.name || /[/\\]/.test(entry.name)) {
+        throw new Error("Incomplete page read");
+      }
+      const file = await storage.getTextFile(entry.path);
+      if (file.sha !== entry.sha) throw new Error("Inconsistent page revision");
+      text = file.text;
+    }
+    pages.push(parsePage(slug, text, undefined, true));
+  }
+  return pages;
 }
 
 export function projectPlayerQuests(all: Quest[], pages: WikiPage[]): Quest[] {
