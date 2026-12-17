@@ -1,54 +1,70 @@
-name: Publish Docker image
+name: Verify application and container
 
 on:
+  pull_request:
   push:
-    branches:
-      - main
-    tags:
-      - "v*.*.*"
+    branches: [main, work/p0-foundation]
+    tags: ["v*.*.*"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ghcr.io/avorial/campaignrepo
+  NEXT_TELEMETRY_DISABLED: "1"
+  COMPOSE_PROJECT_NAME: campaignrepo-ci
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=short
-            type=semver,pattern={{version}}
-
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: 'CAMPAIGNREPO_DB=:memory: npm run build'
+      - name: Exercise the production server with isolated users
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          node scripts/group-smoke.mjs
+      - name: Check Compose startup, CLI and persistence across recreation
+        run: |
+          docker compose up --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:3000/api/health/live
+          curl -fsS http://127.0.0.1:3000/api/health/ready
+          docker compose exec -T campaignrepo sh -ec '
+            test "$(id -u)" -ne 0
+            test -s /app/LICENSE
+            test -s scripts/backup.mjs
+            age --version
+            tar --version
+            touch /app/campaigns/.ci-marker
+          '
+          openssl rand -hex 24 | docker compose exec -T campaignrepo node scripts/operator.mjs bootstrap ci@example.test
+          docker compose up --force-recreate --wait --wait-timeout 120
+          docker compose exec -T campaignrepo test -f /app/campaigns/.ci-marker
+          docker compose exec -T campaignrepo node -e '
+            const db = require("better-sqlite3")(process.env.CAMPAIGNREPO_DB, {readonly: true})
+            if (!db.prepare("SELECT 1 FROM users WHERE email=? AND isAdmin=1").get("ci@example.test")) process.exit(1)
+          '
+      - name: Scan the exact tested image without sharing the Docker socket
+        run: |
+          docker image save "$(docker compose images -q campaignrepo)" -o "$RUNNER_TEMP/image.tar"
+          docker run --rm --cap-drop ALL --security-opt=no-new-privileges \
+            -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Stop disposable test services
+        if: always()
+        run: docker compose down --volumes
