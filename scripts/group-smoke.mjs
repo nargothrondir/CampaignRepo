@@ -130,6 +130,8 @@ async function exercise() {
   const login = await reader("/api/auth/login", { body: { login: player.login, password: temporary } });
   assert.equal(login.mustChangePassword, true);
   await reader("/api/campaigns", { status: 403 });
+  await reader("/api/auth/change-password", { body: { currentPassword: temporary, newPassword: temporary }, status:400 });
+  await reader("/api/campaigns", {status:403});
   await reader("/api/auth/change-password", { body: { currentPassword: temporary, newPassword: player.password } });
   await reader("/api/admin/users", { status: 403 });
   await client()("/api/auth/login", { body: { login: player.login, password: temporary }, status: 401 });

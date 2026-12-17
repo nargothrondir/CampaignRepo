@@ -19,6 +19,9 @@ export async function POST(req: Request) {
   if (!row || !(await verifyPassword(input.currentPassword, row.passwordHash))) {
     return NextResponse.json({ error: "Current password is incorrect." }, { status: 401 });
   }
+  if (input.newPassword === input.currentPassword) {
+    return NextResponse.json({error:"Choose a different password."}, {status:400});
+  }
   const hash = await hashPassword(input.newPassword);
   const db = getDb();
   const updated = db.transaction(() => {

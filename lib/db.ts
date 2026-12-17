@@ -375,11 +375,15 @@ export function listAllCampaignsForAdmin() {
 
 export function setUserDisabled(adminUserId: number, userId: number, disabled: boolean) {
   if (adminUserId === userId && disabled) throw new Error("You cannot disable your own account.");
-  db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
-  if (disabled) {
-    db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
-    db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
-  }
+  db.transaction(() => {
+    db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
+    if (disabled) revokeCredentials(userId);
+  }).immediate();
+}
+
+function revokeCredentials(userId: number) {
+  db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
+  db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
 }
 
 export function setUserAdmin(adminUserId: number, userId: number, isAdmin: boolean) {
@@ -454,9 +458,10 @@ export function upsertOAuthUser(input: {
 }
 
 export function resetUserPassword(userId: number, passwordHash: string) {
-  db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?").run(passwordHash, userId);
-  db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
-  db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
+  db.transaction(() => {
+    db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?").run(passwordHash, userId);
+    revokeCredentials(userId);
+  }).immediate();
 }
 
 export function getCampaign(userId: number, campaignId: number): Campaign | null {
