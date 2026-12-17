@@ -89,10 +89,11 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  async getRawFile(filePath: string): Promise<{ bytes: ArrayBuffer; contentType?: string }> {
+  async getRawFile(filePath: string, maxBytes?: number): Promise<{ bytes: ArrayBuffer; contentType?: string }> {
     return this.read(async () => {
       const full = this.resolve(filePath);
       try {
+        if (maxBytes !== undefined && (await fs.stat(full)).size > maxBytes) throw new RangeError("File exceeds byte budget");
         const buffer = await fs.readFile(full);
         const bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
         return { bytes, contentType: mimeFromPath(filePath) };
@@ -103,7 +104,7 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  async listDirectory(dir: string): Promise<StorageDirEntry[]> {
+  async listDirectory(dir: string, includeHashes = true): Promise<StorageDirEntry[]> {
     return this.read(async () => {
       const full = this.resolve(dir);
       try {
@@ -112,6 +113,10 @@ export class LocalFolderAdapter implements StorageAdapter {
           const entryPath = `${dir}/${entry.name}`;
           const checked = this.resolve(entryPath);
           if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
+          if (!includeHashes) {
+            const stat = await fs.stat(checked);
+            return {name: entry.name, path: entryPath, sha: "", type: "file", size:stat.size};
+          }
           try {
             const bytes = await fs.readFile(checked);
             return { name: entry.name, path: entryPath, sha: this.remember(entryPath, bytes), type: "file", size: bytes.length };

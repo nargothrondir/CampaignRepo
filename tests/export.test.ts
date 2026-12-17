@@ -47,6 +47,9 @@ for f in json.loads(z.read("campaignrepo-export-manifest.json"))["files"]:
     const bundle = await (await run("json")).json();
     expect(bundle.files).toContainEqual(expect.objectContaining({path:"wiki/bad.txt", encoding:"base64", content:"/w==",
       sha256:createHash("sha256").update(Buffer.from([255])).digest("hex")}));
+    fs.writeFileSync(path.join(wiki,"large.bin"),"");
+    fs.truncateSync(path.join(wiki,"large.bin"),64*1024*1024);
+    expect((await run("zip")).status).toBe(413);
     db.exec("INSERT INTO campaign_page_cache(campaignId,slug,sha,pageJson,dirty) VALUES(1,'pending','abc','{}',1)");
     expect((await run("zip")).status).toBe(409);
     db.exec("UPDATE campaign_memberships SET role='gm'");

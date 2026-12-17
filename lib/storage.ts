@@ -38,8 +38,8 @@ export interface StorageAdapter {
 
   getContent(filePath: string): Promise<{ content: string; sha: string; type: string }>;
   getTextFile(filePath: string): Promise<{ sha: string; text: string }>;
-  getRawFile(filePath: string): Promise<{ bytes: ArrayBuffer; contentType?: string }>;
-  listDirectory(dir: string): Promise<StorageDirEntry[]>;
+  getRawFile(filePath: string, maxBytes?: number): Promise<{ bytes: ArrayBuffer; contentType?: string }>;
+  listDirectory(dir: string, includeHashes?: boolean): Promise<StorageDirEntry[]>;
   listDirectoryTextFiles(dir: string, extension?: string): Promise<StorageTextEntry[]>;
 
   putFile(filePath: string, content: string, message: string, sha?: string, operationId?: string): Promise<{ sha: string }>;

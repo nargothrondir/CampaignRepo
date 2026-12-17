@@ -15,16 +15,23 @@ function revision(id: number) {
   return (db.prepare("SELECT coalesce(max(rowid),0) AS n FROM write_operations WHERE campaignId=?").get(id) as {n:number}).n;
 }
 
+const maxBytes = 64 * 1024 * 1024;
+
 async function inventory(storage: StorageAdapter) {
+  let size = 0;
   const paths: string[] = [];
   async function walk(dir: string) {
     if (dir.split("/").length > 64) throw new Error("Directory too deep");
-    for (const entry of await storage.listDirectory(dir)) {
+    for (const entry of await storage.listDirectory(dir, false)) {
       if (!entry.name || /[/\\\x00-\x1f]/.test(entry.name) || entry.name === "." || entry.name === ".." ||
           entry.path !== dir + "/" + entry.name) throw new Error("Invalid entry");
       if ([".git", "node_modules", ".ai-config.json"].includes(entry.name)) continue;
       if (entry.type === "dir") await walk(entry.path);
-      else if (entry.type === "file") paths.push(entry.path);
+      else if (entry.type === "file") {
+        size += entry.size ?? 0;
+        if (size > maxBytes) throw new RangeError();
+        paths.push(entry.path);
+      }
       else throw new Error("Unsupported entry");
       if (paths.length > 10000) throw new RangeError();
     }
@@ -56,14 +63,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     let total = 0;
     for (const path of ["README.md", ...await inventory(storage)]) {
       let raw;
-      try { raw = await storage.getRawFile(path); }
+      try { raw = await storage.getRawFile(path, maxBytes - total); }
       catch (error) {
         if (path === "README.md" && isNotFoundError(error)) continue;
         throw error;
       }
       const data = Buffer.from(raw.bytes);
       total += data.length;
-      if (total > 64 * 1024 * 1024) throw new RangeError();
+      if (total > maxBytes) throw new RangeError();
       files.push({path, data, size:data.length, contentType:raw.contentType, sha256:createHash("sha256").update(data).digest("hex")});
     }
     if (getCampaignRole(user.id, campaign.id) !== "owner") return fail(403, "Forbidden");
