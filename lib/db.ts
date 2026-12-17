@@ -1,3 +1,4 @@
+import { migrate } from "@/lib/migrations";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
@@ -10,341 +11,15 @@ const dataDir = path.join(process.cwd(), "data");
 // CAMPAIGNREPO_DB lets tests point at an in-memory (":memory:") database.
 const dbPath = process.env.CAMPAIGNREPO_DB || path.join(dataDir, "campaignrepo.sqlite");
 
-if (dbPath !== ":memory:" && !fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+if (dbPath !== ":memory:" && !process.env.CAMPAIGNREPO_DB) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
 const db = new Database(dbPath, { timeout: 10000 });
 db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 10000");
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  passwordHash TEXT NOT NULL,
-  githubToken TEXT,
-  googleId TEXT,
-  githubId TEXT,
-  avatarUrl TEXT,
-  authProvider TEXT NOT NULL DEFAULT 'local',
-  mustChangePassword INTEGER NOT NULL DEFAULT 0,
-  isAdmin INTEGER NOT NULL DEFAULT 0,
-  disabled INTEGER NOT NULL DEFAULT 0,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  userId INTEGER NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  expiresAt TEXT NOT NULL,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaigns (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  name TEXT NOT NULL,
-  owner TEXT NOT NULL,
-  repo TEXT NOT NULL,
-  branch TEXT NOT NULL DEFAULT 'main',
-  gameType TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(userId, owner, repo),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_memberships (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  userId INTEGER NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('owner', 'gm', 'player')),
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(campaignId, userId),
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_invites (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  token TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL CHECK(role IN ('gm', 'player')),
-  createdBy INTEGER NOT NULL,
-  revokedAt TEXT,
-  acceptedAt TEXT,
-  acceptedBy INTEGER,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id),
-  FOREIGN KEY (acceptedBy) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS imports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  source TEXT NOT NULL,
-  sourceId TEXT NOT NULL,
-  pageSlug TEXT NOT NULL,
-  sourcePath TEXT,
-  sourceHash TEXT,
-  updatedAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS api_tokens (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  name TEXT NOT NULL,
-  tokenHash TEXT NOT NULL UNIQUE,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  lastUsedAt TEXT,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS user_ai_settings (
-  userId INTEGER PRIMARY KEY,
-  endpoint TEXT,
-  model TEXT,
-  apiKey TEXT,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS app_settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS public_sites (
-  campaignId INTEGER PRIMARY KEY,
-  slug TEXT NOT NULL UNIQUE,
-  enabled INTEGER NOT NULL DEFAULT 1,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
-  id UNINDEXED,
-  campaignId UNINDEXED,
-  campaignName,
-  slug UNINDEXED,
-  title,
-  category,
-  summary,
-  tags,
-  aliases,
-  visibility UNINDEXED,
-  approvalStatus UNINDEXED,
-  text,
-  playerText,
-  links,
-  backlinks,
-  keyLinks,
-  tokenize='porter'
-);
-CREATE TABLE IF NOT EXISTS campaign_page_cache (
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  sha TEXT NOT NULL,
-  pageJson TEXT NOT NULL,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (campaignId, slug),
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_page_cache_state (
-  campaignId INTEGER PRIMARY KEY,
-  refreshedAt TEXT,
-  refreshError TEXT,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-`);
-
-const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
-if (!userColumns.some((column) => column.name === "mustChangePassword")) {
-  db.exec("ALTER TABLE users ADD COLUMN mustChangePassword INTEGER NOT NULL DEFAULT 0");
-}
-if (!userColumns.some((column) => column.name === "isAdmin")) {
-  db.exec("ALTER TABLE users ADD COLUMN isAdmin INTEGER NOT NULL DEFAULT 0");
-}
-if (!userColumns.some((column) => column.name === "disabled")) {
-  db.exec("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0");
-}
-if (!userColumns.some((column) => column.name === "googleId")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN googleId TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "githubId")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN githubId TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "avatarUrl")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN avatarUrl TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "authProvider")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN authProvider TEXT NOT NULL DEFAULT 'local'"); } catch { /* already migrated */ }
-}
-
-db.exec(`
-CREATE UNIQUE INDEX IF NOT EXISTS users_google_id_idx ON users(googleId) WHERE googleId IS NOT NULL AND googleId != '';
-CREATE UNIQUE INDEX IF NOT EXISTS users_github_id_idx ON users(githubId) WHERE githubId IS NOT NULL AND githubId != '';
-`);
-
-const cacheColumns = db.prepare("PRAGMA table_info(campaign_page_cache)").all() as Array<{ name: string }>;
-if (!cacheColumns.some((c) => c.name === "dirty")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0"); } catch { /* already migrated */ }
-}
-if (!cacheColumns.some((c) => c.name === "lastSyncedSha")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN lastSyncedSha TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheColumns.some((c) => c.name === "lastSyncError")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN lastSyncError TEXT"); } catch { /* already migrated */ }
-}
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS pending_jobs (
-  campaignId INTEGER NOT NULL,
-  kind TEXT NOT NULL CHECK(kind IN ('rebuild', 'sync')),
-  dueAt INTEGER NOT NULL,
-  revision INTEGER NOT NULL DEFAULT 0,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  lastError TEXT,
-  PRIMARY KEY (campaignId, kind)
-);
-CREATE TABLE IF NOT EXISTS page_conflicts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  baseSha TEXT,
-  localRaw TEXT NOT NULL,
-  remoteText TEXT NOT NULL,
-  remoteSha TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(campaignId, slug)
-);
-`);
-
-const cacheStateColumns = db.prepare("PRAGMA table_info(campaign_page_cache_state)").all() as Array<{ name: string }>;
-const jobColumns = db.prepare("PRAGMA table_info(pending_jobs)").all() as Array<{ name: string }>;
-for (const [name, definition] of [["revision", "INTEGER NOT NULL DEFAULT 0"], ["attempts", "INTEGER NOT NULL DEFAULT 0"], ["lastError", "TEXT"]]) {
-  if (!jobColumns.some(column => column.name === name)) db.exec(`ALTER TABLE pending_jobs ADD COLUMN ${name} ${definition}`);
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteCheckedAt")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteCheckedAt TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteHeadSha")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteHeadSha TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteManifestPages")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteManifestPages INTEGER"); } catch { /* already migrated */ }
-}
-
-const campaignColumns = db.prepare("PRAGMA table_info(campaigns)").all() as Array<{ name: string }>;
-if (!campaignColumns.some((c) => c.name === "storageBackend")) {
-  db.exec("ALTER TABLE campaigns ADD COLUMN storageBackend TEXT NOT NULL DEFAULT 'github'");
-}
-if (!campaignColumns.some((c) => c.name === "localPath")) {
-  db.exec("ALTER TABLE campaigns ADD COLUMN localPath TEXT");
-}
-
-const publicSiteColumns = db.prepare("PRAGMA table_info(public_sites)").all() as Array<{ name: string }>;
-if (!publicSiteColumns.some((column) => column.name === "clones")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN clones INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "description")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN description TEXT");
-}
-if (!publicSiteColumns.some((column) => column.name === "tags")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
-}
-if (!publicSiteColumns.some((column) => column.name === "updatedAt")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN updatedAt TEXT");
-  db.exec("UPDATE public_sites SET updatedAt = COALESCE(createdAt, CURRENT_TIMESTAMP) WHERE updatedAt IS NULL OR updatedAt = ''");
-}
-if (!publicSiteColumns.some((column) => column.name === "ratingTotal")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN ratingTotal INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "ratingCount")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN ratingCount INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "communityKind")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN communityKind TEXT NOT NULL DEFAULT 'campaign'");
-}
-if (!publicSiteColumns.some((column) => column.name === "contributionGuidelines")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN contributionGuidelines TEXT");
-}
-
-const adminHash = bcrypt.hashSync("admin", 12);
-db.prepare(
-  `INSERT OR IGNORE INTO users (email, name, passwordHash, mustChangePassword, isAdmin, disabled)
-   VALUES ('admin@example.local', 'admin', ?, 1, 1, 0)`
-).run(adminHash);
-db.prepare("UPDATE users SET isAdmin = 1, disabled = 0 WHERE email = 'admin@example.local'").run();
-
-db.exec(`
-INSERT OR IGNORE INTO campaign_memberships (campaignId, userId, role)
-SELECT id, userId, 'owner' FROM campaigns;
-`);
-
-// Notifications table
-db.exec(`
-CREATE TABLE IF NOT EXISTS notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  campaignId INTEGER,
-  type TEXT NOT NULL,
-  title TEXT NOT NULL,
-  body TEXT,
-  link TEXT,
-  readAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-`);
-
-// Page watches table
-db.exec(`
-CREATE TABLE IF NOT EXISTS page_watches (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(userId, campaignId, slug),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-`);
-
-// Fork proposals table
-db.exec(`
-CREATE TABLE IF NOT EXISTS fork_proposals (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  fromCampaignId INTEGER NOT NULL,
-  toPublicSlug TEXT NOT NULL,
-  title TEXT NOT NULL,
-  description TEXT,
-  pages TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'pending',
-  createdBy INTEGER NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  respondedAt TEXT,
-  FOREIGN KEY (fromCampaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id)
-);
-`);
-
-// Page share links table
-db.exec(`
-CREATE TABLE IF NOT EXISTS page_shares (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  token TEXT NOT NULL UNIQUE,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  createdBy INTEGER NOT NULL,
-  expiresAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id)
-);
-`);
-
-// Migrations — safe to run on every start (errors mean column already exists)
-try { db.exec("ALTER TABLE campaign_memberships ADD COLUMN groups TEXT NOT NULL DEFAULT '[]'"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE page_shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE campaigns ADD COLUMN forkOf TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN sourcePath TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN sourceHash TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN updatedAt TEXT"); } catch { /* already migrated */ }
-try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_imports_source ON imports(campaignId, source, sourceId)"); } catch { /* already migrated */ }
+db.pragma("foreign_keys = ON");
+db.pragma("synchronous = FULL");
+migrate(db);
 
 export function getDb() {
   return db;
@@ -847,6 +522,17 @@ export function canManageCampaign(userId: number, campaignId: number) {
 export function removeCampaign(userId: number, campaignId: number) {
   if (getCampaignRole(userId, campaignId) !== "owner") throw new Error("Only the campaign owner can remove it.");
   const tx = db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM campaign_page_cache WHERE campaignId=? AND dirty=1").get(campaignId)
+        || db.prepare("SELECT 1 FROM page_conflicts WHERE campaignId=?").get(campaignId)
+        || db.prepare("SELECT 1 FROM write_operations WHERE campaignId=? AND state <> 'applied'").get(campaignId)) {
+      throw new Error("Resolve pending edits and conflicts before disconnecting.");
+    }
+    db.prepare("DELETE FROM write_operations WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM pending_jobs WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM api_tokens WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM page_shares WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM page_watches WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM notifications WHERE campaignId=?").run(campaignId);
     db.prepare("DELETE FROM campaign_page_cache WHERE campaignId = ?").run(campaignId);
     db.prepare("DELETE FROM campaign_page_cache_state WHERE campaignId = ?").run(campaignId);
     db.prepare("DELETE FROM search_index WHERE campaignId = ?").run(campaignId);
