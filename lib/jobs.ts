@@ -41,9 +41,9 @@ export function sweepPendingJobs() {
     for (const job of listOverduePendingJobs(now)) {
       try {
         await runPendingJob(job);
-      } catch (error) {
-        console.error(`Pending ${job.kind} for campaign ${job.campaignId} failed; will retry on a later sweep.`, error);
+      } catch {
+        console.error(JSON.stringify({ event: "job.dispatch_failed", kind: job.kind }));
       }
     }
-  })();
+  })().catch(() => console.error(JSON.stringify({ event: "jobs.sweep_failed" })));
 }

@@ -30,7 +30,7 @@ describe("durable job completion", () => {
   it("persists errors and automatically retries without another request", async () => {
     const work = vi.fn().mockRejectedValueOnce(new Error("Git unreachable")).mockResolvedValue(undefined);
     expect(await executePendingJob(job, work)).toBe(false);
-    expect(listCampaignPendingJobs(job.campaignId)[0]).toMatchObject({ attempts: 1, lastError: "Git unreachable", dueAt: Date.now() + 5 * 60_000 });
+    expect(listCampaignPendingJobs(job.campaignId)[0]).toMatchObject({ attempts: 1, lastError: "Background work failed. Retry scheduled.", dueAt: Date.now() + 5 * 60_000 });
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(work).toHaveBeenCalledTimes(2);
     expect(listCampaignPendingJobs(job.campaignId)).toEqual([]);

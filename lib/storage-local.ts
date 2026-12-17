@@ -1,19 +1,14 @@
 import fs from "node:fs/promises";
 import { checkedPath } from "@/lib/local-path";
+import { commitLocal, contentHash, readVersion } from "@/lib/local-write";
 import nodePath from "node:path";
-import crypto from "node:crypto";
+
 import type { Campaign, GameType } from "@/lib/types";
-import type { StorageAdapter, StorageCommit, StorageDirEntry, StorageTextEntry } from "@/lib/storage";
+import type { StorageAdapter, StorageChange, StorageCommit, StorageDirEntry, StorageTextEntry } from "@/lib/storage";
 import { StorageError } from "@/lib/storage";
 import { campaignYaml, repoReadme, starterPages, templateDirName } from "@/lib/templates";
 import { packFor } from "@/lib/template-packs";
 import { serializePage } from "@/lib/markdown";
-import { emptyRepositoryManifestText, repositoryManifestPath } from "@/lib/repository-manifest";
-
-function contentHash(data: string | Buffer): string {
-  return crypto.createHash("sha1").update(data).digest("hex");
-}
-
 function mimeFromPath(p: string): string | undefined {
   const ext = nodePath.extname(p).toLowerCase();
   const map: Record<string, string> = {
@@ -29,6 +24,22 @@ function mimeFromPath(p: string): string | undefined {
 
 export class LocalFolderAdapter implements StorageAdapter {
   readonly isLocal = true;
+  private readonly observed = new Map<string, string>();
+
+  private async read<T>(work: () => Promise<T>) {
+    const version = readVersion(this.basePath, this.campaignId);
+    const result = await work();
+    if (version !== readVersion(this.basePath, this.campaignId)) {
+      throw new StorageError("Campaign changed during read. Retry.", 503);
+    }
+    return result;
+  }
+
+  private remember(filePath: string, content: string | Buffer) {
+    const sha = contentHash(content);
+    this.observed.set(filePath, sha);
+    return sha;
+  }
 
   constructor(private readonly basePath: string, private readonly campaignId?: number) {}
 
@@ -37,158 +48,124 @@ export class LocalFolderAdapter implements StorageAdapter {
   }
 
   async getContent(filePath: string): Promise<{ content: string; sha: string; type: string }> {
-    const full = this.resolve(filePath);
-    try {
-      const stat = await fs.stat(full);
-      if (stat.isDirectory()) return { content: "", sha: "", type: "dir" };
-      const bytes = await fs.readFile(full);
-      return { content: bytes.toString("base64"), sha: contentHash(bytes), type: "file" };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
-      throw e;
-    }
+    return this.read(async () => {
+      const full = this.resolve(filePath);
+      try {
+        const stat = await fs.stat(full);
+        if (stat.isDirectory()) return { content: "", sha: "", type: "dir" };
+        const bytes = await fs.readFile(full);
+        return { content: bytes.toString("base64"), sha: this.remember(filePath, bytes), type: "file" };
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
+        throw e;
+      }
+    });
   }
 
   async getTextFile(filePath: string): Promise<{ sha: string; text: string }> {
-    const full = this.resolve(filePath);
-    try {
-      const text = await fs.readFile(full, "utf-8");
-      return { sha: contentHash(text), text };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
-      throw e;
-    }
+    return this.read(async () => {
+      const full = this.resolve(filePath);
+      try {
+        const raw = await fs.readFile(full);
+        return { sha: this.remember(filePath, raw), text: raw.toString("utf8") };
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
+        throw e;
+      }
+    });
   }
 
   async getRawFile(filePath: string): Promise<{ bytes: ArrayBuffer; contentType?: string }> {
-    const full = this.resolve(filePath);
-    try {
-      const buffer = await fs.readFile(full);
-      const bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
-      return { bytes, contentType: mimeFromPath(filePath) };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
-      throw e;
-    }
+    return this.read(async () => {
+      const full = this.resolve(filePath);
+      try {
+        const buffer = await fs.readFile(full);
+        const bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
+        return { bytes, contentType: mimeFromPath(filePath) };
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new StorageError(`Not found: ${filePath}`, 404);
+        throw e;
+      }
+    });
   }
 
   async listDirectory(dir: string): Promise<StorageDirEntry[]> {
-    const full = this.resolve(dir);
-    try {
-      const entries = await fs.readdir(full, { withFileTypes: true });
-      return Promise.all(
-        entries.map(async (entry) => {
-          const entryPath = `${dir}/${entry.name}`;
-          const checked = this.resolve(entryPath);
-          if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
-          try {
-            const bytes = await fs.readFile(checked);
-            return { name: entry.name, path: entryPath, sha: contentHash(bytes), type: "file", size: bytes.length };
-          } catch {
-            return { name: entry.name, path: entryPath, sha: "", type: "file" };
-          }
-        })
-      );
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    return this.read(async () => {
+      const full = this.resolve(dir);
+      try {
+        const entries = (await fs.readdir(full, { withFileTypes: true })).filter(e => !e.name.startsWith(".campaignrepo-tmp-"));
+        return Promise.all(
+          entries.map(async (entry) => {
+            const entryPath = `${dir}/${entry.name}`;
+            const checked = this.resolve(entryPath);
+            if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
+            try {
+              const bytes = await fs.readFile(checked);
+              return { name: entry.name, path: entryPath, sha: this.remember(entryPath, bytes), type: "file", size: bytes.length };
+            } catch {
+              return { name: entry.name, path: entryPath, sha: "", type: "file" };
+            }
+          })
+        );
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw e;
+      }
+    });
   }
 
   async listDirectoryTextFiles(dir: string, extension = ".md"): Promise<StorageTextEntry[]> {
-    const full = this.resolve(dir);
-    try {
-      const entries = await fs.readdir(full, { withFileTypes: true });
-      return Promise.all(
-        entries
-          .filter((e) => e.name.endsWith(extension) && !e.isDirectory())
-          .map(async (entry) => {
-            const filePath = `${dir}/${entry.name}`;
-            const checked = this.resolve(filePath);
-            try {
-              const text = await fs.readFile(checked, "utf-8");
-              return { name: entry.name, path: filePath, sha: contentHash(text), text };
-            } catch {
-              return { name: entry.name, path: filePath, sha: "", text: null };
-            }
-          })
-      );
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw e;
-    }
+    return this.read(async () => {
+      const full = this.resolve(dir);
+      try {
+        const entries = (await fs.readdir(full, { withFileTypes: true })).filter(e => !e.name.startsWith(".campaignrepo-tmp-"));
+        return Promise.all(
+          entries
+            .filter((e) => e.name.endsWith(extension) && !e.isDirectory())
+            .map(async (entry) => {
+              const filePath = `${dir}/${entry.name}`;
+              const checked = this.resolve(filePath);
+              try {
+                const text = await fs.readFile(checked, "utf-8");
+                return { name: entry.name, path: filePath, sha: this.remember(filePath, text), text };
+              } catch {
+                return { name: entry.name, path: filePath, sha: "", text: null };
+              }
+            })
+        );
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw e;
+      }
+    });
   }
 
-  async putFile(filePath: string, content: string, _message: string, sha?: string): Promise<{ sha: string }> {
-    const full = this.resolve(filePath);
-    if (sha) {
-      try {
-        const existing = await fs.readFile(full, "utf-8");
-        if (contentHash(existing) !== sha) throw new StorageError("File changed since last read — reload before saving.", 409);
-      } catch (e) {
-        if (e instanceof StorageError) throw e;
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      }
-    }
-    await fs.mkdir(nodePath.dirname(full), { recursive: true });
-    await fs.writeFile(full, content, "utf-8");
+  async putFile(filePath: string, content: string, message: string, sha?: string, operationId?: string) {
+    await this.commitFiles([{ path: filePath, content, expectedSha: sha }], message, operationId);
     return { sha: contentHash(content) };
   }
 
-  async putBase64File(filePath: string, base64Content: string, _message: string, sha?: string): Promise<{ sha: string }> {
-    const full = this.resolve(filePath);
-    const bytes = Buffer.from(base64Content, "base64");
-    if (sha) {
-      try {
-        const existing = await fs.readFile(full);
-        if (contentHash(existing) !== sha) throw new StorageError("File changed since last read — reload before saving.", 409);
-      } catch (e) {
-        if (e instanceof StorageError) throw e;
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      }
-    }
-    await fs.mkdir(nodePath.dirname(full), { recursive: true });
-    await fs.writeFile(full, bytes);
-    return { sha: contentHash(bytes) };
+  async putBase64File(filePath: string, content: string, message: string, sha?: string, operationId?: string) {
+    await this.commitFiles([{ path: filePath, content, encoding: "base64", expectedSha: sha }], message, operationId);
+    return { sha: contentHash(Buffer.from(content, "base64")) };
   }
 
-  async deleteFile(filePath: string, _message: string, _sha: string): Promise<void> {
-    const full = this.resolve(filePath);
-    try {
-      await fs.unlink(full);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    }
+  async deleteFile(filePath: string, message: string, sha: string, operationId?: string) {
+    await this.commitFiles([{ path: filePath, delete: true, expectedSha: sha }], message, operationId);
   }
 
-  async commitFiles(files: { path: string; content?: string; encoding?: "utf-8" | "base64"; delete?: boolean }[], _message: string): Promise<{ commit: string; files: number } | null> {
+  async commitFiles(files: StorageChange[], _message: string, operationId?: string) {
     if (!files.length) return null;
-    for (const file of files) {
-      const full = this.resolve(file.path);
-      if (file.delete) {
-        try {
-          await fs.unlink(full);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-        }
-        continue;
-      }
-      await fs.mkdir(nodePath.dirname(full), { recursive: true });
-      if (file.encoding === "base64") {
-        await fs.writeFile(full, Buffer.from(file.content ?? "", "base64"));
-      } else {
-        await fs.writeFile(full, file.content ?? "", "utf-8");
-      }
-    }
-    return { commit: "local", files: files.length };
+    await commitLocal(this.basePath, this.campaignId, files, this.observed, operationId);
+    return { commit: operationId || "local", files: files.length };
   }
 
-  async ensureFile(filePath: string, content: string, message: string): Promise<void> {
-    const full = this.resolve(filePath);
+  async ensureFile(filePath: string, content: string, message: string) {
     try {
-      await fs.access(full);
-    } catch {
-      await this.putFile(filePath, content, message);
+      await fs.access(this.resolve(filePath));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      await this.commitFiles([{path:filePath, content, expectedSha:null}], message);
     }
   }
 
