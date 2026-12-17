@@ -97,6 +97,10 @@ async function mobile(id) {
     await quests.focus();
     await page.keyboard.press("Enter");
     await page.locator(".player-tab-row button.active", { hasText: "Quests" }).waitFor();
+    await page.getByRole("link", { name: "Graph", exact: true }).click();
+    const canvas = page.locator(".graph-canvas");
+    await canvas.waitFor();
+    assert.ok(await canvas.evaluate(el => el.clientWidth >= innerWidth * 0.85), "Graph squeezed by sidebar");
     assert.deepEqual(errors, [], "Client-side runtime errors");
   } finally {
     await browser.close();
