@@ -72,7 +72,7 @@ describe("pending jobs survive restarts", () => {
       expect(await runPendingJob({ campaignId: campaign.id, kind: "sync", dueAt: Date.now() })).toBe(false);
     }
     expect(countDirtyPages(campaign.id)).toBe(1);
-    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ kind: "sync", attempts: 1, lastError: "Git unreachable" });
+    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ kind: "sync", attempts: 1, lastError: "Background work failed. Retry scheduled." });
   });
 
   it("retains timer-driven rebuild failures for retry", async () => {
@@ -86,7 +86,7 @@ describe("pending jobs survive restarts", () => {
     scheduleSearchIndexRebuild(campaign, 100);
     await vi.advanceTimersByTimeAsync(100);
     await vi.waitFor(() => expect(listCampaignPendingJobs(campaign.id)[0]?.attempts).toBe(1));
-    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ kind: "rebuild", attempts: 1, lastError: "Index write failed" });
+    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ kind: "rebuild", attempts: 1, lastError: "Background work failed. Retry scheduled." });
   });
 
   it("keeps unavailable-storage jobs queued rather than dropping them", async () => {
@@ -95,7 +95,7 @@ describe("pending jobs survive restarts", () => {
     adapterHolder.make = null;
     persistPendingJob(campaign.id, "sync", Date.now());
     expect(await runPendingJob({ campaignId: campaign.id, kind: "sync", dueAt: Date.now() })).toBe(false);
-    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ attempts: 1, lastError: "Campaign storage is unavailable." });
+    expect(listCampaignPendingJobs(campaign.id)[0]).toMatchObject({ attempts: 1, lastError: "Background work failed. Retry scheduled." });
   });
 
   it("does not repeatedly retry conflicts requiring a user choice", async () => {

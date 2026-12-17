@@ -93,10 +93,10 @@ describe("batched sync queue", () => {
     const result = await flushCampaignSync(storage, campaign);
 
     expect(result.ok).toBe(false);
-    expect(result.error).toContain("GitHub timeout");
+    expect(result.error).toContain("Pending edits retained");
     expect(countDirtyPages(campaign.id)).toBe(1);
     const row = getDb().prepare("SELECT lastSyncError FROM campaign_page_cache WHERE campaignId = ? AND slug = 'Solo'").get(campaign.id) as { lastSyncError: string };
-    expect(row.lastSyncError).toContain("GitHub timeout");
+    expect(row.lastSyncError).toContain("Pending edits retained");
   });
 
   it("records a conflict instead of overwriting a remote edit, and commits the rest", async () => {
@@ -168,4 +168,43 @@ describe("dirty rows survive refresh", () => {
     expect(snapshot.pages.find((page) => page.slug === "Hero")?.content).toContain("Unsynced local body.");
     expect(countDirtyPages(campaign.id)).toBe(1);
   });
+});
+
+it("does not resurrect a remote deletion or adopt a stale conflict", async () => {
+  const files = new Map<string,string>();
+  const storage = makeStorage(files);
+  const raw = pageText("Hero", "edited");
+  markPageDirty(campaign.id, parsePage("Hero",raw,"base"),"base");
+  expect((await flushCampaignSync(storage,campaign)).conflicts).toEqual(["Hero"]);
+  expect(files.size).toBe(0);
+  files.set("wiki/pages/Hero.md", "changed again");
+  expect((await resolvePageConflict(storage,campaign,"Hero","remote")).ok).toBe(false);
+  expect(countDirtyPages(campaign.id)).toBe(1);
+  files.clear();
+  expect((await resolvePageConflict(storage,campaign,"Hero","remote")).ok).toBe(true);
+  expect(readPageCache(campaign.id).pages).toEqual([]);
+});
+
+it("retains a newer dirty revision when a previous commit finishes", async () => {
+  const files = new Map<string,string>();
+  const storage = makeStorage(files);
+  const commit = storage.commitFiles.bind(storage);
+  storage.commitFiles = async (...args) => {
+    markPageDirty(campaign.id, parsePage("Hero", pageText("Hero", "latest")));
+    return commit(...args);
+  };
+  markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","first")));
+  await flushCampaignSync(storage,campaign);
+  expect(countDirtyPages(campaign.id)).toBe(1);
+  expect(readPageCache(campaign.id).pages[0].raw).toContain("latest");
+  expect((await flushCampaignSync(storage,campaign)).conflicts).toEqual(["Hero"]);
+});
+
+it("refuses a stale decision when the local copy changed after a conflict", async () => {
+  const storage = makeStorage(new Map());
+  markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","initial"),"base"),"base");
+  await flushCampaignSync(storage,campaign);
+  markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","latest"),"base"),"base");
+  expect((await resolvePageConflict(storage,campaign,"Hero","remote")).ok).toBe(false);
+  expect(countDirtyPages(campaign.id)).toBe(1);
 });

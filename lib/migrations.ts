@@ -327,7 +327,7 @@ export function migrate(db: Database.Database) {
         || columns.map(c => c.name).join(",") !== "campaignId,source,sourceId") {
       throw new Error("Incorrect import identity index");
     }
-    if (db.pragma("integrity_check", { simple: true }) !== "ok" || db.pragma("foreign_key_check").length) {
+    if (db.pragma("integrity_check", { simple: true }) !== "ok" || (db.pragma("foreign_key_check") as unknown[]).length) {
       throw new Error("Failed CampaignRepo database integrity checks");
     }
   }).immediate();

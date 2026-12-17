@@ -9,6 +9,7 @@ import { executePendingJob, persistPendingJob } from "@/lib/pending-jobs";
 
 export type PageConflict = {
   id: number;
+  editRevision: number;
   campaignId: number;
   slug: string;
   baseSha: string | null;
@@ -33,25 +34,28 @@ export type SyncResult = {
  */
 export function markPageDirty(campaignId: number, page: WikiPage, baseSha?: string) {
   getDb().prepare(`
-    INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt, dirty, lastSyncedSha, lastSyncError)
-    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1, ?, NULL)
+    INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt, dirty, lastSyncedSha, lastSyncError, editRevision)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1, ?, NULL, 1)
     ON CONFLICT(campaignId, slug) DO UPDATE SET
       sha = excluded.sha,
       pageJson = excluded.pageJson,
       updatedAt = CURRENT_TIMESTAMP,
       dirty = 1,
+      editRevision = editRevision + 1,
       lastSyncedSha = excluded.lastSyncedSha,
       lastSyncError = NULL
   `).run(campaignId, page.slug, baseSha || page.sha || "", JSON.stringify(page), baseSha || page.sha || null);
 }
 
-export function listDirtyPages(campaignId: number): Array<{ page: WikiPage; baseSha: string | null }> {
+type Pending = { page: WikiPage; baseSha: string | null; editRevision: number };
+
+export function listDirtyPages(campaignId: number): Pending[] {
   const rows = getDb()
-    .prepare("SELECT slug, pageJson, lastSyncedSha FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1 ORDER BY slug")
-    .all(campaignId) as Array<{ slug: string; pageJson: string; lastSyncedSha: string | null }>;
+    .prepare("SELECT slug, pageJson, lastSyncedSha, editRevision FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1 ORDER BY slug")
+    .all(campaignId) as Array<{ slug: string; pageJson: string; lastSyncedSha: string | null; editRevision: number }>;
   return rows.flatMap((row) => {
     try {
-      return [{ page: JSON.parse(row.pageJson) as WikiPage, baseSha: row.lastSyncedSha }];
+      return [{ page: JSON.parse(row.pageJson) as WikiPage, baseSha: row.lastSyncedSha, editRevision: row.editRevision }];
     } catch {
       return [];
     }
@@ -71,128 +75,120 @@ export function listPageConflicts(campaignId: number): PageConflict[] {
   return getDb().prepare("SELECT * FROM page_conflicts WHERE campaignId = ? ORDER BY slug").all(campaignId) as PageConflict[];
 }
 
-function recordConflict(campaignId: number, slug: string, baseSha: string | null, localRaw: string, remoteText: string, remoteSha: string) {
+function current(campaignId: number, slug: string, editRevision: number) {
+  return Boolean(getDb().prepare(`SELECT 1 FROM campaign_page_cache
+    WHERE campaignId=? AND slug=? AND dirty=1 AND editRevision=?`).get(campaignId, slug, editRevision));
+}
+
+type Remote = { sha: string; text: string };
+async function remotePage(storage: StorageAdapter, slug: string): Promise<Remote | null> {
+  try {
+    return await storage.getTextFile(`wiki/pages/${slug}.md`);
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error;
+    return null;
+  }
+}
+
+function recordConflict(campaignId: number, { page, baseSha, editRevision }: Pending, remote: Remote | null) {
+  // Empty remoteSha denotes deletion. The sha of an empty file is nonempty.
   getDb().prepare(`
-    INSERT INTO page_conflicts (campaignId, slug, baseSha, localRaw, remoteText, remoteSha)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(campaignId, slug) DO UPDATE SET
-      baseSha = excluded.baseSha,
-      localRaw = excluded.localRaw,
-      remoteText = excluded.remoteText,
-      remoteSha = excluded.remoteSha,
-      createdAt = CURRENT_TIMESTAMP
-  `).run(campaignId, slug, baseSha, localRaw, remoteText, remoteSha);
+    INSERT INTO page_conflicts (campaignId,slug,baseSha,localRaw,remoteText,remoteSha,editRevision)
+    VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(campaignId,slug) DO UPDATE SET
+      baseSha=excluded.baseSha, localRaw=excluded.localRaw, remoteText=excluded.remoteText,
+      remoteSha=excluded.remoteSha, editRevision=excluded.editRevision, createdAt=CURRENT_TIMESTAMP
+  `).run(campaignId, page.slug, baseSha, page.raw, remote?.text ?? "", remote?.sha ?? "", editRevision);
 }
 
-function clearDirty(campaignId: number, slugs: string[]) {
+// An old network response must never acknowledge a newer working copy.
+function acknowledge(id: number, slug: string, revision: number, remote: Remote | null) {
   const db = getDb();
-  const stmt = db.prepare("UPDATE campaign_page_cache SET dirty = 0, lastSyncError = NULL WHERE campaignId = ? AND slug = ?");
-  const tx = db.transaction(() => {
-    for (const slug of slugs) stmt.run(campaignId, slug);
-  });
-  tx();
+  return db.transaction(() => {
+    if (!current(id, slug, revision)) return false;
+    if (remote) {
+      const page = parsePage(slug, remote.text, remote.sha);
+      db.prepare(`UPDATE campaign_page_cache SET sha=?, pageJson=?, updatedAt=CURRENT_TIMESTAMP,
+        dirty=0, lastSyncedSha=?, lastSyncError=NULL WHERE campaignId=? AND slug=?`)
+        .run(remote.sha, JSON.stringify(page), remote.sha, id, slug);
+    } else {
+      db.prepare("DELETE FROM campaign_page_cache WHERE campaignId=? AND slug=?").run(id, slug);
+    }
+    db.prepare("DELETE FROM page_conflicts WHERE campaignId=? AND slug=?").run(id, slug);
+    return true;
+  }).immediate();
 }
 
-function setSyncError(campaignId: number, slugs: string[], message: string) {
-  const db = getDb();
-  const stmt = db.prepare("UPDATE campaign_page_cache SET lastSyncError = ? WHERE campaignId = ? AND slug = ?");
-  const tx = db.transaction(() => {
-    for (const slug of slugs) stmt.run(message, campaignId, slug);
-  });
-  tx();
-}
-
-/**
- * Flush every dirty page in one commit.
- *
- * Before writing, each dirty page is compared against its remote copy: if the
- * remote moved past the edit's base sha with different content, the page is
- * excluded from the flush and recorded as a conflict — local content is never
- * silently overwritten in either direction. A missing remote file is treated
- * as a create. Commit failure keeps every dirty flag and records the error.
- */
 export async function flushCampaignSync(storage: StorageAdapter, campaign: Campaign): Promise<SyncResult> {
   const dirty = listDirtyPages(campaign.id);
-  if (!dirty.length) return { ok: true, committed: 0, conflicts: [] };
-
-  const toCommit: Array<{ slug: string; raw: string }> = [];
+  const batch: Pending[] = [];
   const conflicts: string[] = [];
-  for (const { page, baseSha } of dirty) {
-    try {
-      const remote = await storage.getTextFile(`wiki/pages/${page.slug}.md`);
-      const remoteMoved = Boolean(baseSha) && remote.sha !== baseSha;
-      if (remoteMoved && remote.text !== page.raw) {
-        recordConflict(campaign.id, page.slug, baseSha, page.raw, remote.text, remote.sha);
+  let committed = 0;
+  try {
+    for (const item of dirty) {
+      const {page, baseSha, editRevision} = item;
+      const remote = await remotePage(storage, page.slug);
+      if (!current(campaign.id, page.slug, editRevision)) continue;
+      if (remote?.text === page.raw) {
+        // The prior attempt may have committed successfully before disconnect.
+        acknowledge(campaign.id, page.slug, editRevision, remote);
+        committed++;
+      } else if ((remote?.sha ?? null) !== baseSha) {
+        recordConflict(campaign.id, item, remote);
         conflicts.push(page.slug);
-        continue;
-      }
-    } catch (error) {
-      if (!isNotFoundError(error)) {
-        setSyncError(campaign.id, [page.slug], error instanceof Error ? error.message : "Remote check failed.");
-        return { ok: false, committed: 0, conflicts, error: error instanceof Error ? error.message : "Remote check failed." };
-      }
-      // 404: the page does not exist remotely yet — the flush creates it.
+      } else batch.push(item);
     }
-    toCommit.push({ slug: page.slug, raw: page.raw });
-  }
-
-  if (toCommit.length) {
-    try {
+    const ready = batch.filter(item => current(campaign.id, item.page.slug, item.editRevision));
+    if (ready.length) {
       await storage.commitFiles(
-        toCommit.map((item) => ({ path: `wiki/pages/${item.slug}.md`, content: item.raw })),
-        `CampaignRepo: sync ${toCommit.length} page${toCommit.length === 1 ? "" : "s"}`
+        ready.map(({ page, baseSha }) => ({ path: `wiki/pages/${page.slug}.md`, content: page.raw, expectedSha: baseSha })),
+        `CampaignRepo: sync ${ready.length} page(s)`
       );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Git sync failed.";
-      setSyncError(campaign.id, toCommit.map((item) => item.slug), message);
-      return { ok: false, committed: 0, conflicts, error: message };
+      for (const { page, editRevision } of ready) {
+        // Verify the actual stored bytes and retain the resulting revision.
+        const saved = await remotePage(storage, page.slug);
+        if (!saved || saved.text !== page.raw) throw new Error("Could not verify write");
+        acknowledge(campaign.id, page.slug, editRevision, saved);
+        committed++;
+      }
     }
-    clearDirty(campaign.id, toCommit.map((item) => item.slug));
-    scheduleSearchIndexRebuild(campaign);
-    refreshPageCacheInBackground(storage, campaign);
+    return { ok: conflicts.length === 0, committed, conflicts };
+  } catch {
+    const error = "Could not verify synchronization. Pending edits retained.";
+    const stmt = getDb().prepare(`UPDATE campaign_page_cache SET lastSyncError=?
+      WHERE campaignId=? AND slug=? AND dirty=1 AND editRevision=?`);
+    for (const item of dirty) stmt.run(error, campaign.id, item.page.slug, item.editRevision);
+    return { ok: false, committed, conflicts, error };
+  } finally {
+    if (committed) {
+      scheduleSearchIndexRebuild(campaign);
+      refreshPageCacheInBackground(storage, campaign);
+    }
   }
-
-  return { ok: conflicts.length === 0, committed: toCommit.length, conflicts };
 }
 
 export type ConflictResolution = "local" | "remote";
 
-/**
- * Resolve a recorded conflict. "local" pushes the local working copy over the
- * remote version (an explicit user choice, written against the remote sha);
- * "remote" adopts the remote version into the working copy and discards the
- * local edit.
- */
 export async function resolvePageConflict(storage: StorageAdapter, campaign: Campaign, slug: string, resolution: ConflictResolution): Promise<{ ok: boolean; error?: string }> {
-  const db = getDb();
-  const conflict = db.prepare("SELECT * FROM page_conflicts WHERE campaignId = ? AND slug = ?").get(campaign.id, slug) as PageConflict | undefined;
+  const find = getDb().prepare("SELECT * FROM page_conflicts WHERE campaignId=? AND slug=?");
+  const conflict = find.get(campaign.id, slug) as PageConflict | undefined;
   if (!conflict) return { ok: false, error: "No such conflict." };
-
-  if (resolution === "remote") {
-    const page = parsePage(slug, conflict.remoteText, conflict.remoteSha);
-    db.prepare(`
-      INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt, dirty, lastSyncedSha, lastSyncError)
-      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 0, ?, NULL)
-      ON CONFLICT(campaignId, slug) DO UPDATE SET
-        sha = excluded.sha, pageJson = excluded.pageJson, updatedAt = CURRENT_TIMESTAMP,
-        dirty = 0, lastSyncedSha = excluded.lastSyncedSha, lastSyncError = NULL
-    `).run(campaign.id, slug, conflict.remoteSha, JSON.stringify(page), conflict.remoteSha);
-    db.prepare("DELETE FROM page_conflicts WHERE campaignId = ? AND slug = ?").run(campaign.id, slug);
-    return { ok: true };
-  }
-
+  const stale = { ok: false, error: "Conflict changed. Synchronize again before deciding." };
   try {
-    const saved = await storage.putFile(`wiki/pages/${slug}.md`, conflict.localRaw, `CampaignRepo: resolve conflict on ${slug} (keep local)`, conflict.remoteSha);
-    const page = parsePage(slug, conflict.localRaw, saved.sha);
-    db.prepare(`
-      UPDATE campaign_page_cache SET sha = ?, pageJson = ?, updatedAt = CURRENT_TIMESTAMP, dirty = 0, lastSyncedSha = ?, lastSyncError = NULL
-      WHERE campaignId = ? AND slug = ?
-    `).run(saved.sha || "", JSON.stringify(page), saved.sha || null, campaign.id, slug);
-    db.prepare("DELETE FROM page_conflicts WHERE campaignId = ? AND slug = ?").run(campaign.id, slug);
+    let remote = await remotePage(storage, slug);
+    const latest = find.get(campaign.id, slug) as PageConflict | undefined;
+    if ((remote?.sha ?? "") !== conflict.remoteSha || latest?.remoteSha !== conflict.remoteSha ||
+        !current(campaign.id, slug, conflict.editRevision)) return stale;
+    if (resolution === "local") {
+      const saved = await storage.putFile(`wiki/pages/${slug}.md`, conflict.localRaw,
+        `CampaignRepo: resolve conflict on ${slug} (keep local)`, remote?.sha);
+      remote = { text: conflict.localRaw, sha: saved.sha };
+    }
+    if (!acknowledge(campaign.id, slug, conflict.editRevision, remote)) return stale;
     scheduleSearchIndexRebuild(campaign);
     return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Could not write the local version." };
+  } catch {
+    return { ok: false, error: "Could not resolve conflict. Pending edits retained." };
   }
 }
 

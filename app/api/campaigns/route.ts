@@ -70,7 +70,7 @@ export async function POST(req: Request) {
       await fs.mkdir(directory, { mode: 0o700 });
       // Prepare privately before publishing the campaign and its owner together.
       await new LocalFolderAdapter(directory).initializeRepo({
-        id: 0, userId: user.id, name: input.name, gameType: input.gameType,
+        id: 0, userId: user.id, name: input.name, gameType: input.gameType as Campaign["gameType"],
         owner: "local", repo, branch: "local", storageBackend: "local", createdAt: new Date().toISOString()
       });
       const campaign = db.transaction(() => {
