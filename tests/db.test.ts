@@ -246,15 +246,13 @@ describe("searchDocs visibility", () => {
     expect(searchDocs(gmId, "", campaignId, "gm")).toHaveLength(2);
   });
 
-  it("hides gm-only and unapproved docs from players", () => {
+  it("never falls back to stale persisted FTS for players", () => {
     const playerView = searchDocs(playerId, "", campaignId, "gm");
-    expect(playerView).toHaveLength(1);
-    expect(playerView[0].slug).toBe("public-npc");
+    expect(playerView).toEqual([]);
   });
 
-  it("hides gm-only and unapproved docs in explicit player mode", () => {
+  it("never uses GM FTS in explicit player mode", () => {
     const safe = searchDocs(gmId, "", campaignId, "player");
-    expect(safe).toHaveLength(1);
-    expect(safe[0].slug).toBe("public-npc");
+    expect(safe).toEqual([]);
   });
 });

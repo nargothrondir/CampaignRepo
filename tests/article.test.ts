@@ -3,6 +3,7 @@ import { JSDOM } from "jsdom";
 import { prepareArticleHtml, renderArticle } from "@/lib/article";
 import { defaultFrontmatter } from "@/lib/templates";
 import { parsePage } from "@/lib/markdown";
+import { projectPlayerPages } from "@/lib/player-pages";
 import { sanitizePlayerPage } from "@/lib/public-site";
 import { playerSecretRisks } from "@/lib/page-privacy";
 import { buildRepositoryManifestFromSearchDocuments, manifestPageFromWikiPage } from "@/lib/repository-manifest";
@@ -90,15 +91,16 @@ describe("shared article presentation", () => {
 });
 
 describe("player privacy and future cleanup", () => {
-  it("uses player-only links for metadata snapshots and hides legacy unfiltered links", () => {
+  it("drops stale metadata links without current approval for targets", () => {
     const page = parsePage("example", "---\nname: Example\nvisibility: players\n---\nPublic [[Public Person]].\n:::gm\n[[Hidden Person]]\n:::");
     const snapshot = { ...page, content: "", raw: "", playerOutgoingLinks: [{ target: "Public Person", label: "Public Person" }] };
-    expect(sanitizePlayerPage(snapshot).outgoingLinks).toEqual(snapshot.playerOutgoingLinks);
+    expect(sanitizePlayerPage(snapshot).outgoingLinks).toEqual([]);
     expect(sanitizePlayerPage({ ...snapshot, playerOutgoingLinks: undefined }).outgoingLinks).toEqual([]);
   });
   it("removes private metadata, hidden relationships, and GM-only links from player payloads", () => {
     const page = parsePage("example", "---\nname: Example\ncategory: npc\nvisibility: players\nsourceImport: secret-source\nsummary: 'Public :::gmsecret summary:::'\nrelationships:\n  - type: allied-with\n    target: Hidden Person\n    hidden: true\n  - type: allied-with\n    target: Public Person\n---\nPublic [[Public Person]].\n:::gm\nSecret [[Hidden Person]].\n:::");
-    const safe = sanitizePlayerPage(page);
+    const target = parsePage("public", "---\nname: Public Person\nvisibility: players\napprovalStatus: approved\n---\n");
+    const [safe] = projectPlayerPages([page, target]);
     expect(safe.raw).not.toContain("secret-source");
     expect(safe.raw).not.toContain("Hidden Person");
     expect(safe.raw).not.toContain("secret summary");

@@ -844,19 +844,30 @@ export function updateForkProposalStatus(id: number, status: "accepted" | "rejec
   db.prepare("UPDATE fork_proposals SET status = ?, respondedAt = CURRENT_TIMESTAMP WHERE id = ?").run(status, id);
 }
 
-export function searchDocs(userId: number, query: string, campaignId?: number, mode: "gm" | "player" = "gm") {
-  const campaigns = listCampaigns(userId);
-  const ids = campaignId ? campaigns.filter((c) => c.id === campaignId).map((c) => c.id) : campaigns.map((c) => c.id);
+export type SearchHit = {
+  id: string; campaignId: number; campaignName: string; slug: string; title: string;
+  category: string; summary: string; tags: string; aliases: string; visibility: string; approvalStatus: string;
+};
+
+// Search plain terms only. Never accept user-provided FTS column selectors or expressions.
+export function searchTerms(input: string) {
+  return input.slice(0, 512).trim().split(/\s+/).filter(Boolean).slice(0, 32)
+    .map(term => '"' + term.replace(/"/g, '""') + '"').join(" ");
+}
+
+/** The persisted FTS corpus includes GM material. Only managers may query it. */
+export function searchDocs(userId: number, query: string, campaignId?: number, mode: "gm" | "player" = "gm"): SearchHit[] {
+  if (mode === "player") return [];
+  const ids = listCampaigns(userId)
+    .filter(c => (campaignId === undefined || c.id === campaignId) && (c.role === "owner" || c.role === "gm"))
+    .map(c => c.id);
   if (!ids.length) return [];
-  const table = query.trim() ? "search_index(?)" : "search_index";
-  const params: unknown[] = query.trim() ? [query.trim()] : [];
-  const roles = new Map(campaigns.map((campaign) => [campaign.id, campaign.role]));
-  const rows = db.prepare(`SELECT * FROM ${table} WHERE campaignId IN (${ids.map(() => "?").join(",")}) ORDER BY rank LIMIT 50`).all(...params, ...ids) as any[];
-  return rows.filter((row) => {
-    const role = roles.get(Number(row.campaignId));
-    const playerSafe = row.visibility === "players" && row.approvalStatus === "approved";
-    return mode === "player" || role === "player" ? playerSafe : true;
-  });
+  const terms = searchTerms(query);
+  const table = terms ? "search_index(?)" : "search_index";
+  // FTS5 rank depends on the entire corpus, including other campaigns.
+  return db.prepare(`SELECT id, campaignId, campaignName, slug, title, category, summary, tags, aliases, visibility, approvalStatus
+    FROM ${table} WHERE campaignId IN (${ids.map(() => "?").join(",")})
+    ORDER BY title, campaignId, slug LIMIT 50`).all(...(terms ? [terms] : []), ...ids) as SearchHit[];
 }
 
 // === Page share links ===

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { canManageCampaign, getCampaign, getMemberGroups } from "@/lib/db";
-import { getStorageAdapter, isConflictError } from "@/lib/storage";
+import { canManageCampaign, getCampaign } from "@/lib/db";
+import { getStorageAdapter, isConflictError, isNotFoundError } from "@/lib/storage";
 import { parsePage, serializePage } from "@/lib/markdown";
-import { sanitizePlayerPage } from "@/lib/public-site";
+import { loadPlayerPages } from "@/lib/player-pages";
 import { defaultFrontmatter, starterBody } from "@/lib/templates";
 import { slugify } from "@/lib/slug";
 import { scheduleSearchIndexRebuild } from "@/lib/search";
@@ -85,7 +85,7 @@ async function listSnapshotLocalFirst(storage: import("@/lib/storage").StorageAd
 }
 
 const schema = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1).max(180),
   category: z.string().min(1).max(40).regex(/^[a-z0-9_/-]+$/),
   visibility: z.enum(["gm", "players"]).default("gm"),
   templatePath: z.string().optional(),
@@ -102,40 +102,38 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const storage = getStorageAdapter(campaign);
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const url = new URL(req.url);
+  // Check audience before any cache access, including failure paths.
+  if (!canManageCampaign(user.id, campaign.id) || url.searchParams.get("mode") === "player") {
+    try {
+      const pages = await loadPlayerPages(campaign, user.id);
+      return NextResponse.json({ pages, mutedTags: [], cache: { cached: false, source: "storage" } },
+        { headers: { "Cache-Control": "private, no-store" } });
+    } catch {
+      return NextResponse.json({ error: "Pages unavailable." }, { status: 503 });
+    }
+  }
   const includeBodies = url.searchParams.get("body") === "1" || url.searchParams.get("full") === "1";
   const cached = includeBodies ? readPageCache(campaign.id) : await listSnapshotLocalFirst(storage, campaign);
   const waitForRefresh = cached.pages.length === 0 || url.searchParams.get("refresh") === "wait";
   let snapshot;
   try {
     snapshot = waitForRefresh ? await refreshPageCache(storage, campaign) : cached;
-  } catch (error) {
+  } catch {
+    if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     return NextResponse.json(
-      { pages: cached.pages, error: error instanceof Error ? error.message : "Could not refresh campaign pages." },
+      { pages: cached.pages, error: "Could not refresh campaign pages." },
       { status: cached.pages.length ? 200 : 503 }
     );
   }
   if (includeBodies && !waitForRefresh) refreshPageCacheInBackground(storage, campaign);
   const pages = snapshot.pages;
-  const mode = url.searchParams.get("mode");
-  const isPlayerMode = campaign.role === "player" || mode === "player";
-  const visiblePages = isPlayerMode
-    ? (() => {
-        const groups = getMemberGroups(campaign.id, user.id);
-        const visibleGroups = groups.length ? new Set(groups) : undefined;
-        return pages
-          .filter((page) => page.frontmatter.visibility === "players" && page.frontmatter.approvalStatus === "approved")
-          .map((page) => sanitizePlayerPage(page, visibleGroups));
-      })()
-    : pages;
-  // GMs see per-page sync state so unsynced/conflicted pages can be badged.
-  const sync = isPlayerMode
-    ? undefined
-    : { dirty: listDirtySlugs(campaign.id), conflicts: listPageConflicts(campaign.id).map((conflict) => conflict.slug) };
+  const sync = { dirty: listDirtySlugs(campaign.id), conflicts: listPageConflicts(campaign.id).map((conflict) => conflict.slug) };
   // Muted tags are advisory: every page is still returned, so the graph, bulk
   // tools, and repair keep seeing the full set. Only nav and search hide them.
   const mutedTags = await loadMutedTags(campaign, user.githubToken).catch(() => [] as string[]);
+  if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   return NextResponse.json({
-    pages: visiblePages,
+    pages,
     mutedTags,
     sync,
     cache: {
@@ -157,7 +155,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
     const input = schema.parse(await req.json());
-    const slug = slugify(input.name) || "untitled";
+    const slug = slugify(input.name);
+    if (!slug) return NextResponse.json({ error: "Choose a name containing a letter or digit." }, { status: 400 });
     const pagePath = `wiki/pages/${slug}.md`;
     try {
       await storage.getTextFile(pagePath);
@@ -166,7 +165,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         { status: 409 }
       );
     } catch (error) {
-      if (!isConflictError(error) && (error as any)?.status !== 404) throw error;
+      if (!isNotFoundError(error)) throw error;
     }
     let frontmatter = defaultFrontmatter(input.name, input.category, input.visibility);
     let content = input.content?.trim() ? input.content : starterBody(input.name, input.category, campaign.gameType as any);
@@ -189,22 +188,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const pageText = serializePage(frontmatter, content);
     const parsedPage = parsePage(slug, pageText);
     let manifest = null;
+    let manifestSha: string | null = null;
     try {
       const existingManifest = await storage.getTextFile(repositoryManifestPath);
       manifest = readRepositoryManifestText(existingManifest.text);
-    } catch {
-      manifest = null;
+      manifestSha = existingManifest.sha;
+    } catch (error) {
+      if (!isNotFoundError(error)) throw error;
     }
     const nextManifest = upsertManifestPage(manifest, manifestPageFromWikiPage(slug, pagePath, parsedPage));
     await storage.commitFiles(
       [
-        { path: pagePath, content: pageText },
-        { path: repositoryManifestPath, content: serializeRepositoryManifest(nextManifest) }
+        { path: pagePath, content: pageText, expectedSha: null },
+        { path: repositoryManifestPath, content: serializeRepositoryManifest(nextManifest), expectedSha: manifestSha }
       ],
       `CampaignRepo: create ${input.name}`
     );
-    upsertPageInCache(campaign.id, parsedPage);
     scheduleSearchIndexRebuild(campaign);
+    // A batch commit identifies the tree, not the page revision. A missing
+    // readback must never turn a successful create into a failed request.
+    try {
+      const current = await storage.getTextFile(pagePath);
+      if (current.sha) upsertPageInCache(campaign.id, parsePage(slug, current.text, current.sha));
+    } catch { /* A subsequent detail request reads the file directly. */ }
     return NextResponse.json({ slug });
   } catch (error) {
     if (isConflictError(error)) {
@@ -213,7 +219,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         { status: 409 }
       );
     }
-    const message = error instanceof Error ? error.message : "Could not create page.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json({ error: "Could not create page." }, { status: error instanceof z.ZodError ? 400 : 503 });
   }
 }

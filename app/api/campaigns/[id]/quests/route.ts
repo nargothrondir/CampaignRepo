@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { canManageCampaign, getCampaign } from "@/lib/db";
+import { loadPlayerPages, projectPlayerQuests } from "@/lib/player-pages";
 import { createQuest, listQuests } from "@/lib/quests";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +28,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!canManageCampaign(user.id, campaign.id) && !playerMode) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const all = await listQuests(campaign, user.githubToken);
-  const quests = playerMode ? all.filter((q) => q.frontmatter.visibility === "players") : all;
-  return NextResponse.json({ quests });
+  try {
+    const all = await listQuests(campaign, user.githubToken);
+    if (!playerMode && canManageCampaign(user.id, campaign.id)) return NextResponse.json({ quests: all });
+    const pages = await loadPlayerPages(campaign, user.id);
+    const quests = projectPlayerQuests(all, pages);
+    if (!getCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ quests }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return NextResponse.json({ error: "Quests unavailable." }, { status: 503 });
+  }
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
