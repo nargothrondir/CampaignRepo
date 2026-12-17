@@ -37,6 +37,8 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           cp -r public .next/standalone/
           cp -r .next/static .next/standalone/.next/
+          mkdir -p .next/standalone/node_modules/better-sqlite3/prebuilds
+          cp "node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node" .next/standalone/node_modules/better-sqlite3/prebuilds/
           node scripts/group-smoke.mjs
       - name: Check Compose startup, CLI and persistence across recreation
         run: |
