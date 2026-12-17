@@ -28,7 +28,7 @@ export default async function AdminPage({ params }: { params: Promise<{ id: stri
           <h1>GM Admin</h1>
           <p className="muted">Manage table access before real testing starts.</p>
         </div>
-        <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}>Open GitHub</a>
+        {campaign.storageBackend === "github" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}>Open GitHub</a>}
       </header>
       <AdminClient campaign={campaign} githubEnabled={process.env.CAMPAIGNREPO_GITHUB === "1"} publicSlug={publicSlug} incomingProposals={incomingProposals} />
     </main>

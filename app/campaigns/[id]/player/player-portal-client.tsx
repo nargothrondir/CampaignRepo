@@ -208,30 +208,6 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
               ))}
               {!filteredPages.length && <p className="muted">No approved player-visible pages match.</p>}
             </div>
-            <form className="player-suggestion-form" onSubmit={submitSuggestion}>
-              <h3>Suggest an Addition</h3>
-              <label>
-                Title
-                <input value={suggestTitle} onChange={(event) => setSuggestTitle(event.target.value)} placeholder="Name or topic" required />
-              </label>
-              <label>
-                Category
-                <select value={suggestCategory} onChange={(event) => setSuggestCategory(event.target.value)}>
-                  {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
-                </select>
-              </label>
-              <label>
-                Summary
-                <input value={suggestSummary} onChange={(event) => setSuggestSummary(event.target.value)} placeholder="Optional short note" />
-              </label>
-              <label>
-                Details
-                <textarea value={suggestContent} onChange={(event) => setSuggestContent(event.target.value)} placeholder="What should the GM review?" rows={6} required />
-              </label>
-              <button type="submit" disabled={suggestSubmitting || !suggestTitle.trim() || suggestContent.trim().length < 10}>
-                {suggestSubmitting ? "Submitting..." : "Send to GM"}
-              </button>
-            </form>
           </aside>
 
           <article className="player-reader preview page-reader">

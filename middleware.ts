@@ -52,7 +52,8 @@ function guard(req: NextRequest) {
     const role = getCampaignRole(user.id, Number(id));
     if (!role || !["owner", "gm", "player"].includes(role)) return deny(404);
     if (kind === "campaign-media") return mutation ? deny(405) : NextResponse.next();
-    if (/^(?:public|ai|ai-settings|ai-chat|fork-proposals|imports|tools\/import)(?:\/|$)|\/share$/i.test(sub)
+    const stagedImport = api && sub === "imports/foundry" && process.env.CAMPAIGNREPO_IMPORTS === "1";
+    if (!stagedImport && /^(?:public|ai|ai-settings|ai-chat|fork-proposals|imports|tools\/import)(?:\/|$)|\/share$/i.test(sub)
       || (sub === "migrate-to-github" && process.env.CAMPAIGNREPO_GITHUB !== "1")) return deny(404);
     if (role === "player" && !playerRoute(sub, method, api)) return deny(403);
     if (role !== "owner" && /^(?:export|migrate-to-github|setup|repair)$/.test(sub)) return deny(403);

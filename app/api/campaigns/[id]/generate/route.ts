@@ -61,6 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!storage) return NextResponse.json({ error: "No storage configured" }, { status: 400 });
 
   const input = schema.parse(await req.json());
+  if (input.mode === "ai") return NextResponse.json({error:"AI disabled"}, {status:404});
   const seed = input.seed ?? Date.now();
 
   // Random table fallback

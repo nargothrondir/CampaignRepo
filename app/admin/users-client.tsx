@@ -3,8 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { User } from "@/lib/types";
 
-type AdminUser = User & {
-};
+type AdminUser = User;
 
 export default function AdminUsersClient({ currentUserId }: { currentUserId: number }) {
   const [users, setUsers] = useState<AdminUser[]>([]);

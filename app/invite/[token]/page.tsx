@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { currentUser } from "@/lib/auth";
 import { getCampaignInvite } from "@/lib/db";
 import InviteAcceptClient from "./invite-accept-client";
@@ -23,12 +22,6 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         </div>
 
         {active && user && <InviteAcceptClient token={token} />}
-        {active && !user && (
-          <div className="stack">
-            <Link className="button" href={`/register?invite=${encodeURIComponent(token)}`}>Create account and join</Link>
-            <Link className="button secondary" href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}>Sign in to accept</Link>
-          </div>
-        )}
       </section>
     </main>
   );

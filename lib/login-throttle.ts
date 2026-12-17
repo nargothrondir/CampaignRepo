@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /**
  * In-process brute-force throttle for the login route.
  *
@@ -58,6 +60,8 @@ export function recordFailure(keys: string[]): void {
       e.fails = 0;
       e.firstAt = now();
     }
+    // Bound retained login identifiers even when no key is used twice.
+    if (!store.has(key) && store.size >= 10000) store.delete(store.keys().next().value!);
     store.set(key, e);
   }
 }
@@ -70,7 +74,6 @@ export function recordSuccess(keys: string[]): void {
 /** Best-effort client IP from proxy headers, for use as a throttle key. */
 export function clientIp(req: Request): string {
   if (process.env.TRUST_PROXY !== "1") return "local";
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim() || "unknown";
-  return req.headers.get("x-real-ip") || "unknown";
+  const ip = req.headers.get("x-real-ip") || "";
+  return isIP(ip) ? ip : "unknown";
 }

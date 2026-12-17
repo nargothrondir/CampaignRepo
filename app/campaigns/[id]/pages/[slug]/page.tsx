@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { clientCampaign } from "@/lib/permissions";
 import { currentUser } from "@/lib/auth";
 import { getCampaign } from "@/lib/db";
 import { loadCampaignCategories } from "@/lib/categories";
@@ -27,9 +28,9 @@ export default async function WikiPage({ params }: { params: Promise<{ id: strin
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
           <h1>Wiki page</h1>
         </div>
-        <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}/tree/${campaign.branch}/wiki/pages/${slug}.md`}>Open source</a>
+        {campaign.role !== "player" && campaign.storageBackend !== "local" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}/tree/${campaign.branch}/wiki/pages/${slug}.md`}>Open source</a>}
       </header>
-      <PageEditor campaign={campaign} slug={slug} categories={categories} />
+      <PageEditor campaign={clientCampaign(campaign)} slug={slug} categories={categories} />
     </main>
   );
 }

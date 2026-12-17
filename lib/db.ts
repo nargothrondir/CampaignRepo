@@ -373,16 +373,6 @@ export function listAllCampaignsForAdmin() {
     .all() as Array<Pick<Campaign, "id" | "name" | "owner" | "repo" | "gameType" | "createdAt">>;
 }
 
-export function setUserCampaignMembership(userId: number, campaignId: number, role: Exclude<CampaignRole, "owner"> | null) {
-  const existing = getCampaignRole(userId, campaignId);
-  if (existing === "owner") throw new Error("Campaign owners cannot be changed from global user editing.");
-  if (!role) {
-    db.prepare("DELETE FROM campaign_memberships WHERE userId = ? AND campaignId = ?").run(userId, campaignId);
-    return;
-  }
-  db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(campaignId, userId, role);
-}
-
 export function setUserDisabled(adminUserId: number, userId: number, disabled: boolean) {
   if (adminUserId === userId && disabled) throw new Error("You cannot disable your own account.");
   db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
@@ -496,12 +486,9 @@ export function getCampaignRepositoryToken(campaignId: number) {
        JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
        JOIN users ON users.id = campaign_memberships.userId
        WHERE campaigns.id = ?
-         AND users.githubToken IS NOT NULL
-         AND users.githubToken != ''
-         AND campaign_memberships.role IN ('owner', 'gm')
-       ORDER BY CASE WHEN users.id = campaigns.userId THEN 0 ELSE 1 END,
-         CASE campaign_memberships.role WHEN 'owner' THEN 0 ELSE 1 END,
-         users.id
+         AND users.disabled = 0 AND users.mustChangePassword = 0
+         AND users.githubToken IS NOT NULL AND users.githubToken != ''
+         AND campaign_memberships.role = 'owner'
        LIMIT 1`
     )
     .get(campaignId) as { githubToken?: string | null } | undefined;

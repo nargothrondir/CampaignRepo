@@ -5,6 +5,7 @@ import { LocalFolderAdapter } from "@/lib/storage-local";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { clientCampaign } from "@/lib/permissions";
 import { getCampaign, getDb, listCampaigns, removeCampaign } from "@/lib/db";
 import { createRepo, initializeRepo, isGitHubAppConnection, requirePrivateRepo } from "@/lib/github";
 import { parseRepoInput } from "@/lib/repo";
@@ -42,7 +43,7 @@ const deleteSchema = z.object({ id: z.number().int().positive() });
 
 export async function GET() {
   const user = await requireUser();
-  return NextResponse.json({ campaigns: listCampaigns(user.id) });
+  return NextResponse.json({ campaigns: listCampaigns(user.id).map(clientCampaign) });
 }
 
 export async function DELETE(req: Request) {

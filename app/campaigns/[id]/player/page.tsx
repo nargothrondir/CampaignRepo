@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { clientCampaign } from "@/lib/permissions";
 import { currentUser } from "@/lib/auth";
 import { getCampaign } from "@/lib/db";
 import { loadCampaignCategories } from "@/lib/categories";
@@ -30,10 +31,10 @@ export default async function PlayerPortalPage({ params }: { params: Promise<{ i
           <p className="muted">Approved handouts, public lore, and player-safe search.</p>
         </div>
         <div className="topbar-actions">
-          <Link className="button secondary" href={`/campaigns/${campaign.id}`}>Campaign Workspace</Link>
+          <Link className="button secondary" href="/dashboard">Dashboard</Link>
         </div>
       </header>
-      <PlayerPortalClient campaign={campaign} categories={categories} />
+      <PlayerPortalClient campaign={clientCampaign(campaign)} categories={categories} />
     </main>
   );
 }

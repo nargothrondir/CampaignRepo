@@ -18,8 +18,7 @@ const steps: Step[] = [
     body: (
       <>
         <p className="muted">
-          Open the app and sign in. A first-run admin account is seeded as <code>admin</code> / <code>admin</code>;
-          you&apos;ll be asked to set a real password before anything else. Or <Link href="/register">create your own account</Link>.
+          Ask the instance operator for an account. Replace your temporary password when you first sign in.
         </p>
       </>
     )
@@ -30,12 +29,8 @@ const steps: Step[] = [
       <>
         <p className="muted">
           On the dashboard, expand <strong>New campaign</strong>. Give it a name, pick your game system, and click
-          {" "}<strong>Create campaign</strong>. That&apos;s it — no account, no Git, no config required.
+          {" "}<strong>Create campaign</strong>.
           CampaignRepo creates a folder on this machine and scaffolds the full wiki structure automatically.
-        </p>
-        <p className="muted">
-          Want version history, multi-device access, or player sharing?
-          Open <em>Advanced options</em> and choose a GitHub backend — you can also add it to a local campaign later.
         </p>
       </>
     )
@@ -59,11 +54,11 @@ const steps: Step[] = [
       <>
         <p className="muted">
           Players only see pages marked <strong>Players</strong> and <strong>Approved</strong>, with all <code>:::gm</code>
-          content stripped. AI- and import-created pages land as <strong>unapproved</strong> and wait in the GM review queue.
+          content stripped. Import-created pages land as <strong>unapproved</strong> and wait in the GM review queue.
         </p>
         <p className="muted">
           Invite players from the campaign&apos;s Admin tab — they get a read-only portal at{" "}
-          <code>/campaigns/[id]/portal</code>.
+          <code>/campaigns/[id]/player</code>.
         </p>
       </>
     )
@@ -80,7 +75,7 @@ const steps: Step[] = [
           <li><code>wiki/search/index.json</code> — portable search snapshot</li>
           <li><code>wiki/campaign.yaml</code> — campaign settings, theme, categories</li>
         </ul>
-        <p className="muted">Files are plain Markdown — edit them in any text editor, they&apos;re yours.</p>
+        <p className="muted">Ask the operator to stop the server and back up both volumes before editing Markdown outside the app.</p>
       </>
     )
   },
@@ -96,35 +91,6 @@ const steps: Step[] = [
       </>
     )
   },
-  {
-    title: "Connect GitHub for sync and history",
-    optional: true,
-    body: (
-      <>
-        <p className="muted">
-          GitHub is optional but recommended for version history, multi-device access, and player invites.
-          On the dashboard, open <strong>GitHub connection</strong> and install the GitHub App — it gives
-          CampaignRepo access to only the repos you choose.
-        </p>
-        <p className="muted">
-          Already have a local campaign? Go to its Settings tab and move it to a GitHub repo without losing any data.
-        </p>
-      </>
-    )
-  },
-  {
-    title: "Connect AI over MCP",
-    optional: true,
-    body: (
-      <>
-        <p className="muted">
-          Mint an <strong>MCP access token</strong> on the dashboard, then point an external client (e.g. Claude Desktop) at{" "}
-          <code>/api/mcp</code> with an <code>Authorization: Bearer</code> header. The AI can search, read, create pages,
-          and propose updates — all landing as unapproved for your review.
-        </p>
-      </>
-    )
-  }
 ];
 
 export default function GettingStartedPage() {
@@ -134,7 +100,7 @@ export default function GettingStartedPage() {
         <div>
           <p className="eyebrow">Guided walkthrough</p>
           <h1>Getting started</h1>
-          <p className="muted">From zero to a living campaign wiki — no account required.</p>
+          <p className="muted">Create your first private campaign wiki.</p>
         </div>
         <Link className="button secondary" href="/dashboard">Go to dashboard</Link>
       </header>
