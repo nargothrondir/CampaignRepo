@@ -3,6 +3,8 @@
 !package.json
 !package-lock.json
 !next.config.ts
+!instrumentation.ts
+!middleware.ts
 !next-env.d.ts
 !tsconfig.json
 !eslint.config.mjs

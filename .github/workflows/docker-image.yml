@@ -45,6 +45,8 @@ jobs:
           docker compose up --build --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:3000/api/health/live
           curl -fsS http://127.0.0.1:3000/api/health/ready
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' \
+            -d '{}' http://127.0.0.1:3000/api/auth/login)" = 403
           docker compose exec -T campaignrepo sh -ec '
             test "$(id -u)" -ne 0
             test -s /app/LICENSE
