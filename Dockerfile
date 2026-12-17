@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -15,21 +15,25 @@ RUN set -eu; \
     cp -R node_modules/bcryptjs "$dest/"; \
     mkdir -p "$dest/better-sqlite3/prebuilds"; \
     cp -R node_modules/better-sqlite3/lib node_modules/better-sqlite3/package.json "$dest/better-sqlite3/"; \
-    cp "node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node" "$dest/better-sqlite3/prebuilds/"; \
+    binding="linuxmusl-$(node -p process.arch).node"; \
+    find "$dest/better-sqlite3/prebuilds" -type f ! -name "$binding" -delete; \
+    cp "node_modules/better-sqlite3/prebuilds/$binding" "$dest/better-sqlite3/prebuilds/"; \
     find node_modules -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) \
-      -exec cp --parents '{}' .next/standalone/ \;
+      | tar -cf - -T - | tar -xf - -C .next/standalone
 
-# Verified upstream release, including its redistribution notice.
-FROM base AS age-amd64
-ADD --checksum=sha256:63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz /age.tar.gz
-FROM base AS age-arm64
-ADD --checksum=sha256:2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436 https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-arm64.tar.gz /age.tar.gz
-FROM age-${TARGETARCH} AS age-tools
-RUN tar -xzf /age.tar.gz age/age age/age-keygen age/LICENSE
+# Use the pinned toolchain for age's standard library. Go verifies module
+# versions against the public checksum database. Only CLI binaries ship.
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS age-tools
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+RUN go install -trimpath -ldflags="-s -w" filippo.io/age/cmd/age@v1.4.0 filippo.io/age/cmd/age-keygen@v1.4.0
+RUN mkdir /licenses && cd /go/pkg/mod && find . -name LICENSE | tar -cf - -T - | tar -xf - -C /licenses
+RUN cp /usr/local/go/LICENSE /licenses/Go-LICENSE
 
 FROM base AS runner
-COPY --from=age-tools /app/age/age /app/age/age-keygen /usr/local/bin/
-COPY --from=age-tools /app/age/LICENSE /usr/local/share/doc/age/LICENSE
+# Package managers are only used by the builder.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+COPY --from=age-tools /go/bin/age /go/bin/age-keygen /usr/local/bin/
+COPY --from=age-tools /licenses /usr/local/share/doc/age/
 ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
