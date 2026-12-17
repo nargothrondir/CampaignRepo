@@ -6,37 +6,40 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint app lib tests",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.13.2",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^11.10.0",
+    "better-sqlite3": "^13.2.0",
     "gray-matter": "^4.0.3",
-    "isomorphic-dompurify": "^3.17.0",
+    "isomorphic-dompurify": "^3.19.0",
     "lucide-react": "^0.468.0",
     "marked": "^18.0.5",
-    "minisearch": "^7.1.2",
-    "next": "^15.0.3",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "sharp": "^0.35.3",
+    "next": "^15.5.31",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
     "yaml": "^2.6.1",
-    "zod": "^3.23.8"
+    "yazl": "^3.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@next/eslint-plugin-next": "15.5.31",
+    "@playwright/test": "^1.66.0",
     "@types/bcryptjs": "^2.4.6",
-    "@types/better-sqlite3": "^7.6.11",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^22.9.0",
+    "@types/node": "^24",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "eslint": "^9.15.0",
-    "eslint-config-next": "^15.0.3",
+    "@types/yazl": "^3.3.1",
+    "@typescript-eslint/parser": "^8",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7",
     "typescript": "^5.6.3",
-    "vitest": "^4.1.9"
+    "vitest": "^5.1.2"
   },
   "description": "A self-hosted, Git-backed campaign manager for tabletop RPGs with wiki pages, player-safe portals, maps, sessions, quests, imports, AI tools, and MCP support.",
   "main": "index.js",
@@ -67,5 +70,11 @@
   "bugs": {
     "url": "https://github.com/avorial/CampaignRepo/issues"
   },
-  "homepage": "https://github.com/avorial/CampaignRepo#readme"
+  "homepage": "https://github.com/avorial/CampaignRepo#readme",
+  "engines": {
+    "node": "24.x"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
+  }
 }
