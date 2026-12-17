@@ -2,7 +2,7 @@
 
 ## Fork priorities at discovery · 2026-12-17
 
-**Decision pending.** This is a direction for owner review. The upstream roadmap below remains a historical inventory and source of ideas. Its sequencing and release labels refer to upstream. Start with the [audit](docs/audit.md) and [architecture comparison](docs/architecture.md).
+**Architecture approved.** Follow [ADR 0001](docs/adr/0001-modular-monolith.md) and the [P0 register](docs/acceptance/private-group.md). The upstream roadmap below remains a historical inventory and source of ideas. Its sequencing and release labels refer to upstream. Start with the [audit](docs/audit.md) and [architecture comparison](docs/architecture.md).
 
 | Order | Outcome | Evidence needed to proceed |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Architecture decision for discovery
 
-**Proposed for approval at 83f5816.** Keep one TypeScript application with Next.js, React, Node.js, SQLite FTS5 and portable campaign files. Modernize the write path and authorization first. The deployment shape fits a self-hosted instance. The current implementation still has release blockers in [security](security.md) and [recovery](migration.md). No tenant isolation claim follows from this recommendation.
+**Approved for Phase 2 after review of 83f5816.** Keep one TypeScript application with Next.js, React, Node.js, SQLite FTS5 and portable campaign files. Modernize the write path and authorization first. The deployment shape fits a self-hosted instance. The current implementation still has release blockers in [security](security.md) and [recovery](migration.md). No tenant isolation claim follows from this recommendation.
 
 ## What the code does
 

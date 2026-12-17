@@ -1,6 +1,6 @@
 # Modernization and recovery options
 
-**Proposal pending approval.** Keep the current file layout, URLs and SQLite database. One application owns mutations. Treat independently edited files as external changes. SQLite is the authority for identities, permissions, configuration, pending work and edits awaiting synchronization. Committed content lives in the selected folder or GitHub repository. The editable working version can be newer. Search and navigation snapshots are derived and must never decide access.
+**Approved direction for Phase 2.** Keep the current file layout, URLs and SQLite database. One application owns mutations. Treat independently edited files as external changes. SQLite is the authority for identities, permissions, configuration, pending work and edits awaiting synchronization. Committed content lives in the selected folder or GitHub repository. The editable working version can be newer. Search and navigation snapshots are derived and must never decide access.
 
 ## Data risks at 83f5816
 

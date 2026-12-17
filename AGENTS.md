@@ -1,6 +1,6 @@
 # Working on CampaignRepo
 
-Build for a small self-hosted instance first. In descending priority protect data, privacy, long-running stability, player and GM usefulness, resource efficiency, simple operations, maintainability and future hosting options. The [discovery recommendation](docs/architecture.md) awaits owner approval. Do not begin a rewrite, Foundry module or service split during discovery.
+Build for a small self-hosted instance first. In descending priority protect data, privacy, long-running stability, player and GM usefulness, resource efficiency, simple operations, maintainability and future hosting options. The [discovery recommendation](docs/architecture.md) was approved for Phase 2. Do not begin a rewrite, Foundry module or service split during discovery.
 
 ## Working agreements
 
@@ -18,6 +18,6 @@ Build for a small self-hosted instance first. In descending priority protect dat
 
 ## Verification
 
-Use a clean disposable checkout, supported Node LTS, the lockfile and isolated data. Review install scripts before running them. Use `npm ci`, `npm run typecheck`, `npm test` and `NEXT_TELEMETRY_DISABLED=1 CAMPAIGNREPO_DB=:memory: npm run build`. The database override is for builds and isolated tests only. The current lint script prompts for setup. Report it separately until fixed.
+Use a clean disposable checkout, supported Node LTS, the lockfile and isolated data. Review install scripts before running them. Use `npm ci`, `npm run typecheck`, `npm test` and `NEXT_TELEMETRY_DISABLED=1 CAMPAIGNREPO_DB=:memory: npm run build`. The database override is for builds and isolated tests only. Use the noninteractive ESLint check in CI.
 
 Add a regression test for material fixes. Exercise changed workflows under each relevant role, mobile and keyboard navigation for UI work, and local plus mocked remote storage for persistence. Use [the baseline](docs/performance.md) for performance claims. Report environment, commands, failures and gaps. Require independent review for permissions, synchronization, migrations and releases. Check container startup, readiness, redacted structured logs, persistence and recovery before publishing.
