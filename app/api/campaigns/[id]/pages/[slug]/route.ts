@@ -1,21 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { canManageCampaign, createNotifications, getCampaign, getCampaignGmUserIds, getCampaignMemberUsers, getMemberGroups, getPageWatcherUserIds, getUserIdByEmail } from "@/lib/db";
+import { canManageCampaign, createNotifications, getCampaign, getCampaignGmUserIds, getCampaignMemberUsers, getPageWatcherUserIds, getUserIdByEmail } from "@/lib/db";
 import { getStorageAdapter, isConflictError, isNotFoundError } from "@/lib/storage";
-import { parsePage, serializePage, stripGmBlocks } from "@/lib/markdown";
-import { sanitizePlayerPage } from "@/lib/public-site";
+import { parsePage, normalizeFrontmatter, serializePage } from "@/lib/markdown";
 import { removePageFromSearchIndex, scheduleSearchIndexRebuild } from "@/lib/search";
 import { readPageCache, refreshPageCache, removePageFromCache, upsertPageInCache } from "@/lib/page-cache";
 import { findRepositoryManifestPage, removePageFromRepositoryManifest } from "@/lib/repository-manifest";
-import { markPageDirty, scheduleCampaignSync } from "@/lib/sync-queue";
+import { listDirtySlugs, markPageDirty, scheduleCampaignSync } from "@/lib/sync-queue";
 
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  frontmatter: z.any(),
+  frontmatter: z.record(z.string(), z.any()),
   content: z.string(),
-  sha: z.string().optional(),
+  sha: z.string().min(1),
   ai: z.boolean().default(false)
 });
 
@@ -26,13 +25,22 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const storage = getStorageAdapter(campaign);
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (campaign.role === "player" || new URL(req.url).searchParams.get("mode") === "player") {
+    try {
+      const { loadPlayerPages } = await import("@/lib/player-pages");
+      const page = (await loadPlayerPages(campaign, user.id)).find(item => item.slug === slug);
+      return page ? NextResponse.json({page}) : NextResponse.json({error:"Not found"}, {status:404});
+    } catch {
+      return NextResponse.json({error:"Content unavailable"}, {status:503});
+    }
+  }
   const refreshMode = new URL(req.url).searchParams.get("refresh");
   let page = refreshMode === "wait"
     ? (await refreshPageCache(storage, campaign)).pages.find((candidate) => candidate.slug === slug)
-    : readPageCache(campaign.id).pages.find((candidate) => candidate.slug === slug);
+    : readPageCache(campaign.id, slug).pages.find((candidate) => candidate.slug === slug);
 
   const cachedPageWasEmpty = Boolean(page && !page.content.trim() && !page.raw.trim());
-  if (!page || cachedPageWasEmpty) {
+  if (!page || !page.sha || cachedPageWasEmpty) {
     try {
       const manifestPage = await findRepositoryManifestPage(storage, slug);
       const candidatePaths = [
@@ -64,16 +72,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
   }
   if (!page) return NextResponse.json({ error: "Page not found.", missing: true }, { status: 404 });
-  const mode = new URL(req.url).searchParams.get("mode");
-  const playerSafeMode = campaign.role === "player" || mode === "player";
-  if (playerSafeMode && (page.frontmatter.visibility !== "players" || page.frontmatter.approvalStatus !== "approved")) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  if (playerSafeMode) {
-    const groups = getMemberGroups(campaign.id, user.id);
-    const visibleGroups = groups.length ? new Set(groups) : undefined;
-    return NextResponse.json({ page: sanitizePlayerPage(page, visibleGroups) });
-  }
+  if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({error:"Not found"}, {status:404});
   return NextResponse.json({ page });
 }
 
@@ -85,20 +84,19 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const storage = getStorageAdapter(campaign, user.githubToken);
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const input = schema.parse(await req.json());
-  const frontmatter = {
+  if (listDirtySlugs(campaign.id).includes(slug)) return NextResponse.json({error:"Sync or resolve the pending edit first."}, {status:409});
+  const result = schema.safeParse(await req.json().catch(() => null));
+  if (!result.success) return NextResponse.json({error:"Page and revision required"}, {status:400});
+  const input = result.data;
+  const frontmatter = normalizeFrontmatter({
     ...input.frontmatter,
-    approvalStatus: input.ai ? "unapproved" : input.frontmatter.approvalStatus,
+    approvalStatus: input.ai ? "unapproved" : input.frontmatter.approvalStatus || "unapproved",
     lastEditedBy: input.ai ? "AI via CampaignRepo" : user.name
-  };
+  }, slug);
   const raw = serializePage(frontmatter, input.content);
-  let sha = input.sha;
-  if (!sha) {
-    const current = await storage.getTextFile(`wiki/pages/${slug}.md`);
-    sha = current.sha;
-  }
+  const sha = input.sha;
   try {
-    const saved = await storage.putFile(`wiki/pages/${slug}.md`, raw, `CampaignRepo: update ${frontmatter.name || slug}`, sha);
+    const saved = await storage.putFile(`wiki/pages/${slug}.md`, raw, `CampaignRepo: update ${frontmatter.name || slug}`, sha, req.headers.get("idempotency-key") || undefined);
     upsertPageInCache(campaign.id, parsePage(slug, raw, saved.sha));
     scheduleSearchIndexRebuild(campaign);
 
@@ -176,30 +174,37 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ ok: true, sha: saved.sha });
   } catch (error) {
     if (isConflictError(error)) {
-      const latest = await storage.getTextFile(`wiki/pages/${slug}.md`);
+      const latest = await storage.getTextFile(`wiki/pages/${slug}.md`).catch(() => null);
       return NextResponse.json(
         {
           error: "This page changed after you opened it. Reload the latest version before saving.",
           conflict: true,
-          latest: parsePage(slug, latest.text, latest.sha)
+          latest: latest ? parsePage(slug, latest.text, latest.sha) : null
         },
         { status: 409 }
       );
     }
+    if (storage.isLocal) {
+      const status = (error as { status?: number }).status;
+      return NextResponse.json({ error: "Could not confirm save. Reload before retrying." },
+        { status: status && [400,413,503,507].includes(status) ? status : 503 });
+    }
     // Git is unreachable or errored — the edit must not be lost. Save it to
     // the local working copy as dirty; the sync queue retries in the
     // background and Sync Now flushes on demand.
-    markPageDirty(campaign.id, parsePage(slug, raw, sha), sha);
+    if (!markPageDirty(campaign.id, parsePage(slug, raw, sha), sha)) {
+      return NextResponse.json({error:"Pending edit exists"}, {status:409});
+    }
     scheduleCampaignSync(campaign);
     return NextResponse.json({
       ok: true,
       syncPending: true,
-      message: `Saved locally — Git sync failed (${error instanceof Error ? error.message : "unknown error"}) and will retry.`
+      message: "Saved locally. Git sync will retry."
     });
   }
 }
 
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string; slug: string }> }) {
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string; slug: string }> }) {
   const user = await requireUser();
   const { id, slug } = await params;
   const campaign = getCampaign(user.id, Number(id));
@@ -207,16 +212,19 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const storage = getStorageAdapter(campaign, user.githubToken);
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (listDirtySlugs(campaign.id).includes(slug)) return NextResponse.json({error:"Resolve the pending edit first."}, {status:409});
   const path = `wiki/pages/${slug}.md`;
   try {
-    const file = await storage.getTextFile(path);
-    await storage.deleteFile(path, `CampaignRepo: delete ${slug}`, file.sha);
+    const expected = req.headers.get("if-match")?.replace(/^"|"$/g,"");
+    if (!expected) return NextResponse.json({error:"Revision required"}, {status:428});
+    await storage.deleteFile(path, `CampaignRepo: delete ${slug}`, expected, req.headers.get("idempotency-key") || undefined);
     removePageFromCache(campaign.id, slug);
     await removePageFromSearchIndex(storage, campaign, slug);
     await removePageFromRepositoryManifest(storage, slug);
     scheduleSearchIndexRebuild(campaign);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (isConflictError(error)) return NextResponse.json({error:"Revision changed"},{status:409});
     if (isNotFoundError(error)) {
       removePageFromCache(campaign.id, slug);
       await removePageFromSearchIndex(storage, campaign, slug);

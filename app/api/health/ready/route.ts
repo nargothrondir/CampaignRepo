@@ -15,7 +15,8 @@ export function GET() {
     for (const {repo} of db.prepare("SELECT repo FROM campaigns WHERE storageBackend='local'").all() as {repo:string}[]) {
       const dir = campaignDirectory(repo);
       if (fs.realpathSync(dir) !== dir || !fs.lstatSync(dir).isDirectory()) throw new Error();
-      fs.accessSync(dir, writable);
+      if (!fs.lstatSync(path.join(dir,"wiki")).isDirectory()) throw new Error();
+      fs.accessSync(path.join(dir,"wiki"), writable);
     }
     if (db.pragma("user_version",{simple:true}) !== 1 ||
         db.prepare("SELECT 1 FROM write_operations WHERE state<>'applied' LIMIT 1").get()) throw new Error();

@@ -476,7 +476,7 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
     setIsSaving(true);
     setMessage("Deleting page...");
     try {
-      const res = await fetch(`/api/campaigns/${campaign.id}/pages/${slug}`, { method: "DELETE" });
+      const res = await fetch(`/api/campaigns/${campaign.id}/pages/${slug}`, { method: "DELETE", headers: { "If-Match": page?.sha || "" } });
       if (res.ok) {
         router.push(`/campaigns/${campaign.id}`);
         return;
@@ -1266,15 +1266,10 @@ notes: ""
             <button type="button" className={mode === "player" ? "active" : ""} onClick={() => { setShowHistory(false); setMode("player"); }}>Player preview</button>
             <button type="button" className={mode === "handout" ? "active" : ""} onClick={() => { setShowHistory(false); setMode("handout"); }}>Handout</button>
             </div>
-            {canManage && <button type="button" className={showHistory ? "active icon-button" : "icon-button"} title="Page history" aria-label="Page history" onClick={showHistory ? () => setShowHistory(false) : openHistory}><History size={17} /></button>}
-            <button type="button" className={watching ? "active icon-button" : "secondary icon-button"} aria-label={watching ? "Stop watching this page" : "Watch for changes"} aria-pressed={watching} disabled={watchLoading} onClick={toggleWatch} title={watching ? "Stop watching this page" : "Watch for changes"}>
+            {canManage && campaign.storageBackend === "github" && <button type="button" className={showHistory ? "active icon-button" : "icon-button"} title="Page history" aria-label="Page history" onClick={showHistory ? () => setShowHistory(false) : openHistory}><History size={17} /></button>}
+            {canManage && <button type="button" className={watching ? "active icon-button" : "secondary icon-button"} aria-label={watching ? "Stop watching this page" : "Watch for changes"} aria-pressed={watching} disabled={watchLoading} onClick={toggleWatch} title={watching ? "Stop watching this page" : "Watch for changes"}>
               <Eye size={17} />
-            </button>
-            {canManage && (
-              <button type="button" className={shareOpen ? "active icon-button" : "secondary icon-button"} aria-label="Share page" onClick={shareOpen ? () => setShareOpen(false) : openShare} title="Share page">
-                <Share2 size={17} />
-              </button>
-            )}
+            </button>}
             {canManage && <button type="button" onClick={() => setIsEditing(true)}><Pencil size={16} aria-hidden="true" />Edit page</button>}
             {canManage && <details className="article-more">
               <summary title="More page actions" aria-label="More page actions"><MoreHorizontal size={18} /></summary>

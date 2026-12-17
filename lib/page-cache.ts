@@ -19,11 +19,11 @@ export type PageCacheSnapshot = {
 
 const refreshes = new Map<number, Promise<PageCacheSnapshot>>();
 
-export function readPageCache(campaignId: number): PageCacheSnapshot {
+export function readPageCache(campaignId: number, slug?: string): PageCacheSnapshot {
   const db = getDb();
   const rows = db
-    .prepare("SELECT slug, sha, pageJson FROM campaign_page_cache WHERE campaignId = ? ORDER BY slug")
-    .all(campaignId) as CacheRow[];
+    .prepare("SELECT slug, sha, pageJson FROM campaign_page_cache WHERE campaignId = ?" + (slug === undefined ? " ORDER BY slug" : " AND slug = ?"))
+    .all(...(slug === undefined ? [campaignId] : [campaignId, slug])) as CacheRow[];
   const state = db
     .prepare("SELECT refreshedAt, refreshError FROM campaign_page_cache_state WHERE campaignId = ?")
     .get(campaignId) as { refreshedAt?: string | null; refreshError?: string | null } | undefined;
@@ -44,7 +44,7 @@ export function readPageCache(campaignId: number): PageCacheSnapshot {
 
 export function removePageFromCache(campaignId: number, slug: string) {
   const db = getDb();
-  db.prepare("DELETE FROM campaign_page_cache WHERE campaignId = ? AND slug = ?").run(campaignId, slug);
+  db.prepare("DELETE FROM campaign_page_cache WHERE campaignId = ? AND slug = ? AND dirty=0").run(campaignId, slug);
 }
 
 /** How long a remote-head check stays fresh: local reads are served with zero
@@ -108,6 +108,7 @@ export function upsertPageInCache(campaignId: number, page: WikiPage) {
       sha = excluded.sha,
       pageJson = excluded.pageJson,
       updatedAt = CURRENT_TIMESTAMP
+    WHERE campaign_page_cache.dirty = 0
   `).run(campaignId, page.slug, page.sha || "", JSON.stringify(page));
 }
 
@@ -192,13 +193,16 @@ export async function readManifestPageSnapshot(storage: StorageAdapter): Promise
 async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<PageCacheSnapshot> {
   const db = getDb();
   try {
-    const entries = await storage.listDirectoryTextFiles("wiki/pages");
+    const version = () => JSON.stringify(db.prepare(
+      "SELECT slug,sha,dirty,editRevision FROM campaign_page_cache WHERE campaignId=? ORDER BY slug"
+    ).all(campaign.id));
+    const initial = version();
     const cached = new Map(
       (db.prepare("SELECT slug, sha, pageJson, dirty FROM campaign_page_cache WHERE campaignId = ?").all(campaign.id) as Array<CacheRow & { dirty?: number }>).map(
         (row) => [row.slug, row]
       )
     );
-    const dirtySlugs = new Set([...cached.values()].filter((row) => row.dirty).map((row) => row.slug));
+    const entries = await storage.listDirectoryTextFiles("wiki/pages");
     // Guardrail: a repository listing that suddenly shrinks by more than half
     // is far more likely a broken tree, truncated listing, or transient fault
     // than a real mass deletion. Refusing the sweep keeps the cache serving
@@ -218,7 +222,7 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
           try {
             return { ...(JSON.parse(existing.pageJson) as WikiPage), sha: existing.sha };
           } catch {
-            // Corrupt dirty row — fall through to source.
+            throw new Error("Unreadable pending edit. Restore the working copy before refreshing.");
           }
         }
         if (existing?.sha === entry.sha) {
@@ -234,6 +238,9 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
       })
     );
     const replace = db.transaction((nextPages: WikiPage[]) => {
+      // The listing and any remote text loads yielded to other requests. An
+      // acknowledgement, delete or edit since then invalidates this snapshot.
+      if (version() !== initial) return false;
       const slugs = new Set(nextPages.map((page) => page.slug));
       const deleteRow = db.prepare("DELETE FROM campaign_page_cache WHERE campaignId = ? AND slug = ? AND dirty = 0");
       for (const slug of cached.keys()) if (!slugs.has(slug)) deleteRow.run(campaign.id, slug);
@@ -244,6 +251,7 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
           sha = excluded.sha,
           pageJson = excluded.pageJson,
           updatedAt = CURRENT_TIMESTAMP
+        WHERE campaign_page_cache.dirty = 0
       `);
       for (const page of nextPages) upsert.run(campaign.id, page.slug, page.sha || "", JSON.stringify(page));
       db.prepare(`
@@ -251,8 +259,9 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
         VALUES (?, CURRENT_TIMESTAMP, NULL)
         ON CONFLICT(campaignId) DO UPDATE SET refreshedAt = CURRENT_TIMESTAMP, refreshError = NULL
       `).run(campaign.id);
+      return true;
     });
-    replace(pages);
+    if (!replace.immediate(pages)) return readPageCache(campaign.id);
     const snapshot = readPageCache(campaign.id);
     return { ...snapshot, source: "full-refresh" };
   } catch (error) {
