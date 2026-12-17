@@ -8,6 +8,8 @@ import {
 } from "@/lib/github";
 import type { Campaign } from "@/lib/types";
 
+vi.stubEnv("CAMPAIGNREPO_GITHUB", "1");
+
 function makeCampaign(): Campaign {
   return {
     id: 1,
@@ -225,6 +227,8 @@ describe("GitHub bulk commits", () => {
   it("writes UTF-8 files inline without creating a blob per page", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/repos/avorial/campaign")) return json({ id: 1, full_name: "avorial/campaign", private: true, visibility: "private", permissions: { admin: true } });
+      if (url.endsWith("/git/trees/base-tree?recursive=1")) return json({ truncated: false, tree: [] });
       if (url.endsWith("/git/ref/heads/main")) return json({ object: { sha: "base-commit" } });
       if (url.endsWith("/git/commits/base-commit")) return json({ tree: { sha: "base-tree" } });
       if (url.endsWith("/git/trees")) return json({ sha: "next-tree" });

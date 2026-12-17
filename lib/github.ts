@@ -134,6 +134,7 @@ function recordRateLimit(res: Response) {
 }
 
 async function gh<T>(token: string, path: string, init: RequestInit = {}, resolveAppToken = true): Promise<T> {
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") throw new GitHubError("GitHub disabled", 403);
   const authToken = resolveAppToken ? await appInstallationAccessToken(token) : token;
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
@@ -150,6 +151,8 @@ async function gh<T>(token: string, path: string, init: RequestInit = {}, resolv
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`${apiBase}${path}`, {
       ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
       headers,
       // Never let Next's Data Cache serve a stale repo read: in a production
       // build a cached directory/file listing would hide a just-saved page.
@@ -177,7 +180,7 @@ async function gh<T>(token: string, path: string, init: RequestInit = {}, resolv
       await sleep(waitMs);
       continue;
     }
-    throw new GitHubError(text || res.statusText, res.status, rateLimit);
+    throw new GitHubError("GitHub request failed.", res.status, rateLimit);
   }
 }
 
@@ -203,7 +206,27 @@ export async function getInstallationRepositories(token: string) {
   return gh<{ repositories: Array<{ full_name: string }> }>(token, "/installation/repositories");
 }
 
+export function validRepository(owner: string, repo: string, branch: string) {
+  return /^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner) && /^[a-z0-9_-][a-z0-9_.-]{0,99}$/i.test(repo)
+    && /^[a-z0-9_-][a-z0-9_./-]{0,199}$/i.test(branch) && !branch.includes("..")
+    && branch.split("/").every(part => part && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"));
+}
+
+export async function requirePrivateRepo(token: string, target: Pick<Campaign, "owner" | "repo" | "branch">) {
+  const { owner, repo, branch } = target;
+  if (!validRepository(owner, repo, branch)) throw new GitHubError("Invalid repository.", 400);
+  const result = await gh<{id:number; full_name:string; private:boolean; visibility:string; permissions?:{admin:boolean}; archived:boolean; fork:boolean}>(
+    token, `/repos/${owner}/${repo}`);
+  if (result.private !== true || result.visibility !== "private" || result.permissions?.admin !== true ||
+      result.fork || result.archived || !Number.isSafeInteger(result.id) ||
+      result.full_name.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
+    throw new GitHubError("Private, independently administered repository required.", 403);
+  }
+  return result.id;
+}
+
 export async function createRepo(token: string, name: string, isPrivate = true) {
+  if (!isPrivate || !validRepository("self", name, "main")) throw new GitHubError("Private repository required.", 400);
   if (isGitHubAppConnection(token)) {
     throw new GitHubError("GitHub App connections can connect existing repos, but creating a new repo still requires a GitHub token.", 400);
   }
@@ -214,30 +237,49 @@ export async function createRepo(token: string, name: string, isPrivate = true) 
 }
 
 export async function getContent(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">, filePath: string) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
-  return gh<{ content: string; sha: string; type: string }>(token, `/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}?ref=${campaign.branch}`);
+  return getContentAtRef(token, campaign, filePath, campaign.branch);
+}
+
+function encodedPath(filePath: string) {
+  const parts = filePath.split("/");
+  if (filePath.includes("\\") || filePath.includes("\0") || parts.some(p => !p || p === "." || p === "..")) {
+    throw new GitHubError("Invalid file path.", 400);
+  }
+  return parts.map(encodeURIComponent).join("/");
 }
 
 export async function getContentAtRef(token: string, campaign: Pick<Campaign, "owner" | "repo">, filePath: string, ref: string) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
-  return gh<{ content: string; sha: string; type: string }>(token, `/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`);
+  const encoded = encodedPath(filePath);
+  const repo = `/repos/${campaign.owner}/${campaign.repo}`;
+  const item = await gh<{ content: string; sha: string; type: string; encoding?: string }>(
+    token, `${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`);
+  // Contents API can return no bytes for large files. Resolve by immutable
+  // blob ID, so a concurrent branch update cannot mix bytes and revisions.
+  if (item.encoding === "none") {
+    const blob = await gh<{sha:string; content:string; encoding:string}>(token, `${repo}/git/blobs/${encodeURIComponent(item.sha)}`);
+    if (blob.encoding !== "base64" || blob.sha !== item.sha) throw new GitHubError("Blob changed.", 409);
+    return {...item, content: blob.content, encoding: "base64"};
+  }
+  return item;
 }
 
 export async function getRawFile(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">, filePath: string) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
+  const encoded = encodedPath(filePath);
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") throw new GitHubError("GitHub disabled", 403);
   const authToken = await appInstallationAccessToken(token);
   const headers: Record<string, string> = {
     Accept: "application/vnd.github.raw",
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
-  const res = await fetch(`${apiBase}/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}?ref=${campaign.branch}`, {
+  const res = await fetch(`${apiBase}/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}?ref=${encodeURIComponent(campaign.branch)}`, {
     headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
     cache: "no-store"
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new GitHubError(text || res.statusText, res.status);
+    throw new GitHubError("GitHub request failed.", res.status);
   }
   return {
     bytes: await res.arrayBuffer(),
@@ -247,13 +289,7 @@ export async function getRawFile(token: string, campaign: Pick<Campaign, "owner"
 
 export async function getTextFile(token: string, campaign: Campaign, filePath: string) {
   const item = await getContent(token, campaign, filePath);
-  if (!item.content) {
-    const raw = await getRawFile(token, campaign, filePath);
-    return {
-      sha: item.sha,
-      text: Buffer.from(raw.bytes).toString("utf8")
-    };
-  }
+  if (item.type !== "file" || typeof item.content !== "string") throw new GitHubError("File unavailable.", 502);
   return {
     sha: item.sha,
     text: Buffer.from(item.content, "base64").toString("utf8")
@@ -268,7 +304,7 @@ function treeCacheKey(campaign: Pick<Campaign, "owner" | "repo" | "branch">, tre
   return `${campaign.owner}/${campaign.repo}:${campaign.branch}:${treeSha}`;
 }
 
-async function getBranchTreeSha(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">) {
+export async function getBranchTreeSha(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">) {
   const branch = encodeURIComponent(campaign.branch);
   const data = await gh<{ commit: { sha: string; commit: { tree: { sha: string } } } }>(
     token,
@@ -292,7 +328,7 @@ async function walkSubtrees(
   prefix = "",
   seen = new Set<string>()
 ): Promise<GitTreeEntry[]> {
-  if (seen.has(treeSha)) return [];
+  if (seen.has(treeSha)) throw new GitHubError("Invalid tree.", 502);
   seen.add(treeSha);
 
   const response = await getGitTree(token, campaign, treeSha, false);
@@ -309,7 +345,7 @@ async function walkSubtrees(
     const normalized = { ...entry, path: fullPath };
     entries.push(normalized);
     if (entry.type === "tree") {
-      entries.push(...(await walkSubtrees(token, campaign, entry.sha, `${fullPath}/`, seen)));
+      entries.push(...(await walkSubtrees(token, campaign, entry.sha, `${fullPath}/`, new Set(seen))));
     }
   }
   return entries;
@@ -343,7 +379,8 @@ export async function putFile(token: string, campaign: Pick<Campaign, "owner" | 
 }
 
 export async function putBase64File(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">, filePath: string, base64Content: string, message: string, sha?: string) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
+  await requirePrivateRepo(token, campaign);
+  const encoded = encodedPath(filePath);
   return gh(token, `/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}`, {
     method: "PUT",
     body: JSON.stringify({
@@ -356,7 +393,8 @@ export async function putBase64File(token: string, campaign: Pick<Campaign, "own
 }
 
 export async function deleteFile(token: string, campaign: Pick<Campaign, "owner" | "repo" | "branch">, filePath: string, message: string, sha: string) {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
+  await requirePrivateRepo(token, campaign);
+  const encoded = encodedPath(filePath);
   return gh(token, `/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}`, {
     method: "DELETE",
     body: JSON.stringify({
@@ -419,7 +457,7 @@ export async function mapWithConcurrency<T, R>(items: readonly T[], limit: numbe
   return results;
 }
 
-export type CommitFile = { path: string; content?: string; encoding?: "utf-8" | "base64"; delete?: boolean };
+export type CommitFile = import("@/lib/storage").StorageChange;
 
 /**
  * Write many files in a SINGLE commit via the Git Data API
@@ -431,15 +469,44 @@ export async function commitFiles(
   token: string,
   campaign: Pick<Campaign, "owner" | "repo" | "branch">,
   files: CommitFile[],
-  message: string
+  message: string,
+  migration?: { remoteId: number; base: string; verify: (commit: string) => Promise<void> }
 ) {
   if (!files.length) return null;
   const repoBase = `/repos/${campaign.owner}/${campaign.repo}`;
   const branch = encodeURIComponent(campaign.branch);
 
-  const ref = await gh<{ object: { sha: string } }>(token, `${repoBase}/git/ref/heads/${branch}`);
+  const remoteId = await requirePrivateRepo(token, campaign);
+  if (migration && migration.remoteId !== remoteId) throw new GitHubError("Repository changed.", 409);
+  const readRef = () => gh<{ object: { sha: string } }>(token, `${repoBase}/git/ref/heads/${branch}`);
+  const ref = await readRef();
   const baseCommitSha = ref.object.sha;
   const baseCommit = await gh<{ tree: { sha: string } }>(token, `${repoBase}/git/commits/${baseCommitSha}`);
+
+  // Compare against exactly the parent of the proposed commit. Missing
+  // expectations mean create-only, except for replaceable derived indexes.
+  if (migration && migration.base !== baseCommitSha) throw new GitHubError("Branch changed.", 409);
+  const snapshot = await getGitTree(token, campaign, baseCommit.tree.sha, true);
+  if (snapshot.truncated !== false) throw new GitHubError("Incomplete tree.", 502);
+  if (migration && snapshot.tree.some(entry => entry.path !== "README.md")) {
+    throw new GitHubError("Destination is not empty.", 409);
+  }
+  const revisions = new Map(snapshot.tree.map(entry => [entry.path, entry]));
+  const seen = new Set<string>();
+  for (const file of files) {
+    if (seen.has(file.path) || file.path.includes("\\") || file.path.includes("\0") ||
+        file.path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) {
+      throw new GitHubError("Invalid batch path.", 400);
+    }
+    seen.add(file.path);
+    const entry = revisions.get(file.path);
+    const derived = file.path === "wiki/search/index.json" || file.path === repositoryManifestPath;
+    const actual = entry?.sha ?? null;
+    const expected = file.expectedSha === undefined ? (derived ? actual : null) : file.expectedSha;
+    if ((entry && (entry.type !== "blob" || entry.mode !== "100644")) || actual !== expected || (file.delete && !entry)) {
+      throw new GitHubError("File revision changed.", 409);
+    }
+  }
 
   const tree = await mapWithConcurrency(files, 5, async (file) => {
     if (file.delete) {
@@ -465,10 +532,14 @@ export async function commitFiles(
     method: "POST",
     body: JSON.stringify({ message, tree: newTree.sha, parents: [baseCommitSha] })
   });
-  await gh(token, `${repoBase}/git/refs/heads/${branch}`, {
+  await migration?.verify(commit.sha);
+  if (await requirePrivateRepo(token, campaign) !== remoteId) throw new GitHubError("Repository changed.", 409);
+  if ((await readRef()).object.sha !== baseCommitSha) throw new GitHubError("Branch changed.", 409);
+  const updated = await gh<{ object: { sha: string } }>(token, `${repoBase}/git/refs/heads/${branch}`, {
     method: "PATCH",
-    body: JSON.stringify({ sha: commit.sha })
+    body: JSON.stringify({ sha: commit.sha, force: false })
   });
+  if (updated.object.sha !== commit.sha) throw new GitHubError("Could not verify branch update.", 502);
   return { commit: commit.sha, files: files.length };
 }
 
@@ -515,7 +586,8 @@ export async function getFileAtCommit(
   filePath: string,
   sha: string
 ): Promise<string> {
-  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
+  const encoded = encodedPath(filePath);
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") throw new GitHubError("GitHub disabled", 403);
   const authToken = await appInstallationAccessToken(token);
   const headers: Record<string, string> = {
     Accept: "application/vnd.github.raw",
@@ -524,9 +596,11 @@ export async function getFileAtCommit(
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const res = await fetch(`${apiBase}/repos/${campaign.owner}/${campaign.repo}/contents/${encoded}?ref=${encodeURIComponent(sha)}`, {
     headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
     cache: "no-store"
   });
-  if (!res.ok) throw new GitHubError(await res.text(), res.status);
+  if (!res.ok) throw new GitHubError("GitHub request failed.", res.status);
   return res.text();
 }
 

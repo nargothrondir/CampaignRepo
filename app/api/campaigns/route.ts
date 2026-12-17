@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { getCampaign, getDb, listCampaigns, removeCampaign } from "@/lib/db";
-import { createRepo, GitHubError, initializeRepo, isGitHubAppConnection } from "@/lib/github";
+import { createRepo, initializeRepo, isGitHubAppConnection, requirePrivateRepo } from "@/lib/github";
 import { parseRepoInput } from "@/lib/repo";
 import { gameTypes } from "@/lib/templates";
 
@@ -19,7 +19,7 @@ const createSchema = z.discriminatedUnion("mode", [
     mode: z.literal("create"),
     name: z.string().min(1),
     repo: z.string().optional(),
-    private: z.boolean().default(true),
+    private: z.literal(true).default(true),
     branch: z.string().default("main"),
     gameType: z.enum(gameTypes as [string, ...string[]])
   }),
@@ -103,21 +103,26 @@ export async function POST(req: Request) {
       branch = created.default_branch || "main";
     }
     if (!owner || !repo) return NextResponse.json({ error: "Owner and repo are required." }, { status: 400 });
+    const target = {owner, repo, branch};
+    const remoteId = await requirePrivateRepo(user.githubToken, target);
     const db = getDb();
-    const result = db
-      .prepare("INSERT INTO campaigns (userId, name, owner, repo, branch, gameType, storageBackend) VALUES (?, ?, ?, ?, ?, ?, 'github')")
-      .run(user.id, input.name, owner, repo, branch, input.gameType);
-    db.prepare("INSERT OR IGNORE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, 'owner')").run(result.lastInsertRowid, user.id);
-    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(result.lastInsertRowid) as Campaign;
-    await initializeRepo(user.githubToken, campaign);
+    function checkUnassigned() {
+      if (db.prepare("SELECT 1 FROM campaigns WHERE storageBackend='github' AND lower(owner)=lower(?) AND lower(repo)=lower(?)")
+        .get(owner, repo)) throw new Error();
+    }
+    checkUnassigned();
+    await initializeRepo(user.githubToken, { ...target, name:input.name, gameType:input.gameType as Campaign["gameType"],
+      storageBackend:"github", userId:user.id, id:0, createdAt:new Date().toISOString() });
+    if (await requirePrivateRepo(user.githubToken, target) !== remoteId) throw new Error();
+    const campaign = db.transaction(() => {
+      checkUnassigned();
+      const result = db.prepare("INSERT INTO campaigns (userId,name,owner,repo,branch,gameType,storageBackend) VALUES (?,?,?,?,?,?,'github')")
+        .run(user.id,input.name,owner,repo,branch,input.gameType);
+      db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,'owner')").run(result.lastInsertRowid,user.id);
+      return getCampaign(user.id, Number(result.lastInsertRowid));
+    }).immediate();
     return NextResponse.json({ campaign });
-  } catch (error) {
-    const message =
-      error instanceof GitHubError
-        ? `GitHub error${error.status ? ` ${error.status}` : ""}: ${error.message}`
-        : error instanceof Error
-          ? error.message
-          : "Could not build repo.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({error:"Could not verify or initialize private GitHub repository."}, {status:400});
   }
 }
