@@ -177,6 +177,12 @@ export function commitLocal(base: string, id: number | undefined, files: Storage
       const existing = getDb().prepare("SELECT * FROM write_operations WHERE campaignId=? AND operationId=?").get(id, operationId) as Write | undefined;
       if (existing) {
         if (requestHash !== existing.requestHash || existing.state !== "applied") conflict();
+        // An acknowledgement can be replayed only while the result is current.
+        // Otherwise the caller could repopulate the cache with obsolete content.
+        for (const file of files) {
+          const desired = file.delete ? null : contentHash(bytes(file));
+          if (await current(checkedPath(base, file.path)) !== desired) conflict();
+        }
         return;
       }
       if (getDb().prepare("SELECT 1 FROM write_operations WHERE campaignId=? AND state <> 'applied'").get(id)) {

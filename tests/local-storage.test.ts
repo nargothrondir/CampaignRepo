@@ -55,7 +55,13 @@ it("serializes stale edits and deletes and rejects reuse of an id for other cont
   ]);
   expect(edit.status).toBe("fulfilled");
   expect(deletion).toMatchObject({ status: "rejected", reason: { status: 409 } });
-  expect((await peer.getTextFile("page.md")).text).toBe("v2");
+  await expect(peer.putFile("page.md", "v1", "create", undefined, "operation-1")).rejects.toMatchObject({status:409});
+  const latest = await peer.getTextFile("page.md");
+  expect(latest.text).toBe("v2");
+  await peer.deleteFile("page.md","delete",latest.sha,"operation-2");
+  await peer.putFile("page.md","v3","recreate");
+  await expect(peer.deleteFile("page.md","delete",latest.sha,"operation-2")).rejects.toMatchObject({status:409});
+  expect((await peer.getTextFile("page.md")).text).toBe("v3");
 });
 
 it.each([false, true])("recovers an interrupted batch, respects external edit = %s", async (external) => {
