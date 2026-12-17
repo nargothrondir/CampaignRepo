@@ -71,11 +71,12 @@ export function isConflictError(e: unknown): boolean {
 
 export function getStorageAdapter(campaign: Campaign, userToken?: string | null): StorageAdapter | null {
   if (campaign.storageBackend === "local") {
-    if (!campaign.localPath) return null;
+    const { campaignDirectory } = require("./local-path") as typeof import("./local-path");
     // Lazy require to avoid pulling node:fs into client bundles.
     const { LocalFolderAdapter } = require("./storage-local") as typeof import("./storage-local");
-    return new LocalFolderAdapter(campaign.localPath);
+    return new LocalFolderAdapter(campaignDirectory(campaign.repo), campaign.id);
   }
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") return null;
   const token = userToken ?? getCampaignRepositoryToken(campaign.id);
   if (!token) return null;
   const { GitHubAdapter } = require("./storage-github") as typeof import("./storage-github");

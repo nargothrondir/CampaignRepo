@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { checkedPath } from "@/lib/local-path";
 import nodePath from "node:path";
 import crypto from "node:crypto";
 import type { Campaign, GameType } from "@/lib/types";
@@ -29,13 +30,10 @@ function mimeFromPath(p: string): string | undefined {
 export class LocalFolderAdapter implements StorageAdapter {
   readonly isLocal = true;
 
-  constructor(private readonly basePath: string) {}
+  constructor(private readonly basePath: string, private readonly campaignId?: number) {}
 
   private resolve(filePath: string): string {
-    const base = nodePath.resolve(this.basePath);
-    const full = nodePath.resolve(base, filePath);
-    if (!full.startsWith(base)) throw new StorageError("Invalid path", 400);
-    return full;
+    return checkedPath(this.basePath, filePath);
   }
 
   async getContent(filePath: string): Promise<{ content: string; sha: string; type: string }> {
@@ -81,9 +79,10 @@ export class LocalFolderAdapter implements StorageAdapter {
       return Promise.all(
         entries.map(async (entry) => {
           const entryPath = `${dir}/${entry.name}`;
+          const checked = this.resolve(entryPath);
           if (entry.isDirectory()) return { name: entry.name, path: entryPath, sha: "", type: "dir" };
           try {
-            const bytes = await fs.readFile(this.resolve(entryPath));
+            const bytes = await fs.readFile(checked);
             return { name: entry.name, path: entryPath, sha: contentHash(bytes), type: "file", size: bytes.length };
           } catch {
             return { name: entry.name, path: entryPath, sha: "", type: "file" };
@@ -102,11 +101,12 @@ export class LocalFolderAdapter implements StorageAdapter {
       const entries = await fs.readdir(full, { withFileTypes: true });
       return Promise.all(
         entries
-          .filter((e) => e.isFile() && e.name.endsWith(extension))
+          .filter((e) => e.name.endsWith(extension) && !e.isDirectory())
           .map(async (entry) => {
             const filePath = `${dir}/${entry.name}`;
+            const checked = this.resolve(filePath);
             try {
-              const text = await fs.readFile(this.resolve(filePath), "utf-8");
+              const text = await fs.readFile(checked, "utf-8");
               return { name: entry.name, path: filePath, sha: contentHash(text), text };
             } catch {
               return { name: entry.name, path: filePath, sha: "", text: null };

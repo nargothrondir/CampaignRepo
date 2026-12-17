@@ -473,7 +473,8 @@ export function getCampaign(userId: number, campaignId: number): Campaign | null
   return (
     db
       .prepare(
-        `SELECT campaigns.*, campaign_memberships.role
+        `SELECT campaigns.id, campaigns.userId, campaigns.name, campaigns.owner, campaigns.repo, campaigns.branch,
+                campaigns.gameType, campaigns.storageBackend, campaigns.forkOf, campaigns.createdAt, campaign_memberships.role
          FROM campaigns
          JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
          WHERE campaign_memberships.userId = ? AND campaigns.id = ?`
@@ -510,7 +511,8 @@ export function getCampaignRepositoryToken(campaignId: number) {
 export function listCampaigns(userId: number): Campaign[] {
   return db
     .prepare(
-      `SELECT campaigns.*, campaign_memberships.role
+      `SELECT campaigns.id, campaigns.userId, campaigns.name, campaigns.owner, campaigns.repo, campaigns.branch,
+                campaigns.gameType, campaigns.storageBackend, campaigns.forkOf, campaigns.createdAt, campaign_memberships.role
        FROM campaigns
        JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
        WHERE campaign_memberships.userId = ?
