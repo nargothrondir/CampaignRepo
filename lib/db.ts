@@ -645,15 +645,15 @@ export function listCampaignInvites(adminUserId: number, campaignId: number): Ca
       `SELECT campaign_invites.*, users.name AS createdByName
        FROM campaign_invites
        JOIN users ON users.id = campaign_invites.createdBy
-       WHERE campaign_invites.campaignId = ?
+       WHERE campaign_invites.campaignId = ? AND (campaign_invites.role='player' OR ?='owner')
        ORDER BY campaign_invites.createdAt DESC`
     )
-    .all(campaignId) as CampaignInvite[];
+    .all(campaignId, getCampaignRole(adminUserId, campaignId)) as CampaignInvite[];
 }
 
 export function revokeCampaignInvite(adminUserId: number, campaignId: number, inviteId: number) {
   if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  db.prepare("UPDATE campaign_invites SET revokedAt = CURRENT_TIMESTAMP WHERE id = ? AND campaignId = ? AND acceptedAt IS NULL").run(inviteId, campaignId);
+  db.prepare("UPDATE campaign_invites SET revokedAt = CURRENT_TIMESTAMP WHERE id = ? AND campaignId = ? AND acceptedAt IS NULL AND (role='player' OR ?='owner')").run(inviteId, campaignId, getCampaignRole(adminUserId, campaignId));
 }
 
 export function getCampaignInvite(token: string) {
@@ -675,6 +675,7 @@ export function acceptCampaignInvite(userId: number, token: string) {
   const invite = getCampaignInvite(token);
   if (!invite || invite.revokedAt || invite.acceptedAt) throw new Error("Invite is no longer active.");
   const tx = db.transaction(() => {
+    if (!db.prepare("SELECT 1 FROM users WHERE id=? AND disabled=0 AND mustChangePassword=0").get(invite.createdBy)) throw new Error("Invite is no longer active.");
     requireMemberPermission(invite.createdBy, invite.campaignId, userId, invite.role);
     if (getCampaignRole(userId, invite.campaignId)) throw new Error("Already a member");
     db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,?)").run(invite.campaignId,userId,invite.role);

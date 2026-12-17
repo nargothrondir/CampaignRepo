@@ -1,4 +1,10 @@
-import type { CampaignRole, User } from "./types";
+import type { Campaign, CampaignRole, User } from "./types";
+
+export function clientCampaign(campaign: Campaign): Campaign {
+  if (campaign.role !== "player") return campaign;
+  const { id, name, gameType, role, createdAt, storageBackend } = campaign;
+  return { id, name, gameType, role, createdAt, storageBackend, userId: 0, owner: "", repo: "", branch: "" };
+}
 
 export function clientUser(user: User) {
   const { id, name, email, isAdmin, disabled, mustChangePassword, createdAt } = user;

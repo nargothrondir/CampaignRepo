@@ -30,7 +30,7 @@ export default async function AdminPage({ params }: { params: Promise<{ id: stri
         </div>
         <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}>Open GitHub</a>
       </header>
-      <AdminClient campaign={campaign} isGlobalAdmin={user.isAdmin} publicSlug={publicSlug} incomingProposals={incomingProposals} />
+      <AdminClient campaign={campaign} githubEnabled={process.env.CAMPAIGNREPO_GITHUB === "1"} publicSlug={publicSlug} incomingProposals={incomingProposals} />
     </main>
   );
 }

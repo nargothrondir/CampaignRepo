@@ -38,29 +38,19 @@ export default function DashboardClient({
   user,
   campaigns,
   githubAppConfigured,
-  suggestedBasePath = ""
+  githubConnected, isGitHubApp, githubEnabled, mcpEnabled
 }: {
   user: User;
   campaigns: Campaign[];
   categories: { id: string; label: string }[];
   githubAppConfigured: boolean;
-  suggestedBasePath?: string;
+  githubConnected: boolean; isGitHubApp: boolean; githubEnabled: boolean; mcpEnabled: boolean;
 }) {
-  const githubConnected = Boolean(user.githubToken);
-  const isGitHubApp = Boolean(user.githubToken?.startsWith("github-app:"));
   const defaultMode: "create" | "connect" | "local" = "local";
   const repoOrderStorageKey = `campaignrepo.dashboard.repoOrder.${user.id}`;
   const panelStorageKey = `campaignrepo.dashboard.panels.${user.id}`;
   const [message, setMessage] = useState("");
-  const [repos, setRepos] = useState<Campaign[]>(() => {
-    if (typeof window === "undefined") return campaigns;
-    try {
-      const saved = JSON.parse(localStorage.getItem(repoOrderStorageKey) || "[]") as number[];
-      return orderCampaigns(campaigns, saved);
-    } catch {
-      return campaigns;
-    }
-  });
+  const [repos, setRepos] = useState(campaigns);
   const [mode, setMode] = useState<"create" | "connect" | "local">(defaultMode);
   const [campaignName, setCampaignName] = useState("");
   const [buildError, setBuildError] = useState("");
@@ -79,22 +69,18 @@ export default function DashboardClient({
   const [aiModels, setAiModels] = useState<string[]>([]);
   const [draggedRepoId, setDraggedRepoId] = useState<number | null>(null);
   const [dragOverRepoId, setDragOverRepoId] = useState<number | null>(null);
-  const [expandedPanels, setExpandedPanels] = useState<DashboardPanelState>(() => {
-    const fallback = defaultPanelState(githubConnected, campaigns.length);
-    if (typeof window === "undefined") return fallback;
+  const [expandedPanels, setExpandedPanels] = useState(() => defaultPanelState(githubConnected, campaigns.length));
+  const [mcpUrl, setMcpUrl] = useState("/api/mcp");
+  useEffect(() => {
+    setMcpUrl(window.location.origin + "/api/mcp");
     try {
-      const saved = JSON.parse(localStorage.getItem(panelStorageKey) || "{}") as Partial<DashboardPanelState>;
-      return { ...fallback, ...saved };
-    } catch {
-      return fallback;
-    }
-  });
-  const mcpUrl = typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "/api/mcp";
-  const githubConnection = user.githubToken?.startsWith("github-app:") ? "GitHub App" : user.githubToken ? "Manual token" : "Not connected";
-  const githubUser = user.githubToken?.startsWith("github-app:") ? "Avorial" : user.githubToken ? "GitHub token user" : "";
-  const suggestedLocalPath = suggestedBasePath && campaignName.trim()
-    ? `${suggestedBasePath}/${campaignName.trim().replace(/[<>:"/\\|?*]/g, "-")}`
-    : suggestedBasePath || "";
+      setRepos(orderCampaigns(campaigns, JSON.parse(localStorage.getItem(repoOrderStorageKey) || "[]")));
+      const saved = JSON.parse(localStorage.getItem(panelStorageKey) || "{}");
+      setExpandedPanels(current => ({ ...current, ...saved }));
+    } catch { /* Ignore unavailable or malformed local preferences. */ }
+  }, [campaigns, repoOrderStorageKey, panelStorageKey]);
+  const githubConnection = isGitHubApp ? "GitHub App" : githubConnected ? "Manual token" : "Not connected";
+  const githubUser = isGitHubApp ? "Avorial" : githubConnected ? "GitHub token user" : "";
 
   const setPanelOpen = (panel: keyof typeof expandedPanels, open: boolean) => {
     setExpandedPanels((current) => {
@@ -136,21 +122,12 @@ export default function DashboardClient({
   };
 
   useEffect(() => {
-    fetch("/api/tokens")
+    if (mcpEnabled) fetch("/api/tokens")
       .then((res) => res.json())
       .then((data) => setTokens(data.tokens || []));
     fetch("/api/reviews")
       .then((res) => res.json())
       .then((data) => setReviewGroups(data.campaigns || []));
-    fetch("/api/ai-settings")
-      .then((res) => res.json())
-      .then((data) => {
-        const config = data.config || {};
-        setPersonalAi(config);
-        setAiEndpoint(config.endpoint || "");
-        setAiModel(config.model || "");
-        setAiKey(config.apiKey || "");
-      });
   }, []);
 
   useEffect(() => {
@@ -166,7 +143,7 @@ export default function DashboardClient({
     event.preventDefault();
     const form = event.currentTarget;
     const name = new FormData(form).get("tokenName");
-    const res = await fetch("/api/tokens", { method: "POST", body: JSON.stringify({ name }) });
+    const res = await fetch("/api/tokens", { method: "POST", body: JSON.stringify({ name, campaignId: Number(new FormData(form).get("campaignId")) }) });
     const data = await res.json();
     if (res.ok) {
       setTokens(data.tokens || []);
@@ -196,7 +173,7 @@ export default function DashboardClient({
     const form = new FormData(event.currentTarget);
     let body: Record<string, unknown>;
     if (mode === "local") {
-      body = { mode: "local", name: form.get("name"), localPath: form.get("localPath") || suggestedLocalPath, gameType: form.get("gameType") };
+      body = { mode: "local", name: form.get("name"), gameType: form.get("gameType") };
     } else {
       body = { mode, name: form.get("name"), owner: form.get("owner") || undefined, repo: form.get("repo"), branch: form.get("branch") || "main", gameType: form.get("gameType"), private: form.get("private") === "on" };
     }
@@ -434,7 +411,7 @@ export default function DashboardClient({
               <label>Game system<select name="gameType">{gameTypeGroups.map((group) => (
                 <optgroup key={group.label} label={group.label}>{group.types.map((type) => <option key={type}>{type}</option>)}</optgroup>
               ))}</select></label>
-              <details onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open && mode === "local") setBuildError(""); }}>
+              {githubEnabled && <details onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open && mode === "local") setBuildError(""); }}>
                 <summary style={{ cursor: "pointer", fontSize: "12px", color: "var(--muted)", padding: "4px 0" }}>Advanced options</summary>
                 <div className="stack" style={{ marginTop: 8, paddingLeft: 4 }}>
                   <p className="muted" style={{ fontSize: "12px", margin: "0 0 8px" }}>Storage: choose where campaign files live.</p>
@@ -451,15 +428,6 @@ export default function DashboardClient({
                     </button>
                     <button type="button" className={mode === "connect" ? "active" : ""} onClick={() => { setMode("connect"); setBuildError(""); }}>GitHub (connect)</button>
                   </div>
-                  {mode === "local" && (
-                    <>
-                      <label>
-                        Folder path <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
-                        <input name="localPath" placeholder={suggestedLocalPath || "Leave blank for default location"} />
-                        {suggestedLocalPath && <small className="muted">Default: {suggestedLocalPath}</small>}
-                      </label>
-                    </>
-                  )}
                   {isGitHubApp && mode !== "local" && (
                     <div className="setup-callout callout-warn">
                       <strong><Lock size={13} aria-hidden style={{ marginRight: 6, verticalAlign: "-2px" }} />Creating new repos is locked</strong>
@@ -477,7 +445,7 @@ export default function DashboardClient({
                   {mode !== "local" && <label>Branch<input name="branch" defaultValue="main" /></label>}
                   {mode === "create" && <label className="check"><input type="checkbox" name="private" defaultChecked /> Private repo</label>}
                 </div>
-              </details>
+              </details>}
               <button disabled={isGitHubApp && mode === "create"}>
                 {mode === "create" ? "Create and initialize" : mode === "local" ? "Create campaign" : "Connect and initialize"}
               </button>
@@ -489,7 +457,7 @@ export default function DashboardClient({
 
       <DemoBrowser />
 
-      <section className="dashboard-grid dashboard-grid-two">
+      {githubEnabled && <section className="dashboard-grid dashboard-grid-two">
         <details className="panel dashboard-toggle-panel" open={expandedPanels.github} onToggle={(event) => setPanelOpen("github", event.currentTarget.open)}>
           <summary>
             <span>GitHub connection</span>
@@ -535,58 +503,9 @@ export default function DashboardClient({
             </details>
           </div>
         </details>
-        <details className="panel dashboard-toggle-panel" open={expandedPanels.ai} onToggle={(event) => setPanelOpen("ai", event.currentTarget.open)}>
-          <summary>
-            <span>Personal AI</span>
-            <small>{personalAi.endpoint ? `Local AI ready · ${personalAi.model || "llama3.2"}` : "Local project AI"}</small>
-          </summary>
-          <div className="dashboard-toggle-body">
-            <p className="muted">
-              Set your default OpenAI-compatible endpoint for every project. Campaign-specific AI settings can still override this.
-            </p>
-            <form onSubmit={savePersonalAi} className="stack" style={{ marginTop: 4 }}>
-              <label>
-                Endpoint
-                <input value={aiEndpoint} onChange={(e) => setAiEndpoint(e.target.value)} placeholder="http://localhost:11434/v1" />
-              </label>
-              <button type="button" className="secondary" onClick={discoverAiModels} disabled={aiDiscovering}>
-                {aiDiscovering ? "Finding..." : "Find models"}
-              </button>
-              {aiModels.length > 0 && (
-                <div className="ai-model-list" aria-label="Detected local AI models">
-                  {aiModels.map((model) => (
-                    <button
-                      key={model}
-                      type="button"
-                      className={aiModel === model ? "active" : "secondary"}
-                      onClick={() => setAiModel(model)}
-                    >
-                      {model}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <label>
-                Model
-                <input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="llama3.2" />
-              </label>
-              <label>
-                API key <span className="muted" style={{ fontWeight: 400 }}>(leave blank for Ollama / local endpoints)</span>
-                <input value={aiKey} onChange={(e) => setAiKey(e.target.value)} type="password" placeholder="optional" />
-              </label>
-              <div className="setup-callout">
-                <strong>Local AI examples</strong>
-                <span>Ollama: <code>http://localhost:11434/v1</code>. LM Studio: use its OpenAI-compatible server URL.</span>
-              </div>
-              <button disabled={aiSaving}>
-                {aiSaving ? `Testing / warming... ${aiSavingSeconds}s` : "Test and save personal AI"}
-              </button>
-            </form>
-          </div>
-        </details>
-      </section>
+      </section>}
 
-      <section className="dashboard-grid dashboard-grid-single">
+      {mcpEnabled && <section className="dashboard-grid dashboard-grid-single">
         <details className="panel dashboard-toggle-panel" open={expandedPanels.mcp} onToggle={(event) => setPanelOpen("mcp", event.currentTarget.open)}>
           <summary>
             <span>MCP access tokens</span>
@@ -595,8 +514,9 @@ export default function DashboardClient({
           <div className="dashboard-toggle-body">
             <p className="muted">Connect an external AI/MCP client to <code>{mcpUrl}</code> with an <code>Authorization: Bearer</code> token.</p>
             <form onSubmit={mintToken} className="inline-form">
+              <select aria-label="Campaign" name="campaignId" required>{repos.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
               <input name="tokenName" placeholder="Claude Desktop" />
-              <button>Mint token</button>
+              <button>Mint read-only token</button>
             </form>
             {newToken && (
               <p className="muted">Copy now (shown once): <code>{newToken}</code></p>
@@ -611,7 +531,7 @@ export default function DashboardClient({
             </div>
           </div>
         </details>
-      </section>
+      </section>}
 
 
 

@@ -1,9 +1,8 @@
-import os from "node:os";
-import nodePath from "node:path";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import KineticBackground from "@/app/components/kinetic-background";
 import Logo from "@/app/components/logo";
+import { clientUser, clientCampaign } from "@/lib/permissions";
 import { currentUser } from "@/lib/auth";
 import { listCampaigns } from "@/lib/db";
 import { isGitHubAppConfigured } from "@/lib/github";
@@ -15,7 +14,7 @@ export default async function DashboardPage() {
   if (!user) redirect("/login");
   if (user.mustChangePassword) redirect("/change-password");
   const campaigns = listCampaigns(user.id);
-  const suggestedBasePath = nodePath.join(os.homedir(), "Campaigns");
+
 
   return (
     <main className="app-shell dashboard-shell">
@@ -34,7 +33,7 @@ export default async function DashboardPage() {
         </div>
       </header>
 
-      <DashboardClient user={user} campaigns={campaigns} categories={categories} githubAppConfigured={isGitHubAppConfigured()} suggestedBasePath={suggestedBasePath} />
+      <DashboardClient user={clientUser(user)} githubConnected={Boolean(user.githubToken)} isGitHubApp={Boolean(user.githubToken?.startsWith("github-app:"))} campaigns={campaigns.map(clientCampaign)} categories={categories} githubAppConfigured={isGitHubAppConfigured()} githubEnabled={process.env.CAMPAIGNREPO_GITHUB === "1"} mcpEnabled={process.env.CAMPAIGNREPO_MCP === "1"} />
     </main>
   );
 }

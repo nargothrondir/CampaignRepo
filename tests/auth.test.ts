@@ -8,7 +8,10 @@ let token: string;
 beforeAll(() => {
   const db = getDb();
   userId = Number(db.prepare("INSERT INTO users (email, name, passwordHash) VALUES (?, ?, ?)").run("api@test", "API", "x").lastInsertRowid);
-  token = createApiToken(userId, "test client").token;
+  const id = Number(db.prepare("INSERT INTO campaigns(userId,name,owner,repo,gameType) VALUES (?,?,?,?,?)").run(userId,"Token","a","token","Custom").lastInsertRowid);
+  db.prepare("INSERT INTO campaign_memberships(campaignId,userId,role) VALUES (?,?,'player')").run(id,userId);
+  expect(() => createApiToken(userId,"invalid",id,"write")).toThrow("Forbidden");
+  token = createApiToken(userId, "test client", id).token;
 });
 
 describe("password hashing", () => {
@@ -31,10 +34,9 @@ describe("requireApiUser bearer auth", () => {
     await expect(requireApiUser(req)).rejects.toThrow("Unauthorized");
   });
 
-  it("authenticates a token via ?token= query param", async () => {
+  it("rejects a token via ?token= query param", async () => {
     const req = new Request(`http://localhost/api/mcp?token=${token}`);
-    const user = await requireApiUser(req);
-    expect(user.id).toBe(userId);
+    await expect(requireApiUser(req)).rejects.toThrow("Unauthorized");
   });
 
   it("rejects bearer tokens for disabled users", async () => {

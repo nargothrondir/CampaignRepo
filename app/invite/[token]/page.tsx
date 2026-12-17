@@ -7,7 +7,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const { token } = await params;
   const user = await currentUser();
   const invite = getCampaignInvite(token);
-  const active = Boolean(invite && !invite.revokedAt && !invite.acceptedAt);
+  const active = Boolean(user) && Boolean(invite && !invite.revokedAt && !invite.acceptedAt);
 
   return (
     <main className="auth-shell">
@@ -17,7 +17,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           <h1>{active ? invite!.campaignName : "Invite unavailable"}</h1>
           <p className="muted">
             {active
-              ? `Join as ${invite!.role} for ${invite!.owner}/${invite!.repo}.`
+              ? `Join as ${invite!.role}.`
               : "This invite has already been used, revoked, or does not exist."}
           </p>
         </div>

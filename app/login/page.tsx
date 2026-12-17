@@ -77,7 +77,7 @@ function LoginForm() {
           )}
         </details>
         {openRegistration ? (
-          <p className="muted">No account yet? <Link href="/register">Create one</Link>.</p>
+          <p className="muted">Ask your instance operator for an account.</p>
         ) : (
           <p className="muted">Need an account? Ask your GM for a campaign invite, or the server&apos;s admin to set one up.</p>
         )}
