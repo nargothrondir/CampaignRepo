@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { getDb } from "@/lib/db";
 import { campaignDirectory, campaignRoot, checkedPath } from "@/lib/local-path";
 import { recoverLocal } from "@/lib/local-write";
@@ -16,7 +17,9 @@ export async function startRecovery() {
     const base = campaignDirectory(row.repo);
     if (seen.has(base) || row.localPath !== base) throw new Error("Local campaign requires operator-assisted relocation.");
     seen.add(base);
-    checkedPath(base, "wiki");
+    if (!fs.lstatSync(checkedPath(base, "wiki"), {throwIfNoEntry:false})?.isDirectory()) {
+      throw new Error("Missing campaign wiki. Restore the volume before restarting.");
+    }
     await recoverLocal(base, row.id);
   }
   // An old installation may have crashed after persisting an edit but before

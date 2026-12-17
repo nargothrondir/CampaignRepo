@@ -190,7 +190,7 @@ it("retains a newer dirty revision when a previous commit finishes", async () =>
   const storage = makeStorage(files);
   const commit = storage.commitFiles.bind(storage);
   storage.commitFiles = async (...args) => {
-    markPageDirty(campaign.id, parsePage("Hero", pageText("Hero", "latest")));
+    expect(markPageDirty(campaign.id, parsePage("Hero", pageText("Hero", "latest")), undefined, 1)).toBe(true);
     return commit(...args);
   };
   markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","first")));
@@ -204,7 +204,30 @@ it("refuses a stale decision when the local copy changed after a conflict", asyn
   const storage = makeStorage(new Map());
   markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","initial"),"base"),"base");
   await flushCampaignSync(storage,campaign);
-  markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","latest"),"base"),"base");
+  expect(markPageDirty(campaign.id, parsePage("Hero",pageText("Hero","latest"),"base"),"base",1)).toBe(true);
   expect((await resolvePageConflict(storage,campaign,"Hero","remote")).ok).toBe(false);
   expect(countDirtyPages(campaign.id)).toBe(1);
+});
+
+it("keeps the only working copy when a second save fails against the same base", () => {
+  const first = parsePage("Hero", pageText("Hero", "preserve this edit"), "base");
+  const next = parsePage("Hero", pageText("Hero", "other edit"), "base");
+  expect(markPageDirty(campaign.id, first, "base")).toBe(true);
+  expect(markPageDirty(campaign.id, next, "base")).toBe(false);
+  expect(markPageDirty(campaign.id, next, "base", 0)).toBe(false);
+  expect(readPageCache(campaign.id).pages[0].raw).toEqual(first.raw);
+  expect(markPageDirty(campaign.id, next, "base", 1)).toBe(true);
+  expect(markPageDirty(campaign.id, first, "base", 1)).toBe(false);
+  expect(readPageCache(campaign.id).pages[0].raw).toEqual(next.raw);
+});
+
+it("returns a retryable error instead of skipping corrupt pending edits", async () => {
+  markPageDirty(campaign.id, parsePage("Hero", pageText("Hero","pending")));
+  getDb().prepare("UPDATE campaign_page_cache SET pageJson='broken' WHERE campaignId=?").run(campaign.id);
+  const storage = makeStorage(new Map());
+  const commit = vi.spyOn(storage, "commitFiles");
+  const result = await flushCampaignSync(storage, campaign);
+  expect(result.error).toContain("Pending edits retained");
+  expect(countDirtyPages(campaign.id)).toBe(1);
+  expect(commit).not.toHaveBeenCalled();
 });

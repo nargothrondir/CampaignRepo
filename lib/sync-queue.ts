@@ -32,19 +32,24 @@ export type SyncResult = {
  * `baseSha` is the file sha the edit was made against, used for conflict
  * detection at flush time.
  */
-export function markPageDirty(campaignId: number, page: WikiPage, baseSha?: string) {
-  getDb().prepare(`
-    INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt, dirty, lastSyncedSha, lastSyncError, editRevision)
-    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1, ?, NULL, 1)
-    ON CONFLICT(campaignId, slug) DO UPDATE SET
-      sha = excluded.sha,
-      pageJson = excluded.pageJson,
-      updatedAt = CURRENT_TIMESTAMP,
-      dirty = 1,
-      editRevision = editRevision + 1,
-      lastSyncedSha = excluded.lastSyncedSha,
-      lastSyncError = NULL
-  `).run(campaignId, page.slug, baseSha || page.sha || "", JSON.stringify(page), baseSha || page.sha || null);
+export function markPageDirty(campaignId: number, page: WikiPage, baseSha?: string, expectedRevision: number | null = null) {
+  const db = getDb();
+  return db.transaction(() => {
+    const current = db.prepare("SELECT editRevision FROM campaign_page_cache WHERE campaignId=? AND slug=? AND dirty=1")
+      .get(campaignId, page.slug) as {editRevision:number} | undefined;
+    // Two failed saves based on the same remote SHA must never replace
+    // each other's only working copy. Replacing a pending edit requires
+    // the exact pending revision, including when the base SHA is unchanged.
+    if ((current?.editRevision ?? null) !== expectedRevision) return false;
+    db.prepare(`
+      INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt, dirty, lastSyncedSha, lastSyncError, editRevision)
+      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1, ?, NULL, 1)
+      ON CONFLICT(campaignId, slug) DO UPDATE SET
+        sha = excluded.sha, pageJson = excluded.pageJson, updatedAt = CURRENT_TIMESTAMP,
+        dirty = 1, editRevision = editRevision + 1, lastSyncedSha = excluded.lastSyncedSha, lastSyncError = NULL
+    `).run(campaignId, page.slug, baseSha || page.sha || "", JSON.stringify(page), baseSha || page.sha || null);
+    return true;
+  }).immediate();
 }
 
 type Pending = { page: WikiPage; baseSha: string | null; editRevision: number };
@@ -53,12 +58,12 @@ export function listDirtyPages(campaignId: number): Pending[] {
   const rows = getDb()
     .prepare("SELECT slug, pageJson, lastSyncedSha, editRevision FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1 ORDER BY slug")
     .all(campaignId) as Array<{ slug: string; pageJson: string; lastSyncedSha: string | null; editRevision: number }>;
-  return rows.flatMap((row) => {
-    try {
-      return [{ page: JSON.parse(row.pageJson) as WikiPage, baseSha: row.lastSyncedSha, editRevision: row.editRevision }];
-    } catch {
-      return [];
+  return rows.map(row => {
+    const page = JSON.parse(row.pageJson) as WikiPage;
+    if (!page || page.slug !== row.slug || typeof page.raw !== "string") {
+      throw new Error("Pending edit failed validation.");
     }
+    return {page, baseSha: row.lastSyncedSha, editRevision: row.editRevision};
   });
 }
 
@@ -120,11 +125,12 @@ function acknowledge(id: number, slug: string, revision: number, remote: Remote 
 }
 
 export async function flushCampaignSync(storage: StorageAdapter, campaign: Campaign): Promise<SyncResult> {
-  const dirty = listDirtyPages(campaign.id);
+  let dirty: Pending[] = [];
   const batch: Pending[] = [];
   const conflicts: string[] = [];
   let committed = 0;
   try {
+    dirty = listDirtyPages(campaign.id);
     for (const item of dirty) {
       const {page, baseSha, editRevision} = item;
       const remote = await remotePage(storage, page.slug);
