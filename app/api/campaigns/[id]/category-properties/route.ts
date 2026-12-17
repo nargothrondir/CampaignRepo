@@ -21,7 +21,7 @@ const propSchema = z.object({
 });
 
 const bodySchema = z.object({
-  categoryProperties: z.record(z.array(propSchema))
+  categoryProperties: z.record(z.string(), z.array(propSchema))
 });
 
 async function readYaml(storage: NonNullable<ReturnType<typeof getStorageAdapter>>) {

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const schema = z.object({
   source: z.enum(["foundry", "generic"]),
-  sourceJson: z.record(z.any()),
+  sourceJson: z.record(z.string(), z.any()),
   mapping: z
     .object({
       name: z.string().optional(),

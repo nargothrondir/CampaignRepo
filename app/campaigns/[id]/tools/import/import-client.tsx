@@ -749,7 +749,6 @@ export default function ImportClient({ campaignId, campaignName }: { campaignId:
               type="file"
               accept=".md"
               multiple
-              // @ts-expect-error webkitdirectory is non-standard but widely supported
               webkitdirectory=""
               onChange={loadObsidianFolder}
               style={{ marginLeft: 8 }}
@@ -803,7 +802,6 @@ export default function ImportClient({ campaignId, campaignName }: { campaignId:
               type="file"
               accept=".md"
               multiple
-              // @ts-expect-error webkitdirectory is non-standard but widely supported
               webkitdirectory=""
               onChange={loadNotionFolder}
               style={{ marginLeft: 8 }}
@@ -862,7 +860,6 @@ export default function ImportClient({ campaignId, campaignName }: { campaignId:
               type="file"
               accept=".html,.htm,.mht,.mhtml,.txt"
               multiple
-              // @ts-expect-error webkitdirectory is non-standard but widely supported
               webkitdirectory=""
               onChange={loadOneNoteFiles}
               style={{ marginLeft: 8 }}
