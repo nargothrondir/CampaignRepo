@@ -91,6 +91,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   }, []);
   const [openNodes, setOpenNodes] = useState<Record<string, boolean>>({});
   const [openCats, setOpenCats] = useState<Record<string, boolean>>({});
+  const publicSitesEnabled = false;
   const [publicSite, setPublicSite] = useState<{ slug: string; enabled: boolean; description?: string | null; tags?: string[]; communityKind?: string; contributionGuidelines?: string | null } | null>(null);
   const [syncState, setSyncState] = useState<{ dirty: string[]; conflicts: string[] } | null>(null);
   const [publicLinkName, setPublicLinkName] = useState(publicLinkInput(campaign.name));
@@ -133,7 +134,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       canManage ? fetch(`/api/campaigns/${campaign.id}/templates`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/media`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/validation`) : Promise.resolve(null),
-      canManage ? fetch(`/api/campaigns/${campaign.id}/public`) : Promise.resolve(null),
+      publicSitesEnabled && canManage ? fetch(`/api/campaigns/${campaign.id}/public`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/theme`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/categories`) : Promise.resolve(null)
     ]);
@@ -428,7 +429,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     if (!window.confirm(`Delete ${item.name} from the campaign repo?`)) return;
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "DELETE",
-      body: JSON.stringify({ path: item.path })
+      body: JSON.stringify({ sha: item.sha, path: item.path })
     });
     const data = await res.json();
     if (res.ok) {
@@ -444,7 +445,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     if (!nextName || nextName === item.name) return;
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ path: item.path, fileName: nextName })
+      body: JSON.stringify({ sha: item.sha, path: item.path, fileName: nextName })
     });
     const data = await res.json();
     if (res.ok) {
@@ -453,6 +454,16 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     } else {
       setMessage(data.error || "Could not rename media.");
     }
+  }
+
+  async function togglePlayerAccess(item: CampaignMedia) {
+    const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
+      method: "PATCH",
+      body: JSON.stringify({ path: item.path, sha: item.sha, playerVisible: !item.playerVisible })
+    });
+    if (!res.ok) return setMessage("Could not change visibility. Reload the media library.");
+    const data = await res.json();
+    setMedia(current => current.map(old => old.path === item.path ? data.media : old));
   }
 
   async function editMediaMetadata(item: CampaignMedia) {
@@ -468,7 +479,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       .filter(Boolean);
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ path: item.path, alt, caption, tags })
+      body: JSON.stringify({ sha: item.sha, path: item.path, alt, caption, tags })
     });
     const data = await res.json();
     if (res.ok) {
@@ -509,7 +520,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     }
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ action: "bulk", paths: selectedMediaPaths, ...patch })
+      body: JSON.stringify({ action: "bulk", paths: selectedMediaPaths, revisions: Object.fromEntries(media.map(item => [item.path, item.sha])), ...patch })
     });
     const data = await res.json();
     if (res.ok) {
@@ -835,12 +846,10 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
         {canManage && (
           <Link href={`/campaigns/${campaign.id}/manuscripts`} className="nav-link nav-tool-link" aria-label="Manuscripts"><span aria-hidden="true">📜</span> Manuscripts</Link>
         )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/tools/import`} className="nav-link nav-tool-link" aria-label="Import and Export"><span aria-hidden="true">⬆</span> Import / Export</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/ai`} className="nav-link nav-tool-link" aria-label="AI Assistant"><span aria-hidden="true">🤖</span> AI Assistant</Link>
-        )}
+          {campaign.role === "owner" && <>
+            <a className="nav-link nav-tool-link" href={`/api/campaigns/${campaign.id}/export?format=zip`}>Export ZIP</a>
+            <a className="nav-link nav-tool-link" href={`/api/campaigns/${campaign.id}/export?format=json`}>Export JSON</a>
+          </>}
         {canManage && campaign.forkOf && (
           <Link href={`/campaigns/${campaign.id}/fork-proposal`} className="nav-link nav-tool-link" aria-label="Propose changes to source world">
             <span aria-hidden="true">↑</span> Propose changes
@@ -887,7 +896,6 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
               </div>
               <button>Create page</button>
             </form>
-            <p className="muted create-page-hint">Importing a character sheet or actor JSON? Use <Link href={`/campaigns/${campaign.id}/tools/import`} className="quiet-link">Import &amp; Export</Link>.</p>
             <div className="demo-controls">
               <span className="create-page-hint muted">Demo data — a set of example {campaign.gameType} pages you can add or clear anytime.</span>
               <div className="demo-controls-actions">
@@ -1052,6 +1060,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                       <button type="button" className="secondary" onClick={() => copyText(item.markdown)}>Copy Markdown</button>
                       <button type="button" className="secondary" onClick={() => editMediaMetadata(item)}>Edit Metadata</button>
                       <button type="button" className="secondary" onClick={() => renameMedia(item)}>Rename</button>
+                      <button type="button" className="secondary" onClick={() => togglePlayerAccess(item)}>{item.playerVisible ? "Hide from players" : "Publish to players"}</button>
                       {item.downloadUrl && <a className="button secondary" href={item.downloadUrl}>Open</a>}
                       <button type="button" className="danger" onClick={() => deleteMedia(item)}>Delete</button>
                     </div>
@@ -1102,7 +1111,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           </section>
         )}
 
-        {canManage && tab === "settings" && (
+        {publicSitesEnabled && canManage && tab === "settings" && (
           <section className="panel">
             <div className="section-heading">
               <div>

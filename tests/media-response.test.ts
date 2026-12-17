@@ -17,13 +17,14 @@ import { GET as publicMedia } from "@/app/public-media/[slug]/[...path]/route";
 import { GET as shareMedia } from "@/app/share/[token]/media/[...path]/route";
 
 describe("image media responses", () => {
-  it.each([["portrait.PNG", "image/png"], ["portrait.jpeg", "image/jpeg"], ["portrait.webp", "image/webp"], ["portrait.avif", "image/avif"], ["portrait.svg", "image/svg+xml"]])("serves %s inline despite generic upstream headers", (filename, mime) => {
+  it.each([["portrait.PNG", "image/png"], ["portrait.jpeg", "image/jpeg"], ["portrait.webp", "image/webp"], ["portrait.avif", "image/avif"]])("serves %s inline despite generic upstream headers", (filename, mime) => {
     expect(mediaResponseHeaders(filename, "application/octet-stream", "private")).toMatchObject({ "Content-Type": mime, "Content-Disposition": "inline", "Cache-Control": "private" });
   });
 
-  it("retains unknown-file types and does not change backup download behavior", () => {
-    expect(mediaResponseHeaders("file.custom", "application/custom", "private")["Content-Type"]).toBe("application/custom");
-    expect(mediaResponseHeaders("file.zip", undefined, "private")).not.toHaveProperty("Content-Disposition");
+  it("downloads active or unknown content as opaque attachments", () => {
+    expect(mediaResponseHeaders("file.custom", "application/custom", "private")["Content-Type"]).toBe("application/octet-stream");
+    expect(mediaResponseHeaders("file.zip", undefined, "private")).toHaveProperty("Content-Disposition", "attachment");
+    expect(mediaResponseHeaders("image.svg", "image/svg+xml", "private")["Content-Disposition"]).toBe("attachment");
   });
 
   it("applies inline image headers in authenticated, public, and share media routes", async () => {

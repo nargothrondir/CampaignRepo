@@ -414,6 +414,7 @@ export type WikiTemplate = {
 };
 
 export type CampaignMedia = {
+  playerVisible?: boolean;
   name: string;
   path: string;
   sha: string;

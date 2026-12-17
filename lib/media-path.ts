@@ -24,7 +24,7 @@ export function cleanFolder(folder?: string) {
   return String(folder || "")
     .split("/")
     .map((part) => part.trim())
-    .filter((part) => /[a-zA-Z0-9]/.test(part))
+    .filter((part) => /[\p{L}\p{N}]/u.test(part))
     .map((part) => slugify(part))
     .join("/");
 }
