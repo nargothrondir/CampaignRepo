@@ -1,0 +1,124 @@
+.ux-rail {
+  position: sticky;
+  top: var(--ux-bar-height);
+  align-self: flex-start;
+  flex: 0 0 210px;
+  width: 210px;
+  height: calc(100dvh - var(--ux-bar-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--border-soft);
+  padding: 14px 10px 26px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.ux-rail[data-compact="true"] { flex-basis: 62px; width: 62px; padding-inline: 6px; }
+.ux-rail-heading, .ux-more-title, .ux-search-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ux-rail-heading { padding-inline-start: 10px; }
+.ux-rail-heading div { min-width: 0; }
+.ux-rail-heading strong, .ux-more-title strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.ux-rail-heading span, .ux-rail-section {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ux-rail-section {
+  margin: 16px 10px 4px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.ux-rail-section:empty { border-top: 1px solid var(--border-soft); margin-block: 9px; }
+.ux-rail a, .ux-tabs a, .ux-tabs button, .ux-rail button, .ux-search-row button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.ux-rail a, .ux-more a { margin-block: 2px; }
+.ux-rail[data-compact="true"] :is(a, .ux-rail-heading) { justify-content: center; padding-inline: 0; }
+.ux-rail :is(a, button):hover, .ux-tabs :is(a, button):hover, .ux-search-row button:hover {
+  background: var(--bg-soft);
+  color: var(--text-primary);
+}
+.ux-rail a[aria-current], .ux-tabs a[aria-current], .ux-tabs button[data-active="true"] {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 10%, var(--bg-surface));
+  font-weight: 600;
+}
+.ux-tabs { display: none; }
+.ux-more, dialog.cmdk {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 0;
+  width: min(620px, calc(100vw - 24px));
+  max-height: 78dvh;
+  overscroll-behavior: contain;
+}
+.ux-more::backdrop, dialog.cmdk::backdrop { background: rgb(15 12 16 / .48); }
+dialog.cmdk:not([open]) { display: none; }
+dialog.cmdk { margin: 10dvh auto auto; }
+.ux-search-row { padding: 4px 8px 4px 16px; background: var(--field-bg); border-bottom: 1px solid var(--border-soft); }
+.ux-search-row input.cmdk-input { flex: 1; min-width: 0; border: none; padding: 12px 4px; font-size: 16px; }
+.ux-search-row button, .ux-more-title button { min-height: 44px; min-width: 44px; justify-content: center; }
+dialog.cmdk .cmdk-item { grid-template-columns: 86px minmax(0, 1fr) minmax(0, auto); min-height: 42px; }
+dialog.cmdk .cmdk-item.active { background: color-mix(in srgb, var(--gold) 12%, var(--bg-surface)); }
+dialog.cmdk :is(.cmdk-hint, .cmdk-group, .cmdk-footer, .cmdk-empty) { color: var(--text-secondary); }
+
+@media (max-width: 800px) {
+  .ux-campaign { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .ux-rail { display: none; }
+  .ux-tabs {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    z-index: 40;
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border-soft);
+  }
+  .ux-tabs > :is(a, button) {
+    flex: 1;
+    min-width: 0;
+    min-height: 54px;
+    padding-inline: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    font-size: clamp(10px, 2.85vw, 12px);
+  }
+  .ux-more { margin: auto auto max(12px, env(safe-area-inset-bottom)); }
+  .ux-more > div { padding: 0 12px 12px; }
+  .ux-more-title { position: sticky; top: 0; background: var(--bg-surface); border-bottom: 1px solid var(--border-soft); }
+  .ux-more a { min-height: 44px; }
+  dialog.cmdk .cmdk-footer { display: none; }
+  dialog.cmdk .cmdk-item { grid-template-columns: 1fr auto; gap: 2px 8px; min-height: 48px; }
+  dialog.cmdk .cmdk-label { grid-area: 1 / 1 / auto / -1; }
+  dialog.cmdk .cmdk-hint { max-width: 44vw; }
+}

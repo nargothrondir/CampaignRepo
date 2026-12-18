@@ -1,218 +1,213 @@
 "use client";
 
-import { useRepoRefresh } from "@/app/components/use-repo-refresh";
-
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { Search, X } from "lucide-react";
+import { campaignIdFromPath } from "@/lib/repo-refresh";
+import { campaignNavigation } from "@/lib/ui-navigation";
+import type { CampaignRole } from "@/lib/types";
+import { useRepoRefresh } from "./use-repo-refresh";
+import { usePreferences } from "./ui-preferences";
 
-type Campaign = { id: number; name: string; owner: string; repo: string; role: string };
-type SearchResult = { campaignId: number; campaignName?: string; slug: string; title: string; category: string; visibility: string };
-type MediaFile = { name: string; mediaType: string; alt?: string };
-type Item = { id: string; group: string; label: string; hint?: string; run: () => void };
+type Campaign = { id: number; name: string; role: CampaignRole };
+type SearchResult = { campaignId: number; slug: string; title: string; category: string; visibility: string };
+type Media = { name: string; alt?: string };
+type Item = { group: string; label: string; hint?: string; href: string };
 
 export default function CommandPalette() {
-  const router = useRouter();
   const pathname = usePathname();
-  const [enabled, setEnabled] = useState(false);
+  if (!/^\/(?:dashboard|admin|campaigns)(?:\/|$)/.test(pathname)) return null;
+  return <Commands key={pathname} pathname={pathname} />;
+}
+
+function Commands({ pathname }: { pathname: string }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [media, setMedia] = useState<MediaFile[]>([]);
-  const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const [repoRevision, setRepoRevision] = useState(0);
-
-  const currentId = useMemo(() => {
-    const match = pathname?.match(/\/campaigns\/(\d+)/);
-    return match ? Number(match[1]) : null;
-  }, [pathname]);
-
-  useRepoRefresh(currentId, () => setRepoRevision((revision) => revision + 1));
-
-  // Only activate for signed-in users (keeps Cmd+K inert on login/register).
   useEffect(() => {
-    let alive = true;
-    fetch("/api/me")
-      .then((r) => r.json())
-      .then((d) => alive && setEnabled(Boolean(d?.user)))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    fetch("/api/campaigns")
-      .then((r) => (r.ok ? r.json() : { campaigns: [] }))
-      .then((d) => setCampaigns(d.campaigns || []))
-      .catch(() => undefined);
-  }, [enabled, open]);
-
-  // Load media for the current campaign when the palette opens.
-  useEffect(() => {
-    if (!open || !currentId) return;
-    fetch(`/api/campaigns/${currentId}/media`)
-      .then((r) => (r.ok ? r.json() : { media: [] }))
-      .then((d) => setMedia(d.media || []))
-      .catch(() => undefined);
-  }, [open, currentId, repoRevision]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    function toggle() { setOpen(value => !value); }
+    function close() { setOpen(false); }
+    function shortcut(e: globalThis.KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
-        if (enabled) setOpen((o) => !o);
-      } else if (e.key === "Escape") {
-        setOpen(false);
+        if (!e.repeat) toggle();
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [enabled]);
-
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActive(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
-  }, [open]);
-
-  // Debounced full-text search across the user's campaigns.
-  useEffect(() => {
-    if (!open) return;
-    const q = query.trim();
-    if (!q) {
-      setResults([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(q)}`)
-        .then((r) => (r.ok ? r.json() : { results: [] }))
-        .then((d) => setResults((d.results || []).slice(0, 25)))
-        .catch(() => setResults([]));
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [query, open, repoRevision]);
-
-  const currentCampaign = campaigns.find((c) => c.id === currentId);
-  const canManage = Boolean(currentCampaign && (currentCampaign.role === "owner" || currentCampaign.role === "gm"));
-
-  const items: Item[] = useMemo(() => {
-    const go = (href: string) => () => {
-      setOpen(false);
-      router.push(href);
+    window.addEventListener("keydown", shortcut);
+    window.addEventListener("cr:commands", toggle);
+    window.addEventListener("pagehide", close);
+    document.addEventListener("visibilitychange", close);
+    return () => {
+      window.removeEventListener("keydown", shortcut);
+      window.removeEventListener("cr:commands", toggle);
+      window.removeEventListener("pagehide", close);
+      document.removeEventListener("visibilitychange", close);
     };
-    const list: Item[] = [];
-    list.push({ id: "nav-dash", group: "Go to", label: "Dashboard", run: go("/dashboard") });
-    if (currentId) {
-      list.push({ id: "nav-ws", group: "Go to", label: "Campaign workspace", run: go(`/campaigns/${currentId}`) });
-      list.push({ id: "nav-overview", group: "Go to", label: "Overview dashboard", run: go(`/campaigns/${currentId}/overview`) });
-      list.push({ id: "nav-graph", group: "Go to", label: "Relationship graph", run: go(`/campaigns/${currentId}/graph`) });
-      list.push({ id: "nav-family", group: "Go to", label: "Family tree", run: go(`/campaigns/${currentId}/family`) });
-      list.push({ id: "nav-calendar", group: "Go to", label: "Calendar", run: go(`/campaigns/${currentId}/calendar`) });
-      list.push({ id: "nav-sessions", group: "Go to", label: "Sessions", run: go(`/campaigns/${currentId}/sessions`) });
-      list.push({ id: "nav-quests", group: "Go to", label: "Quests", run: go(`/campaigns/${currentId}/quests`) });
-      if (canManage) {
-        list.push({ id: "nav-org", group: "Go to", label: "Organize pages", run: go(`/campaigns/${currentId}/organize`) });
-        list.push({ id: "nav-maps", group: "Go to", label: "Maps", run: go(`/campaigns/${currentId}/maps`) });
-        list.push({ id: "nav-health", group: "Go to", label: "Campaign health", run: go(`/campaigns/${currentId}/health`) });
-        list.push({ id: "nav-lexicon", group: "Go to", label: "Lexicon", run: go(`/campaigns/${currentId}/lexicon`) });
-        list.push({ id: "nav-manuscripts", group: "Go to", label: "Manuscripts", run: go(`/campaigns/${currentId}/manuscripts`) });
-        list.push({ id: "nav-boards", group: "Go to", label: "Boards", run: go(`/campaigns/${currentId}/boards`) });
-        list.push({ id: "nav-admin", group: "Go to", label: "GM Admin", run: go(`/campaigns/${currentId}/admin`) });
-      }
-      list.push({ id: "nav-player", group: "Go to", label: "Player portal", run: go(`/campaigns/${currentId}/player`) });
-    }
-    for (const c of campaigns) {
-      list.push({ id: `camp-${c.id}`, group: "Campaigns", label: c.name, hint: `${c.owner}/${c.repo} · ${c.role}`, run: go(`/campaigns/${c.id}`) });
-    }
-    for (const r of results) {
-      list.push({
-        id: `pg-${r.campaignId}-${r.slug}`,
-        group: "Pages",
-        label: r.title,
-        hint: [r.category, r.campaignName, r.visibility === "gm" ? "GM" : null].filter(Boolean).join(" · "),
-        run: go(`/campaigns/${r.campaignId}/pages/${r.slug}`)
-      });
-    }
-    if (currentId && query.trim()) {
-      const q = query.trim().toLowerCase();
-      const matchingMedia = media.filter((m) => m.name.toLowerCase().includes(q) || (m.alt || "").toLowerCase().includes(q));
-      for (const m of matchingMedia.slice(0, 10)) {
-        list.push({
-          id: `media-${currentId}-${m.name}`,
-          group: "Media",
-          label: m.alt || m.name,
-          hint: m.name,
-          run: go(`/campaigns/${currentId}/organize?tab=media`)
-        });
-      }
-    }
-    return list;
-  }, [campaigns, results, media, currentId, canManage, router, query]);
+  }, []);
+  // Unmount all search state on close. A later session must request its own data.
+  return open ? <Palette pathname={pathname} close={() => setOpen(false)} /> : null;
+}
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items.filter((i) => i.group !== "Pages" && i.group !== "Media");
-    return items.filter((i) => i.group === "Pages" || i.group === "Media" || i.label.toLowerCase().includes(q) || i.hint?.toLowerCase().includes(q));
-  }, [items, query]);
+async function load<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { cache: "no-store", signal });
+  if (!response.ok) throw new Error();
+  return response.json();
+}
+
+function Palette({ pathname, close }: { pathname: string; close: () => void }) {
+  const router = useRouter();
+  const { t, locale } = usePreferences();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [campaigns, setCampaigns] = useState<Campaign[]>();
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [media, setMedia] = useState<Media[]>([]);
+  const [active, setActive] = useState(0);
+  const [error, setError] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const currentId = campaignIdFromPath(pathname);
+
+  useRepoRefresh(currentId, () => {
+    setCampaigns(undefined);
+    setResults([]);
+    setMedia([]);
+    setRevision(n => n + 1);
+  });
+
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
 
   useEffect(() => {
-    setActive(0);
-  }, [filtered.length]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    load<{ campaigns: Campaign[] }>("/api/campaigns", signal)
+      .then(({ campaigns }) => {
+        if (signal.aborted) return;
+        setCampaigns(campaigns);
+        const current = campaigns.find(c => c.id === currentId);
+        if (current && (current.role === "gm" || current.role === "owner")) {
+          return load<{ media: Media[] }>(`/api/campaigns/${current.id}/media`, signal)
+            .then(data => { if (!signal.aborted) setMedia(data.media); });
+        }
+      })
+      .catch(() => { if (!signal.aborted) { setCampaigns(previous => previous ?? []); setError(true); } });
+    return () => controller.abort();
+  }, [currentId, revision]);
 
-  function onInputKey(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, filtered.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      filtered[active]?.run();
+  const q = query.trim();
+  useEffect(() => {
+    if (!q || !campaigns?.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      load<{ results: SearchResult[] }>(`/api/search?q=${encodeURIComponent(q)}`, signal)
+        .then(data => { if (!signal.aborted) setResults(data.results.slice(0, 25)); })
+        .catch(() => { if (!signal.aborted) setError(true); })
+        .finally(() => { if (!signal.aborted) setSearching(false); });
+    }, 150);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [q, campaigns]);
+
+  const go = t("Go to", "Перейти");
+  const items: Item[] = [{ group: go, label: t("Dashboard", "Кампании"), href: "/dashboard" }];
+  const homes: Item[] = [];
+  for (const c of campaigns ?? []) {
+    const links = campaignNavigation(c.id, c.role, pathname, locale);
+    if (c.id === currentId) {
+      for (const link of links) items.push({ group: go, label: link.label, href: link.href });
+    }
+    if (links.length) {
+      const hint = { owner: t("Owner", "Владелец"), gm: t("GM", "Мастер"), player: t("Player", "Игрок") }[c.role];
+      homes.push({ group: t("Campaign", "Кампания"), label: c.name, href: links[0].href, hint });
+    }
+  }
+  items.push(...homes);
+  const matches = (value?: string) => value?.toLowerCase().includes(q.toLowerCase());
+  const filtered = items.filter(item => matches(item.label));
+  const mediaGroup = t("Media", "Медиа");
+  for (const row of results) {
+    const c = campaigns?.find(c => c.id === row.campaignId);
+    if (!c || (c.role !== "owner" && c.role !== "gm" && c.role !== "player")) continue;
+    const isMedia = row.category === "media";
+    if (c.role === "player" && (isMedia || row.visibility !== "players")) continue;
+    filtered.push({
+      group: isMedia ? mediaGroup : t("Page", "Страница"), label: row.title,
+      hint: row.visibility === "gm" ? `${c.name} · ${t("GM", "Мастер")}` : c.name,
+      href: `/campaigns/${c.id}` + (isMedia ? "#media" : `/pages/${encodeURIComponent(row.slug)}`)
+    });
+  }
+  if (q) {
+    for (const m of media.filter(m => matches(m.name) || matches(m.alt)).slice(0, 10)) {
+      filtered.push({ group: mediaGroup, label: m.alt || m.name, hint: m.name, href: `/campaigns/${currentId}#media` });
     }
   }
 
-  if (!open) return null;
+  const selected = Math.min(active, filtered.length - 1);
+  useEffect(() => {
+    dialog.current?.querySelector(".cmdk-item.active")?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
+  function navigate(item: Item) {
+    close();
+    router.push(item.href);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || !filtered.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((selected + (e.key === "ArrowDown" ? 1 : -1) + filtered.length) % filtered.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      navigate(filtered[selected]);
+    }
+  }
+
+  const label = t("Search pages, campaigns and actions", "Поиск страниц, кампаний и действий");
   return (
-    <div className="cmdk-overlay" onClick={() => setOpen(false)} role="presentation">
-      <div className="cmdk" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette" aria-modal="true">
-        <input
-          ref={inputRef}
-          className="cmdk-input"
-          placeholder="Search pages, campaigns, actions…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onInputKey}
-        />
-        <div className="cmdk-list">
-          {filtered.length === 0 && <div className="cmdk-empty">No matches</div>}
-          {filtered.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`cmdk-item${idx === active ? " active" : ""}`}
-              onMouseMove={() => setActive(idx)}
-              onClick={() => item.run()}
-            >
-              <span className="cmdk-group">{item.group}</span>
-              <span className="cmdk-label">{item.label}</span>
-              {item.hint && <span className="cmdk-hint">{item.hint}</span>}
-            </button>
-          ))}
-        </div>
-        <div className="cmdk-footer">
-          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-          <span><kbd>↵</kbd> open</span>
-          <span><kbd>esc</kbd> close</span>
-        </div>
+    <dialog ref={dialog} className="cmdk" aria-label={label} onCancel={close}
+      onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className="ux-search-row">
+        <Search size={18} aria-hidden />
+        <input className="cmdk-input" role="combobox" aria-label={label} placeholder={label}
+          aria-expanded="true" aria-controls="cr-results" aria-autocomplete="list"
+          aria-activedescendant={selected >= 0 ? `cr-option-${selected}` : undefined}
+          value={query} onKeyDown={onKeyDown} onChange={e => {
+            const next = e.target.value;
+            setQuery(next);
+            if (q !== next.trim()) {
+              setActive(0);
+              setResults([]);
+              setSearching(!!next.trim());
+              setError(false);
+            }
+          }} />
+        <button type="button" onClick={close} aria-label={t("Close", "Закрыть")}><X size={18} aria-hidden /></button>
       </div>
-    </div>
+      <div role="status">
+        {error ? <div className="cmdk-empty">{t("Some results are unavailable", "Часть результатов недоступна")}</div>
+          : !campaigns || (searching && campaigns.length > 0)
+            ? <div className="cmdk-empty">{t("Searching…", "Поиск…")}</div>
+            : !filtered.length && <div className="cmdk-empty">{t("No matches", "Ничего не найдено")}</div>}
+      </div>
+      <div id="cr-results" className="cmdk-list" role="listbox" aria-label={t("Results", "Результаты")}>
+        {filtered.map((item, index) => (
+          <button key={index} id={`cr-option-${index}`} role="option" aria-selected={selected === index}
+            tabIndex={-1} type="button" className={`cmdk-item${index === selected ? " active" : ""}`}
+            onMouseMove={() => setActive(index)} onClick={() => navigate(item)}>
+            <span className="cmdk-group">{item.group}</span>
+            <span className="cmdk-label">{item.label}</span>
+            {item.hint && <span className="cmdk-hint">{item.hint}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="cmdk-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> {t("navigate", "выбор")}</span>
+        <span><kbd>↵</kbd> {t("open", "открыть")}</span>
+        <span><kbd>esc</kbd> {t("close", "закрыть")}</span>
+      </div>
+    </dialog>
   );
 }
