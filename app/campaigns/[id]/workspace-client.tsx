@@ -7,6 +7,7 @@ import { formatCount } from "@/lib/ui-locale";
 import MaintenanceMenu from "@/app/components/maintenance-menu";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Campaign, CampaignGraphEdge, CampaignGraphNode, CampaignMedia, CampaignTimelineItem, WikiPage, WikiTemplate } from "@/lib/types";
@@ -107,7 +108,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   const [publicCommunityKind, setPublicCommunityKind] = useState("campaign");
   const [publicContributionGuidelines, setPublicContributionGuidelines] = useState("");
   const [theme, setTheme] = useState<CampaignTheme>({});
-  const [tab, setTab] = useState(campaign.role === "owner" || campaign.role === "gm" ? "pages" : "world");
+  const requestedTab = useSearchParams().get("tab");
   const pendingReviews = pages.filter((page) => page.frontmatter.approvalStatus !== "approved").length;
   const pageTemplates = templates.filter((template) => template.category === pageCategory);
 
@@ -637,6 +638,14 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       ]
     : [{ id: "world", label: t("World", "Мир") }];
 
+  const tab = tabs.find(item => item.id === requestedTab)?.id ?? tabs[0].id;
+  function setTab(next: string) {
+    const url = new URL(window.location.href);
+    if (next === "pages") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
+
   // Sidebar: category sections, each with the parent->child hierarchy nested inside.
   const navFilterLc = navFilter.trim().toLowerCase();
   const pageByParentRef = new Map<string, WikiPage>();
@@ -799,11 +808,12 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       <button
         type="button"
         className="mobile-nav-toggle"
-        aria-label={navOpen ? t("Close navigation", "Закрыть навигацию") : t("Open navigation", "Открыть навигацию")}
+        aria-label={navOpen ? t("Close page directory", "Закрыть список страниц") : t("Page directory", "Список страниц")}
         aria-expanded={navOpen}
         onClick={() => setNavOpen((v) => !v)}
       >
-        {navOpen ? "✕" : "☰"}
+        <span aria-hidden>{navOpen ? "✕" : "☰"}</span>
+        {t("Page directory", "Список страниц")}
       </button>
       <aside className={`side-nav${navOpen ? " nav-open" : ""}`}>
         <form onSubmit={runSearch} className="stack">
@@ -811,7 +821,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           <button>{t("Search", "Поиск")}</button>
         </form>
         {search.map((row) => (
-          <Link key={row.id} href={row.category === "media" ? `/campaigns/${campaign.id}#media` : `/campaigns/${campaign.id}/pages/${row.slug}`} className="nav-link">
+          <Link key={row.id} href={row.category === "media" ? `/campaigns/${campaign.id}?tab=media` : `/campaigns/${campaign.id}/pages/${row.slug}`} className="nav-link">
             {row.title}
           </Link>
         ))}
@@ -853,7 +863,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           <p role="alert" className="error">{t("Could not refresh the campaign. The page list may be incomplete.", "Не удалось обновить кампанию. Список страниц может быть неполным.")}</p>
         )}
         {canManage && tab === "pages" && (
-          <section className="panel create-page-panel" id="media">
+          <section className="panel create-page-panel">
             <h2>{t("Create page", "Создать страницу")}</h2>
             <p className="muted create-page-hint">{t("Your last category, template, and visibility are remembered for the next page.", "Выбранные категория, шаблон и видимость сохранятся для следующей страницы.")}</p>
             <form onSubmit={createPage} className="stack">

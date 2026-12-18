@@ -15,7 +15,7 @@ export function UiText({ en, ru }: { en: string; ru: string }) {
   return usePreferences().t(en, ru);
 }
 
-export function AppBar({ admin, manager, children }: { admin?: boolean; manager?: boolean; children?: ReactNode }) {
+export function AppBar({ admin, manager, children, search = true }: { search?: boolean; admin?: boolean; manager?: boolean; children?: ReactNode }) {
   const { t } = usePreferences();
   const settings = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -30,11 +30,11 @@ export function AppBar({ admin, manager, children }: { admin?: boolean; manager?
     <a href="#ux-main" className="skip-link">{t("Skip to content", "Перейти к содержимому")}</a>
     <header className="ux-bar">
       <Logo size={30} href="/dashboard" />
-      <button className="ux-find" type="button" aria-label={t("Quick search", "Быстрый поиск")}
+      {search && <button className="ux-find" type="button" aria-label={t("Quick search", "Быстрый поиск")}
         onClick={() => window.dispatchEvent(new Event("cr:commands"))}>
         <Search size={17} aria-hidden />
         <span>{t("Find pages and actions", "Поиск страниц и команд")}</span><kbd>Ctrl K</kbd>
-      </button>
+      </button>}
       <PreferenceControls />
       {manager && <NotificationBell />}
       <details className="ux-settings" ref={settings} onKeyDown={e => {

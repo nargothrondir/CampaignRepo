@@ -69,7 +69,8 @@ input, select, textarea, .stack, .panel { min-width: 0; }
 .topbar h1, .auth-panel h1 { font-weight: 400; letter-spacing: -.03em; line-height: 1.14; overflow-wrap: anywhere; }
 .topbar .quiet-link, .campaign-meta-row { font-size: 13px; font-family: var(--font-body); display: inline-flex; margin: 0 0 6px; color: var(--text-secondary); }
 .topbar .muted { margin: 6px 0 0; font-size: 14px; }
-.topbar .campaign-pack-mark { width: 42px; height: 24px; }
+.repo-logo-plate { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.topbar .campaign-pack-mark { width: 56px; height: 32px; padding: 3px 5px; }
 .ux-bar, .ux-preferences, .ux-preferences label, .ux-settings summary, .ux-find, .ux-menu a, .ux-menu button {
   display: flex; align-items: center; gap: 8px;
 }
@@ -125,6 +126,18 @@ input, select, textarea, .stack, .panel { min-width: 0; }
 .ux-content .player-library .nav-link.active, .ux-content .nav-link:hover { color: var(--gold); background: var(--wash-gold); }
 .ux-content .tab-btn.active { color: var(--gold); background: transparent; border-color: var(--gold); border-width: 0 0 2px; }
 .ux-content .tab-row { flex-wrap: wrap; }
+.ux-content .tabs .tab { font: 550 14px var(--font-body); text-transform: none; }
+.ux-content .nav-group-header { text-align: left; }
+.create-page-panel h2 { margin: 0 0 8px; }
+.create-page-panel .stack { margin-block: 16px; }
+.create-page-panel .stack > button { background: var(--gold); color: var(--bg-surface); border-color: var(--gold); }
+.create-page-panel .stack > button:hover { background: var(--gold-bright); }
+.create-page-panel summary { cursor: pointer; color: var(--text-secondary); font-size: 14px; }
+.ux-content .family-tree-app { width: 100%; height: auto; padding: 0; }
+.ux-content .family-echo-shell {
+  position: relative; width: 100%; height: calc(100svh - var(--ux-bar-height));
+}
+.ux-content .family-echo-sidebar { overflow: auto; }
 .ux-content .graph-filter-item { font-weight: 400; text-transform: none; font-family: var(--font-body); }
 .ux-content .graph-filter-label { overflow-wrap: anywhere; white-space: normal; }
 .graph-canvas .graph-node text.graph-node-initials { fill: var(--text-primary) !important; }
@@ -160,7 +173,7 @@ input, select, textarea, .stack, .panel { min-width: 0; }
 .campaign-card .campaign-card-meta { color: var(--text-secondary); font-size: 13px; }
 .campaign-card .campaign-card-reorder button { background: var(--bg-surface); }
 .dashboard-shell .repo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 18px; }
-.dashboard-shell .dashboard-toggle-panel { box-shadow: none; }
+.dashboard-shell .dashboard-toggle-panel { box-shadow: none; margin-top: 10px; }
 .dashboard-shell .dashboard-toggle-panel > summary span { text-transform: none; font: 550 16px var(--font-body); }
 .dashboard-shell .dashboard-toggle-panel > summary small { font-size: 13px; }
 .dashboard-shell .instructions { font-size: 14px; color: var(--text-secondary); }
@@ -169,6 +182,7 @@ input, select, textarea, .stack, .panel { min-width: 0; }
   .ux-bar { gap: 6px; padding: 0 12px; }
   .ux-find span, .ux-find kbd { display: none; }
   .ux-find { width: 40px; background: transparent; border: 0; }
+  .ux-content .mobile-nav-toggle { width: auto; min-height: 44px; gap: 10px; font-size: 14px; }
   .ux-content .player-library { position: static; max-height: 36svh; }
   .ux-content .page-sidebar { max-height: none; position: static; }
 }
@@ -176,7 +190,11 @@ input, select, textarea, .stack, .panel { min-width: 0; }
   .ux-campaign { display: block; }
   .ux-content .graph-filters { max-height: 24svh; }
   .ux-content .graph-canvas { max-height: none; }
-  .ux-content .app-shell { padding-bottom: 30px; }
+  .ux-content .app-shell:not(.family-tree-app) { padding-bottom: 30px; }
+  .ux-content .family-echo-shell { height: calc(100svh - var(--ux-bar-height) - 64px - env(safe-area-inset-bottom)); }
+  .ux-content .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .ux-content .tabs .tab { padding: 0 8px; min-height: 44px; }
+  .dashboard-shell .campaign-card-reorder { opacity: 1; }
   .ux-content .side-nav.nav-open { top: var(--ux-bar-height); max-height: calc(100svh - var(--ux-bar-height) - 64px); }
 }
 @media (max-width:640px) {

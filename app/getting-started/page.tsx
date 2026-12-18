@@ -85,7 +85,7 @@ export default async function GettingStartedPage() {
 
   return (
     <>
-      {user && !user.mustChangePassword && <AppBar admin={user.isAdmin} />}
+      {user && !user.mustChangePassword && <AppBar search={false} admin={user.isAdmin} />}
       <main id="ux-main" tabIndex={-1} className="app-shell">
         <header className="topbar">
           <div>

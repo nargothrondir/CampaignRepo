@@ -1,5 +1,7 @@
 "use client";
 
+import { categoryLabel } from "@/lib/ui-category";
+
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Lock } from "lucide-react";
@@ -513,7 +515,7 @@ export default function DashboardClient({
                 {group.reviews.map((review) => (
                   <a key={review.slug} href={`/campaigns/${group.campaignId}/pages/${review.slug}`}>
                     <strong>{review.name}</strong>
-                    <span>{review.category} - {review.approvalStatus === "rejected" ? t("Rejected", "Отклонено") : t("Pending", "На проверке")}{review.sourceImport ? ` - ${review.sourceImport}` : ""}</span>
+                    <span>{categoryLabel(review.category, locale)} - {review.approvalStatus === "rejected" ? t("Rejected", "Отклонено") : t("Pending", "На проверке")}{review.sourceImport ? ` - ${review.sourceImport}` : ""}</span>
                   </a>
                 ))}
               </div>

@@ -26,7 +26,7 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
           <p className="muted"><UiText en="Click a node to explore connections" ru="Выберите объект, чтобы увидеть его связи." /></p>
         </div>
       </header>
-      <GraphClient campaignId={campaign.id} />
+      <GraphClient campaignId={campaign.id} canManage={campaign.role === "owner" || campaign.role === "gm"} />
     </CampaignFrame>
   );
 }

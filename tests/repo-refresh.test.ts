@@ -14,6 +14,7 @@ import type { Campaign } from "@/lib/types";
 
 const navigation = vi.hoisted(() => ({ pathname: "/campaigns/91", refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => navigation.pathname,
   useRouter: () => ({ refresh: navigation.refresh })
 }));

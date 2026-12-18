@@ -103,7 +103,7 @@ function Palette({ pathname, close }: { pathname: string; close: () => void }) {
     const { signal } = controller;
     const timer = setTimeout(() => {
       load<{ results: SearchResult[] }>(`/api/search?q=${encodeURIComponent(q)}`, signal)
-        .then(data => { if (!signal.aborted) setResults(data.results.slice(0, 25)); })
+        .then(data => { if (!signal.aborted) setResults(data.results); })
         .catch(() => { if (!signal.aborted) setError(true); })
         .finally(() => { if (!signal.aborted) setSearching(false); });
     }, 150);
@@ -135,12 +135,12 @@ function Palette({ pathname, close }: { pathname: string; close: () => void }) {
     filtered.push({
       group: isMedia ? mediaGroup : t("Page", "Страница"), label: row.title,
       hint: row.visibility === "gm" ? `${c.name} · ${t("GM", "Мастер")}` : c.name,
-      href: `/campaigns/${c.id}` + (isMedia ? "#media" : `/pages/${encodeURIComponent(row.slug)}`)
+      href: `/campaigns/${c.id}` + (isMedia ? "?tab=media" : `/pages/${encodeURIComponent(row.slug)}`)
     });
   }
   if (q) {
     for (const m of media.filter(m => matches(m.name) || matches(m.alt)).slice(0, 10)) {
-      filtered.push({ group: mediaGroup, label: m.alt || m.name, hint: m.name, href: `/campaigns/${currentId}#media` });
+      filtered.push({ group: mediaGroup, label: m.alt || m.name, hint: m.name, href: `/campaigns/${currentId}?tab=media` });
     }
   }
 
@@ -171,7 +171,7 @@ function Palette({ pathname, close }: { pathname: string; close: () => void }) {
       onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <div className="ux-search-row">
         <Search size={18} aria-hidden />
-        <input className="cmdk-input" role="combobox" aria-label={label} placeholder={label}
+        <input className="cmdk-input" role="combobox" aria-label={label} placeholder={t("Find a page or action", "Найти страницу или команду")}
           aria-expanded="true" aria-controls="cr-results" aria-autocomplete="list"
           aria-activedescendant={selected >= 0 ? `cr-option-${selected}` : undefined}
           value={query} onKeyDown={onKeyDown} onChange={e => {

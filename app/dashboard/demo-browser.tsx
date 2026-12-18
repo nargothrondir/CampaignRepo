@@ -1,5 +1,7 @@
 "use client";
 
+import { categoryLabel } from "@/lib/ui-category";
+
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { usePreferences } from "@/app/components/ui-preferences";
 import { GameOptions } from "./game-options";
@@ -14,7 +16,7 @@ const OPEN_KEY = "cr-demo-browser-open";
  * opt-in. Remember an explicit choice to expand the panel.
  */
 export default function DemoBrowser() {
-  const { t } = usePreferences();
+  const { t, locale } = usePreferences();
   const [game, setGame] = useState<GameType>("Dungeons & Dragons");
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
@@ -79,7 +81,7 @@ export default function DemoBrowser() {
               <details key={page.slug} className="demo-preview-card">
                 <summary>
                   <strong lang="en">{page.name}</strong>
-                  <span className="demo-preview-cat">{page.category}{page.visibility === "gm" ? t(" · GM", " · Мастер") : ""}</span>
+                  <span className="demo-preview-cat">{categoryLabel(page.category, locale)}{page.visibility === "gm" ? t(" · GM", " · Мастер") : ""}</span>
                 </summary>
                 <p lang="en" className="muted">{page.summary}</p>
               </details>
