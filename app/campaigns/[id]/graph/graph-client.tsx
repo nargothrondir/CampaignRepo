@@ -1270,9 +1270,9 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                 style={{ cursor: "pointer" }}
                 onClick={() => toggleCollapsed(cat)}
               >
-                <circle r={38} fill={color} fillOpacity={0.92} stroke="var(--surface-2)" strokeWidth={3} />
+                <circle r={38} fill={color} stroke="var(--bg-surface)" strokeWidth={3} />
                 <text textAnchor="middle" className="graph-node-initials" dy={-8}>{cat}</text>
-                <text textAnchor="middle" className="graph-cluster-count" dy={12}>{meta.count} nodes</text>
+                <text textAnchor="middle" className="graph-cluster-count" dy={12}>{t(`${meta.count} nodes`, `Всего ${meta.count}`)}</text>
               </g>
             );
           })}
@@ -1333,7 +1333,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                 onPointerDown={(e) => onNodePointerDown(e, node.slug)}
                 style={{ cursor: "pointer" }}
               >
-                <circle r={22} fill={color} fillOpacity={isSel ? 1 : isDim ? 0.25 : 0.72}
+                <circle r={22} fill={color} fillOpacity={isDim && !isSel ? 0.25 : 1}
                   stroke={isSel ? color : (searchMatchSlugs?.has(node.slug) && !isSel) ? "#fff" : "transparent"}
                   strokeWidth={isSel ? 3 : 2} />
                 {showImage ? (

@@ -140,7 +140,7 @@ input, select, textarea, .stack, .panel { min-width: 0; }
 .ux-content .family-echo-sidebar { overflow: auto; }
 .ux-content .graph-filter-item { font-weight: 400; text-transform: none; font-family: var(--font-body); }
 .ux-content .graph-filter-label { overflow-wrap: anywhere; white-space: normal; }
-.graph-canvas .graph-node text.graph-node-initials { fill: var(--text-primary) !important; }
+.graph-canvas .graph-node :is(text.graph-node-initials, text.graph-cluster-count) { fill: #101015 !important; }
 .graph-canvas .graph-node text.graph-node-label { font: 500 12px var(--font-body); fill: var(--text-secondary) !important; }
 .ux-content :is(.graph-canvas,.graph-filters) { max-height: calc(100svh - var(--ux-bar-height) - 160px); }
 .ux-content .player-reader { padding: 8px 0; }
