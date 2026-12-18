@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { migrate } from "@/lib/migrations";
 
 const available = spawnSync("age",["--version"]).status === 0 && spawnSync("age-keygen",["--version"]).status === 0;
-it.skipIf(!available)("round-trips the WAL snapshot, pending edits and binary media through age, and refuses damaged and occupied targets", async () => {
+it.skipIf(!available).each([1, 2])("round-trips schema %i with the WAL snapshot, pending edits and binary media through age, and refuses damaged and occupied targets", async (version) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"cr-roundtrip-"));
   const target = (name: string) => {
     const base = path.join(tmp,name);
@@ -30,6 +30,8 @@ it.skipIf(!available)("round-trips the WAL snapshot, pending edits and binary me
     db.exec("INSERT INTO users(name,email,passwordHash) VALUES('operator','a@test','x')");
     db.prepare("INSERT INTO campaigns(userId,name,owner,repo,gameType,storageBackend,localPath) VALUES(1,'Test','local',?,'Custom','local',?)").run(id,folder);
     db.exec("INSERT INTO campaign_page_cache(campaignId,slug,sha,pageJson,dirty) VALUES(1,'pending','abc','{}',1)");
+    if (version === 1) db.exec("DROP TABLE investigation_events; PRAGMA user_version = 1");
+    else db.exec(`INSERT INTO investigation_events VALUES (1,1,1,'entry',3,1,'Writer','create','{"text":"clue"}')`);
     expect(spawnSync("age-keygen",["-o",key]).status).toBe(0);
     const recipient = spawnSync("age-keygen",["-y",key],{encoding:"utf8"}).stdout.trim();
     const run = (command:string) => spawnSync(process.execPath,["scripts/backup.mjs",command,command === "backup" ? recipient : key,archive],
@@ -39,8 +41,12 @@ it.skipIf(!available)("round-trips the WAL snapshot, pending edits and binary me
       expect(result.status, result.stderr).toBe(0);
     }
     expect(run("restore").status).not.toBe(0);
-    const copy = new Database(dest.CAMPAIGNREPO_DB,{readonly:true});
+    const copy = new Database(dest.CAMPAIGNREPO_DB);
     try {
+      expect(copy.pragma("user_version",{simple:true})).toBe(version);
+      migrate(copy);
+      expect(copy.prepare("SELECT actor,snapshot FROM investigation_events").all())
+        .toEqual(version === 1 ? [] : [{actor:"Writer",snapshot:'{"text":"clue"}'}]);
       const moved = path.join(dest.CAMPAIGNREPO_ROOT,id);
       expect(copy.prepare("SELECT localPath FROM campaigns").get()).toEqual({localPath:moved});
       expect(copy.prepare("SELECT dirty FROM campaign_page_cache").get()).toEqual({dirty:1});

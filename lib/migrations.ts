@@ -310,7 +310,28 @@ function foundation(db: Database.Database) {
   }
 }
 
-const migrations = [foundation];
+function investigations(db: Database.Database) {
+  // Every mutation is one immutable snapshot. A disconnected campaign leaves
+  // recoverable archives that cannot attach to a subsequent campaign.
+  db.exec(`
+    CREATE TABLE investigation_events (
+      seq INTEGER PRIMARY KEY,
+      campaignId INTEGER REFERENCES campaigns(id) ON DELETE SET NULL,
+      originalCampaignId INTEGER NOT NULL,
+      entryId TEXT NOT NULL,
+      revision INTEGER NOT NULL UNIQUE,
+      actorId INTEGER NOT NULL,
+      actor TEXT NOT NULL,
+      action TEXT NOT NULL CHECK(action IN ('create','update','delete')),
+      snapshot TEXT NOT NULL CHECK(json_valid(snapshot))
+    );
+    CREATE INDEX investigation_entry ON investigation_events(campaignId, entryId, seq DESC);
+    CREATE INDEX investigation_history ON investigation_events(campaignId, seq DESC);
+  `);
+}
+
+const migrations = [foundation, investigations];
+export const schemaVersion = migrations.length;
 
 export function migrate(db: Database.Database) {
   db.transaction(() => {

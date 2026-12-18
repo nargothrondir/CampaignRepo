@@ -29,7 +29,7 @@ if (action !== "bootstrap" || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email
 }
 const db = new Database(process.env.CAMPAIGNREPO_DB || "data/campaignrepo.sqlite", { fileMustExist: true });
 try {
-  if (db.pragma("user_version", {simple:true}) !== 1) throw new Error("Start the server to initialize the schema first");
+  if (db.pragma("user_version", {simple:true}) !== 2) throw new Error("Start the server to initialize the schema first");
   const password = await readPassword();
   if (password.length < 12 || Buffer.byteLength(password) > 72 || /[\r\n]/.test(password)) {
     throw new Error("Use at least 12 characters and at most 72 UTF-8 bytes on a single line");

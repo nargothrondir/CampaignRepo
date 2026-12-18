@@ -25,7 +25,7 @@ const hash = () => createHash("sha256");
 function checkDatabase(filename, campaignRoot, relocating = false) {
   const db = new Database(filename, {readonly: !relocating, fileMustExist:true});
   try {
-    assert.equal(db.pragma("user_version", {simple:true}), 1, "Unsupported schema");
+    assert([1, 2].includes(db.pragma("user_version", {simple:true})), "Unsupported schema");
     assert.equal(db.pragma("integrity_check", {simple:true}), "ok");
     assert.deepEqual(db.pragma("foreign_key_check"), []);
     const locals = db.prepare("SELECT id,repo,localPath FROM campaigns WHERE storageBackend='local'").all();

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { schemaVersion } from "@/lib/migrations";
 import { getDb } from "@/lib/db";
 import { campaignRoot, campaignDirectory } from "@/lib/local-path";
 
@@ -18,7 +19,7 @@ export function GET() {
       if (!fs.lstatSync(path.join(dir,"wiki")).isDirectory()) throw new Error();
       fs.accessSync(path.join(dir,"wiki"), writable);
     }
-    if (db.pragma("user_version",{simple:true}) !== 1 ||
+    if (db.pragma("user_version",{simple:true}) !== schemaVersion ||
         db.prepare("SELECT 1 FROM write_operations WHERE state<>'applied' LIMIT 1").get()) throw new Error();
     return Response.json({ ready: true });
   } catch {

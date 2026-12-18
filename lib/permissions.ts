@@ -18,6 +18,7 @@ export function mayManageMember(actor: CampaignRole | null, target: CampaignRole
 
 // Default deny for new HTTP surfaces. Only routes with a player projection belong here.
 export function playerRoute(path: string, method: string, api: boolean) {
+  if (api && path === "investigation") return ["GET", "HEAD", "POST", "PUT", "DELETE"].includes(method);
   if (method !== "GET" && method !== "HEAD") return false;
   if (!api) return /^(?:|player|graph|pages\/[^/]+)$/.test(path);
   return /^(?:pages(?:\/[^/]+)?|graph|quests|media\/.+)$/.test(path) && path !== "pages/bulk";

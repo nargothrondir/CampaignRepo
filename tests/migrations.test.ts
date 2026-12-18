@@ -17,7 +17,7 @@ it("boots an empty disk database without known credentials and preserves disable
     db.close();
     db = new Database(filename);
     migrate(db);
-    expect(db.pragma("user_version", { simple: true })).toBe(1);
+    expect(db.pragma("user_version", { simple: true })).toBe(2);
     expect(db.prepare("SELECT disabled,isAdmin FROM users").get()).toEqual({ disabled: 1, isAdmin: 0 });
   } finally {
     db.close();
@@ -49,4 +49,23 @@ it("rolls back DDL on incompatible legacy data and refuses a newer schema", () =
   } finally {
     db.close();
   }
+});
+
+it("upgrades v1 atomically, preserves it on an interrupted migration, then reopens v2", () => {
+  const db = new Database(":memory:");
+  try {
+    migrate(db);
+    db.exec("DROP TABLE investigation_events; PRAGMA user_version = 1");
+    db.exec("INSERT INTO users(name,email,passwordHash) VALUES ('Owner','owner@example.test','x')");
+    db.exec("CREATE INDEX investigation_history ON users(name)");
+    expect(() => migrate(db)).toThrow();
+    expect(db.pragma("user_version", {simple: true})).toBe(1);
+    expect(db.pragma("table_info(investigation_events)")).toHaveLength(0);
+    db.exec("DROP INDEX investigation_history");
+    migrate(db);
+    migrate(db);
+    expect(db.pragma("user_version", {simple: true})).toBe(2);
+    expect(db.prepare("SELECT name FROM users").get()).toEqual({name:"Owner"});
+    expect(db.prepare("SELECT * FROM investigation_events").all()).toEqual([]);
+  } finally { db.close(); }
 });
