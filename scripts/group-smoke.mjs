@@ -134,6 +134,15 @@ async function browserChecks(id, emptyId) {
     const canvas = page.locator(".graph-canvas");
     await canvas.waitFor();
     assert.ok(await canvas.evaluate(el => el.clientWidth >= innerWidth * 0.85), "Graph squeezed by sidebar");
+    await page.locator(".graph-node circle").first().waitFor();
+    await page.waitForFunction(() => {
+      const bounds = document.querySelector(".graph-canvas").getBoundingClientRect();
+      return Array.from(document.querySelectorAll(".graph-node circle")).every(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right &&
+          rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      });
+    });
     await page.locator(".graph-search-input").fill(visible);
     await page.locator(".graph-search-results button").first().waitFor();
     await page.keyboard.press("Tab");

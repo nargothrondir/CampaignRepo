@@ -351,12 +351,34 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
     );
   }, [layout, visibleNodes, hierarchyEdges, spouseEdges, selectedFamilyTree]);
 
+  // Physics uses coordinates around (0, 0). Fit the first and settled frames,
+  // but never undo a user's pan, zoom or search jump during the simulation.
+  const manualView = useRef(false);
+  const fitGraph = useCallback((points: Map<string, Pos>) => {
+    const svg = svgRef.current;
+    if (!svg || !points.size || manualView.current) return;
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const { x, y } of points.values()) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    const { width, height } = svg.getBoundingClientRect();
+    if (!width || !height) return;
+    const zoom = Math.max(0.05, Math.min(1, width / (right - left + 144), height / (bottom - top + 100)));
+    setScale(zoom);
+    setPan({ x: (width - (left + right) * zoom) / 2, y: (height - (top + bottom) * zoom) / 2 });
+  }, []);
+
   // Force simulation
   useEffect(() => {
+    manualView.current = false;
     if (layout === "tree") { setSimDone(true); return; }
     if (visibleNodes.length === 0) return;
     setSimDone(false);
     let pos = initPositions(visibleNodes.map((n) => n.slug));
+    fitGraph(pos);
     let ticks = 0;
     let rafId: number;
 
@@ -370,16 +392,18 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
       if (ticks < 400) {
         rafId = requestAnimationFrame(tick);
       } else {
+        fitGraph(pos);
         setSimDone(true);
       }
     }
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [visibleNodes, visibleEdges, layout]);
+  }, [visibleNodes, visibleEdges, layout, fitGraph]);
 
   const onWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
+    manualView.current = true;
     const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -398,6 +422,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
     (e: React.PointerEvent<SVGSVGElement>) => {
       if (e.button !== 0 || (e.target as Element).closest(".graph-node")) return;
       (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      manualView.current = true;
       setPanStart({ mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y });
     },
     [pan]
@@ -433,6 +458,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
   const onNodePointerDown = useCallback((e: React.PointerEvent, slug: string) => {
     e.stopPropagation();
     (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+    manualView.current = true;
     setDragNode(slug);
     setSelected(slug);
   }, []);
@@ -482,16 +508,11 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
 
   useEffect(() => {
     if (!treePositions || visibleNodes.length === 0) return;
-    const svg = svgRef.current;
-    if (!svg) return;
-    const pts = visibleNodes.map((node) => treePositions.get(node.slug)).filter(Boolean) as Pos[];
-    if (!pts.length) return;
-    const minX = Math.min(...pts.map((p) => p.x));
-    const maxX = Math.max(...pts.map((p) => p.x));
-    const minY = Math.min(...pts.map((p) => p.y));
-    const maxY = Math.max(...pts.map((p) => p.y));
-    const rect = svg.getBoundingClientRect();
     if (selectedFamilyTree) {
+      const pts = Array.from(treePositions.values());
+      if (!pts.length) return;
+      const minX = Math.min(...pts.map((p) => p.x));
+      const minY = Math.min(...pts.map((p) => p.y));
       const readableScale = 0.78;
       setScale(readableScale);
       setPan({
@@ -500,14 +521,8 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
       });
       return;
     }
-    const pad = selectedFamilyTree ? 180 : 120;
-    const nextScale = Math.max(0.05, Math.min(1, rect.width / Math.max(maxX - minX + pad, 1), rect.height / Math.max(maxY - minY + pad, 1)));
-    setScale(nextScale);
-    setPan({
-      x: rect.width / 2 - ((minX + maxX) / 2) * nextScale,
-      y: rect.height / 2 - ((minY + maxY) / 2) * nextScale
-    });
-  }, [treePositions, visibleNodes, selectedFamilyTree]);
+    fitGraph(treePositions);
+  }, [treePositions, visibleNodes, selectedFamilyTree, fitGraph]);
 
   // === Cluster mode ===
   const clusterMeta = useMemo(() => {
@@ -571,6 +586,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
     const pos = activePositions.get(slug);
     const svg = svgRef.current;
     if (!pos || !svg) return;
+    manualView.current = true;
     const { width, height } = svg.getBoundingClientRect();
     setPan({ x: width / 2 - pos.x * scale, y: height / 2 - pos.y * scale });
   }
@@ -1270,7 +1286,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                 style={{ cursor: "pointer" }}
                 onClick={() => toggleCollapsed(cat)}
               >
-                <circle r={38} fill={color} stroke="var(--bg-surface)" strokeWidth={3} />
+                <circle r={38} style={{ fill: color }} stroke="var(--bg-surface)" strokeWidth={3} />
                 <text textAnchor="middle" className="graph-node-initials" dy={-8}>{cat}</text>
                 <text textAnchor="middle" className="graph-cluster-count" dy={12}>{t(`${meta.count} nodes`, `Всего ${meta.count}`)}</text>
               </g>
@@ -1333,7 +1349,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                 onPointerDown={(e) => onNodePointerDown(e, node.slug)}
                 style={{ cursor: "pointer" }}
               >
-                <circle r={22} fill={color} fillOpacity={isDim && !isSel ? 0.25 : 1}
+                <circle r={22} style={{ fill: color }} fillOpacity={isDim && !isSel ? 0.25 : 1}
                   stroke={isSel ? color : (searchMatchSlugs?.has(node.slug) && !isSel) ? "#fff" : "transparent"}
                   strokeWidth={isSel ? 3 : 2} />
                 {showImage ? (
