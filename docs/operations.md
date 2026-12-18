@@ -1,0 +1,68 @@
+# Private group operations
+
+This candidate targets a **new** single-process Linux amd64 installation on local storage. Check the [acceptance register](acceptance/private-group.md) before entrusting real data. Production deployment and remote publishing require separate approval.
+
+## Start an isolated instance
+
+Use the supplied Docker Compose file with a unique project name. It binds only to 127.0.0.1 on port 3000. The image requires independent, writable mounts at /app/data and /app/campaigns. Use a local filesystem with reliable locking and fsync. Never scale the service to multiple writers. Do not run volume deletion or volume pruning commands against an instance.
+
+```sh
+export COMPOSE_PROJECT_NAME=campaignrepo-lab
+docker compose up --build --detach --wait
+docker compose exec campaignrepo node scripts/operator.mjs bootstrap operator@example.test
+```
+
+Enter a unique password in the hidden prompt, 12 or more characters and at most 72 UTF-8 bytes. For automation use protected standard input with exec -T. An existing active operator prevents a second bootstrap. Login at [the local dashboard](http://127.0.0.1:3000/dashboard). **Global Admin** provisions accounts. Transfer temporary passwords privately. Users must change them before accessing campaigns. The instance operator is trusted with accounts, password resets and storage. Campaign authority comes from explicit membership. See [player and GM workflow](../GETTING_STARTED.md).
+
+For a private network, terminate HTTPS at a trusted proxy. Set APP_URL to the exact external origin and recreate the service. Keep port 3000 inaccessible to other hosts. Preserve Origin, set Host correctly and limit request size and rate at the proxy. HTTPS enables Secure cookies. Only pass TRUST_PROXY=1 if the sole trusted proxy overwrites X-Real-IP. Otherwise the process uses one shared address bucket. Browser mutations require same-origin requests. Send Content-Length, including for empty POSTs. The body limits are 2 MiB and 12 MiB for media, with 8 MiB decoded uploads. Unknown lengths and chunked uploads are unsupported.
+
+GET /api/health/live checks the HTTP process. GET /api/health/ready checks schema, access to both stores, local wiki folders and unfinished writes. A transient 503 may accompany a write. Persistent failure requires offline inspection of the volumes, disk space, permissions and pending journal. Preserve originals. Never discard a pending row to force startup. Health does not certify the content of a backup. Request denials log an event, status and generated ID. Restrict access to platform logs and avoid logging query strings or payloads.
+
+## Backup, verify and restore
+
+Stop **all** writers first. Use a trusted host with age-keygen to create and protect an identity offline. Record the public recipient separately. Use a dedicated empty backup directory outside the project, accessible to container UID 1000. The following commands assume BACKUPS is an absolute path, RECIPIENT is the public age1… value and IDENTITY names a protected identity file readable by the recovery container. Use an isolated recovery host when handling private keys. Never store the identity alongside the archive or in the image.
+
+```sh
+docker compose stop
+docker compose run --rm --no-deps -T -v "$BACKUPS:/backup" campaignrepo \
+  node scripts/backup.mjs backup "$RECIPIENT" /backup/snapshot.age
+docker compose run --rm --no-deps -T -v "$BACKUPS:/backup:ro" -v "$IDENTITY:/identity:ro" campaignrepo \
+  node scripts/backup.mjs verify-backup /identity /backup/snapshot.age
+```
+
+The CLI snapshots SQLite through its backup API, inventories the entire campaign root including disconnected directories and encrypts both stores. It rejects links and special files. A failed run may leave a partial archive. Use a new filename and verify before retention. Keep an independent off-host copy. Secure temporary storage is required. Verification and restore use space for the decrypted stream and extracted files under /tmp, a tmpfs by default. For large instances mount private scratch storage with sufficient capacity and restrict swap and access. Remote GitHub contents require an independent repository backup.
+
+Restore into **new empty** volumes on an isolated recovery host or with a fresh Compose project. Leave the source stopped. **Disable the proxy and any other ingress before starting recovery.** The recovery service binds the same loopback port as the source. Old passwords and memberships can still grant access. Keep integrations off and restrict local access throughout the review.
+
+Record the image ID with each backup. The example assumes the original build is loaded on the recovery host, CAMPAIGNREPO_IMAGE references that build and EXPECTED_IMAGE_ID holds its recorded full local SHA-256 ID. Use a unique project name for each attempt. Do not rebuild during recovery.
+
+```sh
+set -eu
+export CAMPAIGNREPO_IMAGE
+test "$(docker image inspect --format '{{.Id}}' "$CAMPAIGNREPO_IMAGE")" = "$EXPECTED_IMAGE_ID"
+recovery_compose() {
+  docker compose -p campaignrepo-recovery -f docker-compose.image.yml "$@"
+}
+recovery_compose run --pull never --rm --no-deps -T \
+  -v "$BACKUPS:/backup:ro" -v "$IDENTITY:/identity:ro" campaignrepo \
+  node scripts/backup.mjs restore /identity /backup/snapshot.age
+recovery_compose up --pull never --detach --wait
+```
+
+The decoder checks paths, file lengths, SHA-256, SQLite integrity, foreign keys, schema version and local campaign roots before copying. It updates local paths and invalidates sessions, API tokens and unused invites. Review restored accounts, old passwords, group membership and provider credentials before admitting users. Reconcile unresolved changes and reindex. Check owner access, player restrictions, representative Markdown, attachments and search. An interrupted copy must be inspected and repeated on fresh empty volumes. Keep the old volumes and exact previous build for rollback. Switching back after new writes needs reconciliation.
+
+## Changes and upgrades
+
+Back up and rehearse restore before each upgrade. Run the candidate against copies. The Foundation backup CLI requires schema v1 and managed UUID paths. Before upgrading an older installation, stop all writers and make a protected cold copy of the entire database directory including any WAL files, every external campaign directory and the matching software. Verify the copies in isolation. Legacy arbitrary local paths require manual offline relocation to distinct UUID directories and matching database rows. Startup refuses unmanaged paths. Schema v1 disables a remaining known default account and revokes unscoped tokens. Preserve access to a trusted operator. Roll back using the matching pre-upgrade stores and software. Never run an older binary on an upgraded database.
+
+Only edit files externally while the service is stopped and after resolving pending changes. Restart and run Refresh repo or Repair indexes. Owner ZIP and JSON exports contain readable README and wiki content including GM material, with a 64 MiB input limit and 10,000 wiki files. They exclude the AI config, application database and root search manifest. Protect them like private notes. Use encrypted backup for recovery.
+
+## Optional capabilities
+
+The supplied Compose file forwards only APP_URL and SECURE_COOKIES. Use a Compose override to set TRUST_PROXY, either optional write limit or the integration flags in the container environment. Public sites, sharing, AI endpoints, OAuth, public registration and legacy import paths remain closed. Some legacy UI affordances may still be present. New accounts never need a GitHub or Foundry account.
+
+- CAMPAIGNREPO_IMPORTS=1 enables only the [reviewed local Foundry JSON endpoint](integrations/foundry.md).
+- CAMPAIGNREPO_MCP=1 enables campaign-bound tokens and /api/mcp. Send Authorization Bearer. Tokens expire after 30 days. The dashboard issues read tokens. Managers can explicitly request write scope for private drafts. Revoke tokens on suspected disclosure.
+- CAMPAIGNREPO_GITHUB=1 is an experimental test setting. Use only a private independent test repository and a dedicated owner credential. Database and backup operators can access stored credentials. Review the full inventory and remove sensitive material before confirming. A migration can create remote objects even if cutover fails. Validate the destination, published media and queues before resuming writes. See [rollback](migration.md).
+
+For bare Node operation set CAMPAIGNREPO_DB and CAMPAIGNREPO_ROOT to absolute local paths with existing parent and root directories. Reserve :memory: for isolated tests and builds. CAMPAIGNREPO_MAX_WRITE_BYTES limits a local batch and CAMPAIGNREPO_MIN_FREE_BYTES reserves free space. Both default to zero, which leaves the corresponding optional limit off. Monitor free space for the SQLite WAL, journal, temp copies and backups.

@@ -54,3 +54,53 @@ All ZIPs opened with Python zipfile. Every README and wiki file matched the orig
 - All typed edges survived reindex. At 2,500 pages graph p95 rose from 34.46 ms to 300.11 ms. The upstream response had lost all typed edges. The [manager graph](../../lib/campaign-graph.ts) now requests a [full cache refresh](../../lib/page-cache.ts), reading source pages and writing SQLite. Measure how much a version-checked cache avoids on unchanged campaigns. Keep the role and edge tests in that comparison.
 - At 2,500 pages detail p95 fell from 19.23 to 6.18 ms and mixed p95 from 62.22 to 29.53 ms. Detail now reads the individual cache row. Search p95 increased from 4.35 to 10.26 ms. The 50-page sample was slower than the 500-page sample on some paths. Repeat on quiet persistent storage before setting budgets.
 - The new optional Foundry path previews and applies 10, 100 and 500 actors in batches of at most 50, creating private drafts and identity records. Timing includes preview and apply. The previous path created different content. Both runs exclude a delayed rebuild. Player search, large media, concurrent writes and a 24-hour soak still need dedicated measurements.
+
+## Follow-up experiment on the largest fixture
+
+The slow manager graph prompted a scoped change at `02bd3e6`. The HTTP handler retains one serialized local owner or GM response up to 4 MiB. Each request still checks current membership. The key includes the directory, campaign, role and writer version. An in-flight or unfinished write blocks reuse. Player views bypass this optimization. Restart clears the entry, so the offline editing rule matters. The local storage adapter now limits directory reads to eight at a time.
+
+Build `KM1yEKVeokpPmWT7FqZ2A` came from a clean archive of that revision. The run used the same driver with `--foundation --sizes 2500 --paced-seconds 0` and the same shared machine during an image build. It measured the warmed, unchanged campaign. Cold, alternating campaigns and player projections remain separate workloads.
+
+| Observation | Before | After |
+| --- | ---: | ---: |
+| Warm graph p50 / p95, ms | 268.78 / 300.11 | 9.25 / 10.94 |
+| Typed edges | 2,500 | 2,500 |
+| Graph response bytes | 1,646,511 | 1,646,511 |
+| RSS after sequential reads, MiB | 645.4 | 417.4 |
+| Process peak through export, MiB | 648.2 | 497.6 |
+| Mixed p50 / p95, ms | 16.82 / 29.53 | 14.93 / 28.34 |
+| Index rebuild, ms | 1,291.88 | 2,656.27 |
+
+The slower index build warrants a controlled repeat. Two changes and competing workloads prevent attributing the difference to a single cause. The follow-up also verified the 3,765 exported files and 3,001 restored documents. The [HTTP suite](../../scripts/group-smoke.mjs) warmed the graph, changed a summary, checked the new response and verified revocation after GM demotion.
+
+## Local disk repeat · 2026-12-18
+
+Candidate `abac9ad`, standalone build `RgmnGTyltKG8LgIFdzfL4`, same workstation and application versions, Linux 7.3.8-1-omarchy. Staged build on tmpfs, database and campaign files on local Btrfs. Follow the reproduction steps above with TMPDIR set to a private temporary directory on the filesystem under test before starting the driver. The default 90-second paced phase ran only on the largest fixture. The npm wrapper initially used Node 26 for the offline install and warned about the engine version. A second clean install with Node 24 yielded an identical node_modules tree. The build and benchmark ran under Node 24.24.0.
+
+| Owner workload | 50 pages | 500 pages | 2,500 pages |
+| --- | ---: | ---: | ---: |
+| Seeded launch to login HTTP 200, ms | 1,294 | 1,290 | 1,297 |
+| Idle RSS, MiB | 215.1 | 205.9 | 214.5 |
+| Idle CPU, % of one core | 1.6 | 1.6 | 1.5 |
+| Index rebuild, ms | 107.79 | 297.09 | 1,110.13 |
+| Page detail p50 / p95, ms | 2.80 / 4.17 | 2.69 / 3.82 | 2.56 / 4.05 |
+| Search p50 / p95, ms | 3.59 / 4.77 | 3.63 / 5.38 | 3.97 / 4.81 |
+| Editor HTML p50 / p95, ms | 10.49 / 14.22 | 10.92 / 13.24 | 10.37 / 15.37 |
+| Sessions p50 / p95, ms | 3.09 / 4.63 | 8.46 / 9.20 | 28.40 / 35.34 |
+| Warm graph p50 / p95, ms | 2.26 / 2.96 | 2.49 / 3.32 | 4.45 / 4.98 |
+| Typed edges | 50 | 500 | 2,500 |
+| RSS after sequential reads, MiB | 254.2 | 272.8 | 427.5 |
+| Mixed p50 / p95, ms | 9.29 / 16.57 | 12.79 / 19.47 | 12.08 / 16.94 |
+| Mixed CPU, % of one core | 124.99 | 168.14 | 112.77 |
+| Mixed RSS, MiB | 266.6 | 290.0 | 404.7 |
+| Reviewed import of 10 / 100 / 500 actors, ms | 287.18 | 2,433.00 | 12,259.18 |
+| ZIP, ms | 41.11 | 222.41 | 1,104.28 |
+| JSON, ms | 29.27 | 194.93 | 910.37 |
+| Peak server RSS through export, MiB | 292.9 | 308.1 | 436.1 |
+| Live SQLite, WAL and SHM bytes | 840,296 | 8,861,192 | 31,646,280 |
+| Files / logical bytes | 90 / 134,889 | 765 / 1,287,799 | 3,765 / 6,477,999 |
+| Reindexed after offline copy and restart | 61 | 601 | 3,001 |
+
+The 90-second phase completed 866 alternating reads, p50 / p95 3.99 / 5.21 ms, averaging 5.06% of one core. RSS at the end was 304.2 MiB. All three fixtures passed ZIP and JSON byte comparisons within export scope, SQLite integrity and foreign key checks, and search and detail checks after restore. The encrypted recovery exercise is recorded separately in the [register](private-group.md).
+
+The slower index rebuild from the previous run did not recur. The 500-actor reviewed import took 12.26 seconds, compared with 1.02 seconds in the earlier tmpfs run. Profile the [durable write path](../../lib/local-write.ts) on the target disk before considering changes to batching. Preserve revision checks, file and directory synchronization, and crash recovery. Storage, kernel, build and host load differed, so these runs cannot isolate one cause. No 24-hour or multi-user capacity claim follows.

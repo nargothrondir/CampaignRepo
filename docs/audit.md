@@ -1,6 +1,6 @@
 # CampaignRepo technical discovery · 2026-12-17
 
-**Decision requested.** Retain the single-application deployment and modernize incrementally. **Do not expose this revision to real campaigns or untrusted players.** A normal invited player received GM text, the default ZIP was unreadable and repeat import lost a local edit. See [security](security.md), [recovery](migration.md), [measurements](performance.md), [architecture](architecture.md), [Foundry](integrations/foundry.md) and [priorities](../ROADMAP.md).
+**Historical baseline at 83f5816.** The [architecture decision](adr/0001-modular-monolith.md) was accepted. See the [Foundation register](acceptance/private-group.md) for current verification. **Do not expose the discovery revision to real campaigns or untrusted players.** A normal invited player received GM text, the default ZIP was unreadable and repeat import lost a local edit. See [security](security.md), [recovery](migration.md), [measurements](performance.md), [architecture](architecture.md), [Foundry](integrations/foundry.md) and [priorities](../ROADMAP.md).
 
 ## Provenance and scope
 

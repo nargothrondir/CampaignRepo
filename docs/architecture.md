@@ -2,7 +2,13 @@
 
 **Approved for Phase 2 after review of 83f5816.** Keep one TypeScript application with Next.js, React, Node.js, SQLite FTS5 and portable campaign files. Modernize the write path and authorization first. The deployment shape fits a self-hosted instance. The current implementation still has release blockers in [security](security.md) and [recovery](migration.md). No tenant isolation claim follows from this recommendation.
 
-## What the code does
+## Phase 2 implementation
+
+The application remains a single Node 24 process. The [HTTP guard](../middleware.ts) checks session, origin, disabled capabilities and live membership. Player views use [explicit publication fields](../lib/player-pages.ts). Local campaign roots are allocated by the server. The [writer](../lib/local-write.ts) validates expected revisions and records pending file operations before replacement. [Startup recovery](../lib/recovery.ts) precedes traffic. Offline backups include the journal. Go is used only during the image build to compile upstream age utilities with a patched standard library. There is no Go application runtime or service.
+
+Current evidence is in the [acceptance register](acceptance/private-group.md). The following inventory and estimates refer to the discovery commit.
+
+## What the code did at discovery
 
 - Next.js renders pages, runs HTTP routes and handles [MCP](../app/api/mcp/route.ts). Of 87 API route files, 80 directly import `@/lib/db`. So do 28 of 35 page components. These counts measure coupling, not the number of independent business operations. Reproduce with `git ls-files 'app/api/*/route.ts' 'app/*page.tsx'` and the same patterns in `git grep -l 'from "@/lib/db"' -- …`.
 - [SQLite](../lib/db.ts) holds identity, campaign memberships, configuration, shares, job state, conflicts, a page cache and search documents. [StorageAdapter](../lib/storage.ts#L28) fronts local folders or GitHub. Markdown with YAML frontmatter, JSON and media carry campaign content. External edits are part of the product.

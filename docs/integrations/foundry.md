@@ -2,7 +2,19 @@
 
 Discovery at `83f5816`. No module or synchronized API was implemented. V13 and V14 are targets. The public APIs below were reviewed, but neither runtime was exercised. **First make manual JSON imports safe. Then pilot an optional GM-operated module that stages selected data directly in CampaignRepo over HTTPS.** The GM reviews and applies the changes in CampaignRepo. No Relay, background polling, Foundry credentials on the server or permanent connection is required.
 
-## Current behavior and release risks
+## Phase 2 local JSON contract
+
+The [version 1 endpoint](../../app/api/campaigns/[id]/imports/foundry/route.ts) requires CAMPAIGNREPO_IMPORTS=1, a local campaign and an authenticated owner or GM. POST to `/api/campaigns/{id}/imports/foundry` with the configured Origin, JSON body and a session cookie. Legacy import paths remain closed.
+
+```json
+{"version":1,"worldId":"city-01","kind":"Actor","documents":[{"_id":"agent01","name":"Ирина","type":"npc"}],"action":"preview"}
+```
+
+Review each returned item. Resubmit the same selection with action `apply` and the returned `review` hash. HTTP 409 requires a new preview and manual resolution. Stable source IDs use the supplied persistent world ID and Foundry document IDs. Keep that world ID unique and stable across exports. Supported kinds are Actor, Character and Journal. Journal text pages require _id, name, type text and text.content. The request limit is 2 MiB with up to 50 documents per batch. See the [input and merge rules](../../lib/foundry-stage.ts) and [interruption tests](../../tests/foundry-stage.test.ts).
+
+Actor drafts contain identifying story information only. Journals use a limited text conversion. Raw source data is excluded. New pages remain private and unapproved until reviewed. Manual edits are protected on changed input. Test with synthetic exports only. No module, live synchronization or V13/V14 runtime compatibility certification is included.
+
+## Discovery behavior and release risks at 83f5816
 
 The [import UI](../../app/campaigns/[id]/tools/import/import-client.tsx) takes pasted JSON. All three routes use [session authentication](../../lib/auth.ts) and [owner or GM permissions](../../lib/db.ts). [Foundry documents Actor JSON export](https://foundryvtt.com/article/actors/). Keep that file path available to authorized users when browser connectivity is unavailable.
 

@@ -2,6 +2,8 @@
 
 One completed production-mode run of `83f5816`. Earlier partial runs exposed invalid ZIP output. This is a reference for comparisons on this host, with no capacity guarantee. See [build results](audit.md) and [data risks](migration.md).
 
+See the [Foundation measurements and follow-up](acceptance/foundation-performance.md) for the private-group branch.
+
 ## Reproduce
 
 Ryzen 5 5600H, 6 cores / 12 threads, about 15 GiB RAM, x86-64 Linux 7.3.6-17-omarchy. Shared host, no CPU pinning. Build, files and DB on tmpfs. Node 22.23.5, npm 11.21.3, Python 3.14, better-sqlite3 11.10.0 with SQLite 3.49.2, Next standalone. Docker was measured separately. Use disposable **local** data only. The harness temporarily starts a fresh server with upstream bootstrap defaults. Run in an isolated environment with no external interfaces or untrusted users.
