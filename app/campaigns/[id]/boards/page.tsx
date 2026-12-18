@@ -1,3 +1,4 @@
+import FocusSurface from "@/app/components/focus-surface";
 import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
@@ -28,7 +29,7 @@ export default async function BoardsPage({ params }: { params: Promise<{ id: str
           <p className="muted"><UiText en="Freeform canvas for conspiracy boards, plot flows, and campaign brainstorming." ru="Связывайте улики, наброски сюжетов и идеи на общем холсте." /></p>
         </div>
       </header>
-      <BoardsClient campaignId={campaign.id} />
+      <FocusSurface><BoardsClient campaignId={campaign.id} /></FocusSurface>
     </CampaignFrame>
   );
 }

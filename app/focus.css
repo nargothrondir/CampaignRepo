@@ -1,0 +1,32 @@
+.focus-surface { min-width: 0; }
+.focus-toolbar, .graph-modes, .focus-toolbar button { display: flex; align-items: center; gap: 8px; }
+.focus-toolbar { margin-bottom: 14px; }
+.focus-toolbar button { min-height: 42px; border-radius: 8px; line-height: 1.2; }
+.focus-toggle { margin-left: auto; flex-shrink: 0; }
+.graph-modes button[aria-pressed="true"] { background: var(--wash-gold); color: var(--gold-bright); border-color: var(--gold); }
+.focus-surface[data-expanded="true"] {
+  position: fixed; inset: 0; z-index: 300; padding: 0 clamp(8px, 1.6vw, 24px) 12px;
+  width: 100%; height: 100dvh; background: var(--bg-base); overflow: auto; overscroll-behavior: contain;
+}
+body:has(.focus-surface[data-expanded="true"]) { overflow: hidden; }
+.focus-surface[data-expanded="true"] .focus-toolbar {
+  position: sticky; top: 0; background: var(--bg-base); z-index: 34; padding: 10px 0;
+  margin-bottom: 8px; border-bottom: 1px solid var(--border-soft);
+}
+.ux-content .focus-surface[data-expanded="true"] :is(.graph-canvas, .graph-filters, .graph-detail, .boards-shell) {
+  height: calc(100dvh - 86px); max-height: none;
+}
+.ux-content .focus-surface .graph-shell { min-width: 0; }
+@media (max-width: 980px) {
+  .focus-surface .graph-shell { grid-template-columns: minmax(0, 1fr); }
+  .ux-content .focus-surface .graph-shell > .graph-filters { max-height: 24svh; height: auto; }
+  .focus-surface .graph-shell > :is(.graph-canvas, .graph-empty) { grid-column: 1; grid-row: 2; }
+  .ux-content .focus-surface .graph-shell > .graph-canvas { height: 54svh; max-height: none; }
+  .ux-content .focus-surface[data-expanded="true"] .graph-shell > .graph-canvas { height: calc(76dvh - 100px); }
+  .ux-content .focus-surface .graph-shell > .graph-detail { position: static; grid-column: 1; grid-row: 3; height: auto; max-height: none; width: auto; }
+}
+@media (max-width: 640px) {
+  .focus-toggle span, .graph-modes svg { display: none; }
+  .focus-toolbar button { padding: 6px 10px; font-size: 13px; min-height: 44px; }
+  .focus-toolbar .focus-toggle { width: 44px; justify-content: center; }
+}

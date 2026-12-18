@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
@@ -27,8 +28,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!storage) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (campaign.role === "player" || new URL(req.url).searchParams.get("mode") === "player") {
     try {
-      const { loadPlayerPages } = await import("@/lib/player-pages");
-      const page = (await loadPlayerPages(campaign, user.id)).find(item => item.slug === slug);
+      const { loadPlayerPages, playerSourceSlug } = await import("@/lib/player-pages");
+      const page = (await loadPlayerPages(campaign, user.id)).find(item => item.slug === slug || (campaign.role !== "player" && playerSourceSlug(item) === slug));
       return page ? NextResponse.json({page}) : NextResponse.json({error:"Not found"}, {status:404});
     } catch {
       return NextResponse.json({error:"Content unavailable"}, {status:503});
@@ -93,6 +94,23 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     approvalStatus: input.ai ? "unapproved" : input.frontmatter.approvalStatus || "unapproved",
     lastEditedBy: input.ai ? "AI via CampaignRepo" : user.name
   }, slug);
+  const alias = z.string().trim().max(180).regex(/^[^\r\n[\]|]*$/).optional().safeParse(frontmatter.playerName);
+  const description = z.string().trim().max(2000).optional().safeParse(frontmatter.playerDescription);
+  if (!alias.success || !description.success) return NextResponse.json({error:"Invalid player identity"}, {status:400});
+  // Preserve the published address even when the GM reveals the real name. A client
+  // cannot choose a public ID, drop another person's alias by omitting it, or swap IDs.
+  try {
+    const existing = await storage.getTextFile(`wiki/pages/${slug}.md`);
+    const prior = parsePage(slug, existing.text).frontmatter;
+    if (prior.playerName && !Object.hasOwn(input.frontmatter, "playerName")) {
+      return NextResponse.json({error:"Confirm the player identity before saving"}, {status:409});
+    }
+    frontmatter.playerName = alias.data || undefined;
+    frontmatter.playerDescription = description.data || undefined;
+    frontmatter.playerId = prior.playerId || (alias.data ? `person-${randomUUID()}` : undefined);
+  } catch {
+    return NextResponse.json({error:"Cannot verify the current identity"}, {status:503});
+  }
   const raw = serializePage(frontmatter, input.content);
   const sha = input.sha;
   try {

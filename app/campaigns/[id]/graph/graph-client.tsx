@@ -1300,7 +1300,7 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
             const isDim = dimmed(node.slug);
             const initials = node.name.slice(0, 2).toUpperCase();
             const color = catColor(node.category);
-            const showImage = isFamilyMode && Boolean(node.image);
+            const showImage = Boolean(node.image);
             if (selectedFamilyTree) {
               return (
                 <g
@@ -1352,7 +1352,10 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                 <circle r={22} style={{ fill: color }} fillOpacity={isDim && !isSel ? 0.25 : 1}
                   stroke={isSel ? color : (searchMatchSlugs?.has(node.slug) && !isSel) ? "#fff" : "transparent"}
                   strokeWidth={isSel ? 3 : 2} />
-                {showImage ? (
+                <text textAnchor="middle" dominantBaseline="central" className="graph-node-initials" fillOpacity={isDim ? 0.4 : 1}>
+                  {initials}
+                </text>
+                {showImage && (
                   <image
                     href={node.image}
                     x={-22}
@@ -1363,10 +1366,6 @@ export default function GraphClient({ campaignId, mode = "relationship", canMana
                     preserveAspectRatio="xMidYMid slice"
                     opacity={isDim ? 0.35 : 1}
                   />
-                ) : (
-                  <text textAnchor="middle" dominantBaseline="central" className="graph-node-initials" fillOpacity={isDim ? 0.4 : 1}>
-                    {initials}
-                  </text>
                 )}
                 <text textAnchor="middle" y={36} className="graph-node-label" fillOpacity={isDim ? 0.3 : 1}>
                   {node.name.length > 16 ? node.name.slice(0, 14) + "…" : node.name}

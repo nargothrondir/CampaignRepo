@@ -8,7 +8,7 @@ describe("campaign navigation", () => {
     const ru = campaignNavigation(9, "player", "/campaigns/9/graph", "ru");
     expect(en.map(link => link.href)).toEqual(["/campaigns/9/player", "/campaigns/9/graph"]);
     expect(ru.map(link => link.href)).toEqual(en.map(link => link.href));
-    expect(ru.map(link => link.label)).toEqual(["Портал игрока", "Граф"]);
+    expect(ru.map(link => link.label)).toEqual(["Портал игрока", "Расследование"]);
     expect(en.every(link => link.tab && playerRoute(link.key, "GET", false))).toBe(true);
     expect(en.filter(link => link.active).map(link => link.key)).toEqual(["player"]);
     expect(ru.filter(link => link.active).map(link => link.key)).toEqual(["graph"]);

@@ -47,7 +47,7 @@ export function campaignNavigation(id: number, role: CampaignRole | undefined, p
   return destinations
     .filter(([key]) => !player || key === "player" || key === "graph")
     .map(([key, section, en, ru]) => ({
-      key, section, label: locale === "ru" ? ru : en,
+      key, section, label: player && key === "graph" ? (locale === "ru" ? "Расследование" : "Board") : locale === "ru" ? ru : en,
       href: key === "wiki" ? base : `${base}/${key}`,
       active: key === active,
       tab: player || key === "wiki" || key === "graph" || key === "sessions"

@@ -27,6 +27,7 @@ function Commands({ pathname }: { pathname: string }) {
     function close() { setOpen(false); }
     function shortcut(e: globalThis.KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+        if (document.querySelector('.focus-surface[data-expanded="true"]')) return;
         e.preventDefault();
         if (!e.repeat) toggle();
       }

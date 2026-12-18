@@ -5,23 +5,7 @@ import { loadPlayerPages } from "@/lib/player-pages";
 import { getStorageAdapter } from "@/lib/storage";
 import type { Campaign, CampaignFamilyTree, CampaignGraphEdge, CampaignGraphNode, CampaignTimelineItem, WikiPage } from "@/lib/types";
 
-function graphImageSrc(campaignId: number, raw?: unknown) {
-  if (!raw || typeof raw !== "string") return undefined;
-  const value = raw.trim();
-  if (!value) return undefined;
-  if (/^https?:\/\//i.test(value) || value.startsWith("/campaign-media/")) return value;
-  if (value.startsWith("/") && !/^\/?wiki\/media\//i.test(value)) return value;
-  const mediaPath = value.replace(/^\/?wiki\/media\//i, "");
-  return `/campaign-media/${campaignId}/${mediaPath.split("/").map(encodeURIComponent).join("/")}`;
-}
-
-function pageGraphImage(campaignId: number, page: WikiPage) {
-  const frontmatter = page.frontmatter as WikiPage["frontmatter"] & { portrait?: string; image?: string; logo?: string };
-  const explicit = graphImageSrc(campaignId, frontmatter.portrait || frontmatter.image || frontmatter.logo);
-  if (explicit) return explicit;
-  const match = page.content.match(/!\[[^\]]*]\(([^)\s]+)(?:\s+"[^"]*")?\)/);
-  return match ? graphImageSrc(campaignId, match[1]) : undefined;
-}
+import { pagePortrait, portraitUrl } from "@/lib/portrait";
 
 function lookupKey(value: string) {
   return value
@@ -59,7 +43,7 @@ async function loadFamilyTrees(campaignId: number, storage: ReturnType<typeof ge
             id: String(node.id),
             name: String(node.name || node.id),
             pageSlug: page?.slug || node.pageSlug,
-            image: graphImageSrc(campaignId, node.image) || (page ? pageGraphImage(campaignId, page) : undefined),
+            image: portraitUrl(campaignId, node.image) || (page ? pagePortrait(campaignId, page) : undefined),
             category: page?.frontmatter.category || node.category || "character"
           };
         }),
@@ -79,12 +63,24 @@ async function loadFamilyTrees(campaignId: number, storage: ReturnType<typeof ge
   return trees;
 }
 
-export async function campaignGraph(campaign: Campaign, userId: number) {
+export async function campaignGraph(campaign: Campaign, userId: number, playerView = false) {
+  if (playerView || campaign.role === "player") {
+    const pages = await loadPlayerPages(campaign, userId);
+    if (getCampaign(userId, campaign.id)?.role !== campaign.role) throw new Error("Access changed");
+    const nodes: CampaignGraphNode[] = pages.map(page => ({
+      slug: page.slug, name: page.frontmatter.name, category: page.frontmatter.category,
+      summary: page.frontmatter.summary, tags: page.frontmatter.tags,
+      image: pagePortrait(campaign.id, page), visibility: "players", approvalStatus: "approved",
+      keyLinks: [], outgoingLinks: [], backlinks: []
+    }));
+    return { nodes, edges: [], familyTrees: [], timeline: [] };
+  }
   const storage = getStorageAdapter(campaign);
   if (!storage) throw new Error("Storage unavailable");
   const manager = campaign.role === "gm" || campaign.role === "owner";
   // A lean index omits relationships, full markup and hidden flags.
-  const pages = manager ? (await refreshPageCache(storage, campaign)).pages : await loadPlayerPages(campaign, userId);
+  if (!manager) throw new Error("Access changed");
+  const pages = (await refreshPageCache(storage, campaign)).pages;
   const visibleSlugs = new Set(pages.map((page) => page.slug));
   const aliases = aliasMapFromPages(pages);
   const backlinks = new Map<string, string[]>();
@@ -95,27 +91,22 @@ export async function campaignGraph(campaign: Campaign, userId: number) {
       const target = resolveTarget(aliases, link.target);
       const missing = !visibleSlugs.has(target);
       if (!missing) backlinks.set(target, [...(backlinks.get(target) || []), page.slug]);
-      if (campaign.role !== "player" || !missing) edges.push({ source: page.slug, target, label: link.label, missing });
+      edges.push({ source: page.slug, target, label: link.label, missing });
     }
     for (const keyLink of page.frontmatter.keyLinks) {
       const target = resolveTarget(aliases, keyLink);
       const missing = !visibleSlugs.has(target);
-      if (campaign.role !== "player" || !missing) edges.push({ source: page.slug, target, label: "key link", missing });
+      edges.push({ source: page.slug, target, label: "key link", missing });
     }
     for (const rel of page.frontmatter.relationships || []) {
-      if (rel.hidden && campaign.role === "player") continue;
       const target = resolveTarget(aliases, rel.target);
       const missing = !visibleSlugs.has(target);
-      if (campaign.role !== "player" || !missing) {
-        edges.push({ source: page.slug, target, label: rel.label || rel.type, missing, relType: rel.type, relEditable: manager });
-      }
+      edges.push({ source: page.slug, target, label: rel.label || rel.type, missing, relType: rel.type, relEditable: true });
     }
     if (page.frontmatter.parent) {
       const target = resolveTarget(aliases, page.frontmatter.parent);
       const missing = !visibleSlugs.has(target);
-      if (campaign.role !== "player" || !missing) {
-        edges.push({ source: target, target: page.slug, label: "parent", missing, relType: "parent-of" });
-      }
+      edges.push({ source: target, target: page.slug, label: "parent", missing, relType: "parent-of" });
     }
   }
 
@@ -124,15 +115,12 @@ export async function campaignGraph(campaign: Campaign, userId: number) {
     name: page.frontmatter.name,
     category: page.frontmatter.category,
     summary: page.frontmatter.summary,
-    image: pageGraphImage(campaign.id, page),
+    image: pagePortrait(campaign.id, page),
     tags: page.frontmatter.tags,
     visibility: page.frontmatter.visibility,
     approvalStatus: page.frontmatter.approvalStatus,
-    keyLinks:
-      campaign.role === "player"
-        ? page.frontmatter.keyLinks.map((keyLink) => resolveTarget(aliases, keyLink)).filter((target) => visibleSlugs.has(target))
-        : page.frontmatter.keyLinks,
-    outgoingLinks: page.outgoingLinks.map((link) => resolveTarget(aliases, link.target)).filter((target) => campaign.role !== "player" || visibleSlugs.has(target)),
+    keyLinks: page.frontmatter.keyLinks,
+    outgoingLinks: page.outgoingLinks.map((link) => resolveTarget(aliases, link.target)),
     backlinks: backlinks.get(page.slug) || []
   }));
 

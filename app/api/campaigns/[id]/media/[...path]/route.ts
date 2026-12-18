@@ -1,4 +1,6 @@
 ﻿import { NextResponse } from "next/server";
+import { readPublicationSource, publicIdentity } from "@/lib/player-pages";
+import { portraitPath } from "@/lib/portrait";
 import { requireUser } from "@/lib/auth";
 import { getCampaign } from "@/lib/db";
 import { getStorageAdapter, isNotFoundError } from "@/lib/storage";
@@ -17,10 +19,20 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!cleanParts.length || cleanParts.some((part) => part === "." || part === ".." || part.includes("/") || part.includes("\\"))) {
     return NextResponse.json({ error: "Invalid media path" }, { status: 400 });
   }
-  const fileName = cleanParts[cleanParts.length - 1];
-  const mediaPath = `wiki/media/${cleanParts.join("/")}`;
   try {
-    if (campaign.role === "player") {
+    const masked = cleanParts[0] === "~portrait";
+    if (masked) {
+      const identity = cleanParts[1]?.replace(/\.jpg$/, "");
+      if (cleanParts.length !== 2 || !identity || !publicIdentity.test(identity)) return new NextResponse(null, {status:404});
+      const matches = (await readPublicationSource(storage, campaign.id)).filter(({frontmatter: fm}) =>
+        fm.playerId === identity && fm.playerName && fm.visibility === "players" && fm.approvalStatus === "approved");
+      const cover = matches.length === 1 && portraitPath(matches[0].frontmatter.cover);
+      if (!cover) return new NextResponse(null, {status:404});
+      cleanParts.splice(0, cleanParts.length, ...cover.split("/"));
+    }
+    const fileName = cleanParts[cleanParts.length - 1];
+    const mediaPath = `wiki/media/${cleanParts.join("/")}`;
+    if (masked || campaign.role === "player") {
       const grants = JSON.parse((await storage.getTextFile("wiki/media/media.json")).text);
       const grant = grants[mediaPath];
       if (mediaPath === "wiki/media/media.json" || grant?.playerVisible !== true || !grant.publishedSha) {

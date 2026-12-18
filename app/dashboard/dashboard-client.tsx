@@ -378,6 +378,7 @@ export default function DashboardClient({
             <small>{mode === "local" ? t("Local folder", "Локальная папка") : mode === "create" ? t("GitHub (new)", "GitHub (создать)") : t("GitHub (connect)", "GitHub (подключить)")}</small>
           </summary>
           <div className="dashboard-toggle-body">
+            <p className="muted">{t("You own campaigns you create. Your role in other campaigns stays the same.", "Вы станете владельцем новой кампании. Ваши роли в других кампаниях не изменятся.")}</p>
             <form onSubmit={buildRepo} className="stack" style={{ marginTop: 4 }}>
               <label>{t("Campaign name", "Название кампании")}<input name="name" maxLength={200} required placeholder={t("The Lantern File", "Тайна старого фонаря")} value={campaignName} onChange={(e) => setCampaignName(e.target.value)} /></label>
               <label>{t("Game system", "Игровая система")}<select name="gameType"><GameOptions /></select></label>
