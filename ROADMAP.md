@@ -13,6 +13,10 @@
 | P2 · support operators | Guided setup and upgrades, portable author exports, scheduled backups, responsive UI, system adapters, scoped MCP, operator and contributor guides, versioned images. | Rehearsed upgrades, supported architecture matrix, measured idle cost and release checks. |
 | P3 · conditional | Evaluate managed hosting, organizations, quotas, billing and scaling only if demand appears. | Separate review of tenant isolation, operations and costs before hosted use. |
 
+## Interface work in parallel
+
+[UX01–UX04](docs/ux.md) covers the walkthrough, RU/EN preferences, light and dark appearance and role-aware navigation. The preview runs separately from P0 acceptance.
+
 ## Preserved upstream roadmap
 
 Last reconciled with the code: **2026-10-14**. "Shipped" below means implemented
