@@ -18,7 +18,7 @@ const update = create.extend(remove.shape);
 export const commands = { POST: create, PUT: update, DELETE: remove };
 
 export type Command = z.infer<typeof create | typeof update | typeof remove>;
-type Entry = z.infer<typeof update> & { authorId: number; author: string; updatedAt: string };
+type Entry = z.infer<typeof update> & { authorId: number; author: string; updatedAt: string; updatedBy: string };
 type Row = { action: "create" | "update" | "delete"; actor: string; actorId: number; snapshot: string };
 type Member = { id: number; name: string; role: "owner" | "gm" | "player" };
 type View = { campaignId: number; viewer: Member; members: Member[]; manager: boolean; publicId: Map<string, string>; sourceId: Map<string, string> };
@@ -47,6 +47,7 @@ function project(view: View, row: Row): Entry | undefined {
   const source = view.publicId.get(entry.source);
   const target = entry.target && view.publicId.get(entry.target);
   if (!source || (entry.target && !target)) return;
+  entry.updatedBy = row.actor;
   entry.source = source;
   entry.target = target;
   if (view.manager || entry.authorId === view.viewer.id) return entry;
@@ -120,7 +121,7 @@ export function changeBoard(view: View, command: Command): 200 | 400 | 404 | 409
   const action = !previous ? "create" : "source" in command ? "update" : "delete";
   const entry: Entry = {
     ...content, source, target, id: previous?.id ?? randomUUID(), authorId, author: previous?.author ?? viewer.name,
-    revision: randomBytes(6).readUIntBE(0, 6) + 1, updatedAt: new Date().toISOString()
+    revision: randomBytes(6).readUIntBE(0, 6) + 1, updatedAt: new Date().toISOString(), updatedBy: viewer.name
   };
   db.prepare(`
     INSERT INTO investigation_events(campaignId,originalCampaignId,entryId,revision,actorId,actor,action,snapshot)

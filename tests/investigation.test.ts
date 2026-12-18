@@ -85,7 +85,7 @@ it("filters history by current and historical audience and preserves action auth
   await call(1,"DELETE",{id,revision},409);
   const shared = await call(3);
   expect(shared.history).toHaveLength(1);
-  expect(shared.history[0]).toMatchObject({actor:"GM",action:"update",entry:{author:"Alice",text:"Shared"}});
+  expect(shared.history[0]).toMatchObject({actor:"GM",action:"update",entry:{author:"Alice",updatedBy:"GM",text:"Shared"}});
   expect(Date.parse(shared.history[0].at)).toBeGreaterThan(0);
   expect(JSON.stringify(shared)).not.toContain("Полночь");
   await call(1,"PUT",{...base,id,revision:shared.entries[0].revision});
