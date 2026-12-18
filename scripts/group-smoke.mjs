@@ -73,10 +73,10 @@ function client() {
   };
 }
 
-async function mobile(id) {
+async function browserChecks(id, emptyId) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "en-US" });
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.name));
@@ -93,6 +93,39 @@ async function mobile(id) {
     await page.getByText(visible, { exact: true }).first().waitFor();
     assert.ok(!(await page.content()).includes(secret), "Private content in player HTML");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Horizontal overflow");
+    await page.getByLabel("Language", { exact: true }).selectOption("ru");
+    await page.getByRole("heading", { name: "Портал игрока" }).waitFor();
+    await page.getByLabel("Оформление", { exact: true }).selectOption("dark");
+    await page.reload();
+    await page.getByText(visible, { exact: true }).first().waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "ru");
+    assert.equal(await page.locator("html").getAttribute("data-appearance"), "dark");
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const dark = await background();
+    const appearance = page.getByLabel("Оформление", { exact: true });
+    await appearance.selectOption("light");
+    const light = await background();
+    assert.notEqual(light, dark);
+    await appearance.selectOption("system");
+    for (const [colorScheme, color] of [["dark", dark], ["light", light]]) {
+      await page.emulateMedia({ colorScheme });
+      assert.equal(await background(), color);
+    }
+    assert.equal(await page.locator(".ux-tabs a").count(), 3);
+    const quick = page.getByRole("button", { name: "Быстрый поиск" });
+    await quick.focus();
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog");
+    await palette.getByText("Граф", { exact: true }).waitFor();
+    assert.ok(await palette.getByRole("combobox").evaluate(el => el === document.activeElement));
+    assert.equal(await palette.getByText("Управление", { exact: true }).count(), 0);
+    await palette.getByRole("combobox").fill("Public");
+    await palette.getByText(visible, { exact: true }).waitFor();
+    assert.ok(!(await page.content()).includes(secret));
+    await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    assert.ok(await quick.evaluate(el => el === document.activeElement));
+    await page.getByLabel("Язык", { exact: true }).selectOption("en");
     const quests = page.getByRole("button", { name: "Quests", exact: true });
     await quests.focus();
     await page.keyboard.press("Enter");
@@ -101,6 +134,54 @@ async function mobile(id) {
     const canvas = page.locator(".graph-canvas");
     await canvas.waitFor();
     assert.ok(await canvas.evaluate(el => el.clientWidth >= innerWidth * 0.85), "Graph squeezed by sidebar");
+    await page.locator(".graph-search-input").fill(visible);
+    await page.locator(".graph-search-results button").first().waitFor();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.locator(".graph-detail").waitFor();
+    assert.equal(await page.getByText("+ Add relationship").count(), 0);
+
+    const owner = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: "ru-RU" });
+    owner.setDefaultTimeout(10000);
+    owner.on("pageerror", error => errors.push(error.name));
+    await owner.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    const login = await owner.request.post(origin + "/api/auth/login", { data: operator, headers: { origin } });
+    assert.equal(login.status(), 200);
+    await owner.goto(origin + `/campaigns/${id}`);
+    await owner.getByText(visible, { exact: true }).first().waitFor();
+    assert.equal(await owner.locator("html").getAttribute("lang"), "ru");
+    assert.equal(await owner.locator(".demo-controls").count(), 0);
+    const draft = owner.locator('.create-page-panel input[name="name"]');
+    await draft.fill("Черновик");
+    await owner.getByLabel("Язык", { exact: true }).selectOption("en");
+    await owner.getByRole("button", { name: "Collapse sidebar" }).click();
+    await owner.getByRole("button", { name: "Expand sidebar" }).waitFor();
+    assert.equal(await draft.inputValue(), "Черновик");
+    assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await owner.getByRole("button", { name: "More", exact: true }).click();
+    await owner.getByRole("dialog").getByRole("link", { name: "GM admin" }).waitFor();
+    await owner.keyboard.press("Escape");
+    assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await owner.goto(origin + `/campaigns/${emptyId}`);
+    await owner.locator(".demo-controls").waitFor();
+    await owner.getByRole("button", { name: "No thanks" }).click();
+    await owner.reload();
+    await owner.locator(".create-page-panel details").waitFor();
+    assert.equal(await owner.locator(".demo-controls").count(), 0);
+    await owner.goto(origin + `/campaigns/${id}?tab=media`);
+    await owner.locator(".media-library").waitFor();
+    await owner.goto(origin + `/campaigns/${id}/family`);
+    await owner.locator(".family-echo-shell").waitFor();
+    for (const width of [390, 1440]) {
+      await owner.setViewportSize({ width, height: 844 });
+      assert.ok(await owner.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const tree = box(".family-echo-shell");
+        return tree.top >= box(".ux-bar").bottom && tree.left >= box(".ux-rail").right &&
+          tree.bottom <= innerHeight - box(".ux-tabs").height && tree.right <= innerWidth;
+      }), "Family tree overlaps navigation");
+    }
     assert.deepEqual(errors, [], "Client-side runtime errors");
   } finally {
     await browser.close();
@@ -197,7 +278,8 @@ async function exercise() {
   await stop();
   await start();
   assert.ok((await reader(base + detail)).page.content.includes("Public lore"));
-  await mobile(campaign.id);
+  const { campaign: empty } = await owner("/api/campaigns", { body: { ...settings, name: "Empty" } });
+  await browserChecks(campaign.id, empty.id);
   await owner(members,{method:"PATCH", body:{userId,role:"gm"}});
   assert.ok(JSON.stringify(await reader(base + "/graph")).includes(secret));
   await reader(base + "/export",{status:403});
