@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import ArticleContent from "@/app/components/article-content";
+import { UiProvider } from "@/app/components/ui-preferences";
 import MaintenanceMenu from "@/app/components/maintenance-menu";
 import { readFileSync } from "node:fs";
 import { parse } from "postcss";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -54,7 +57,11 @@ describe("article image interaction", () => {
 describe("maintenance menu", () => {
   it("groups the commands, closes when a command starts, and reports failures", async () => {
     const run = vi.fn(async () => { throw new Error("Storage unavailable"); });
-    await act(async () => root.render(createElement(MaintenanceMenu, { actions: [{ label: "Repair indexes", kind: "repair", run }] })));
+    await act(async () => root.render(createElement(UiProvider, {
+      locale: "ru", appearance: "dark",
+      children: createElement(MaintenanceMenu, { actions: [{ label: "Repair indexes", kind: "repair", run }] })
+    })));
+    expect(container.querySelector("summary")?.textContent).toBe("Обслуживание");
     const menu = container.querySelector("details")!;
     menu.open = true;
     await act(async () => container.querySelector("button")!.click());

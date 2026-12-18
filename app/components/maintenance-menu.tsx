@@ -28,7 +28,7 @@ export default function MaintenanceMenu({ actions }: { actions: MaintenanceActio
               setError("");
               if (menu.current) menu.current.open = false;
               try { await action.run(); }
-              catch { setError(t("Maintenance failed.", "Не удалось завершить обслуживание.")); }
+              catch (error) { setError(error instanceof Error ? error.message : t("Maintenance failed.", "Не удалось завершить обслуживание.")); }
               finally { setBusy(false); }
             }}><Icon size={16} aria-hidden="true" />{action.label}</button>;
           })}
