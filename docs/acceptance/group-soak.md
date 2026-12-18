@@ -5,7 +5,8 @@
 ## Run record · 2026-12-18
 
 - Application `abac9ad`, Docker image `sha256:b344188e58c43b7851fd32f1428ae1a13362f49a12696678e401c20acd0d2e59`. Driver SHA-256 `4ce45e19848d1e20ea6fd5e0a79c3796cd1383a7a31ecc04aa805f865662a338`.
-- Docker container `cr-f15-b9f3791a-61e4-4314-be82-6ad44a773d6c`. Workload started at 04:37:18 UTC on December 18. Earliest expected end is 04:37:18 UTC on December 19. Host suspension can delay completion. A stopped or restarted container needs investigation and a new full run.
+- **Interrupted.** First container `cr-f15-b9f3791a-61e4-4314-be82-6ad44a773d6c` started its timed workload at 04:37:18 UTC. The last sample at 07:26:21 contained 19,131 requests, 336 conflicts, 360 retried reads and zero job errors. Docker recorded exit 143 at 07:27:19 during a host restart, without an OOM kill or a passed event. Keep this partial record separate.
+- **New run.** Container `cr-f15-dd2fac15-4352-4942-8a99-63a2f73f2e61` began a new 86,400-second interval at 09:36:11 UTC on December 18 on fresh volumes with the same driver and image. Earliest expected completion is 09:36:11 UTC on December 19. The UX preview is a separate build and uses different data. Host activity including builds may affect latency samples.
 - The 40-second rehearsal on tmpfs passed 160 application requests, three pairs of competing edits, two planned server restarts and three retried reads. The 503s occurred during concurrent reads and writes. The final file revision, SQLite integrity and foreign keys passed. No background job errors were recorded.
 - The disk run uses two new Docker volumes. The initial recovery compared 35 files by SHA-256, four membership rows and the write journal. Startup completed the interrupted batch. Old sessions were rejected. This verifies recovery with the same application image. A rollback rehearsal with an earlier build and its matching stores is still required.
 
@@ -21,7 +22,7 @@ sh scripts/start-group-soak.sh "$image" 86400
 Use 40 seconds for a rehearsal. The launcher prints the container name and driver digest. Keep the machine awake and Docker running. The supervisor exits on completion or failure. Leave the two synthetic volumes and stopped container intact for review. Use the actual name printed by the launcher for subsequent runs.
 
 ```sh
-name=cr-f15-b9f3791a-61e4-4314-be82-6ad44a773d6c
+name=cr-f15-dd2fac15-4352-4942-8a99-63a2f73f2e61
 docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}} {{.RestartCount}}' "$name"
 docker logs --tail 5 "$name"
 ```
