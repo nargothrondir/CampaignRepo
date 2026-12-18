@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,14 +20,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
-          <Link href={`/campaigns/${campaign.id}/sessions`} className="quiet-link">Sessions</Link>
-          <h1>Session</h1>
+          <Link href={`/campaigns/${campaign.id}/sessions`} className="quiet-link"><UiText en="Sessions" ru="Сессии" /></Link>
+          <h1><UiText en="Session" ru="Сессия" /></h1>
         </div>
       </header>
       <SessionEditor campaign={campaign} slug={slug} />
-    </main>
+    </CampaignFrame>
   );
 }

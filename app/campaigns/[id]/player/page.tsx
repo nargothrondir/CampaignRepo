@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -23,18 +24,15 @@ export default async function PlayerPortalPage({ params }: { params: Promise<{ i
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Player Portal</h1>
-          <p className="muted">Approved handouts, public lore, and player-safe search.</p>
-        </div>
-        <div className="topbar-actions">
-          <Link className="button secondary" href="/dashboard">Dashboard</Link>
+          <h1><UiText en="Player Portal" ru="Портал игрока" /></h1>
+          <p className="muted"><UiText en="Approved handouts, public lore, and player-safe search." ru="Опубликованные материалы и поиск по доступным страницам." /></p>
         </div>
       </header>
       <PlayerPortalClient campaign={clientCampaign(campaign)} categories={categories} />
-    </main>
+    </CampaignFrame>
   );
 }

@@ -1,3 +1,4 @@
+import { CampaignFrame } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
@@ -16,8 +17,8 @@ export default async function FamilyTreePage({ params }: { params: Promise<{ id:
   const theme = await loadCampaignTheme(campaign, user.githubToken);
   const themeVars = themeToCssVars(theme) as CSSProperties;
   return (
-    <main className="app-shell family-tree-app" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars} family>
       <GraphClient campaignId={campaign.id} mode="family" />
-    </main>
+    </CampaignFrame>
   );
 }

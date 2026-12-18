@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function ManuscriptsPage({ params }: { params: Promise<{ id
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Manuscripts</h1>
-          <p className="muted">Stitch pages into ordered documents for session prep, handouts, or campaign bibles.</p>
+          <h1><UiText en="Manuscripts" ru="Рукописи" /></h1>
+          <p className="muted"><UiText en="Stitch pages into ordered documents for session prep, handouts, or campaign bibles." ru="Соберите из страниц материалы для сессии или справочник по миру." /></p>
         </div>
       </header>
       <ManuscriptsClient campaignId={campaign.id} />
-    </main>
+    </CampaignFrame>
   );
 }

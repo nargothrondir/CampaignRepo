@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,14 +20,14 @@ export default async function QuestPage({ params }: { params: Promise<{ id: stri
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
-          <Link href={`/campaigns/${campaign.id}/quests`} className="quiet-link">Quests</Link>
-          <h1>Quest</h1>
+          <Link href={`/campaigns/${campaign.id}/quests`} className="quiet-link"><UiText en="Quests" ru="Задания" /></Link>
+          <h1><UiText en="Quest" ru="Задание" /></h1>
         </div>
       </header>
       <QuestEditor campaign={campaign} slug={slug} />
-    </main>
+    </CampaignFrame>
   );
 }

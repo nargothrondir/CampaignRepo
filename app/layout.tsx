@@ -1,33 +1,30 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./theme-presets.css";
+import "./foundation.css";
+import "./navigation.css";
 import CommandPalette from "./components/command-palette";
-import MobileTabBar from "./components/mobile-tab-bar";
-import RepoRefreshButton from "./components/repo-refresh-button";
-import ThemePicker from "./components/theme-picker";
+import { UiProvider } from "./components/ui-preferences";
+import { requestPreferences } from "@/lib/ui-request";
 
 export const metadata: Metadata = {
   title: "CampaignRepo",
-  description: "Git-backed RPG campaign platform for Game Masters",
+  description: "CampaignRepo · RPG",
   manifest: "/manifest.json",
-  appleWebApp: { capable: true, title: "CampaignRepo", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "CampaignRepo", statusBarStyle: "default" },
   other: { "mobile-web-app-capable": "yes" }
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const preferences = await requestPreferences();
   return (
-    <html lang="en">
-      <head>
-        <meta name="theme-color" content="#0d0d0f" />
-      </head>
+    <html lang={preferences.locale} data-appearance={preferences.appearance}>
       <body>
-        <a href="#main-content" className="skip-link">Skip to content</a>
-        {children}
-        <RepoRefreshButton />
-        <ThemePicker />
-        <MobileTabBar />
-        <CommandPalette />
-        <script dangerouslySetInnerHTML={{ __html: `if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(()=>{})}` }} />
+        <UiProvider {...preferences}>
+          {children}
+          <CommandPalette />
+        </UiProvider>
+        <script dangerouslySetInnerHTML={{ __html: 'if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(()=>{})}' }} />
       </body>
     </html>
   );

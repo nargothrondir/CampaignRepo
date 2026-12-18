@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Bell } from "lucide-react";
+import { usePreferences } from "./ui-preferences";
 import Link from "next/link";
 
 type Notification = {
@@ -15,6 +17,7 @@ type Notification = {
 };
 
 export default function NotificationBell() {
+  const { t, locale } = usePreferences();
   const [unread, setUnread] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
@@ -82,11 +85,11 @@ export default function NotificationBell() {
         type="button"
         className={`notif-bell-btn${unread > 0 ? " has-unread" : ""}`}
         onClick={toggle}
-        aria-label={unread > 0 ? `Notifications — ${unread} unread` : "Notifications"}
+        aria-label={unread > 0 ? t(`Notifications — ${unread} unread`, `Уведомления · непрочитанных ${unread}`) : t("Notifications", "Уведомления")}
         aria-expanded={open}
         aria-haspopup="true"
       >
-        <span aria-hidden="true">🔔</span>
+        <Bell size={18} aria-hidden />
         {unread > 0 && <span className="notif-badge" aria-hidden="true">{unread > 9 ? "9+" : unread}</span>}
       </button>
 
@@ -94,14 +97,13 @@ export default function NotificationBell() {
         <div
           className="notif-dropdown"
           role="dialog"
-          aria-label="Notifications"
-          aria-modal="true"
+          aria-label={t("Notifications", "Уведомления")}
         >
           <div className="notif-dropdown-header">
-            <strong>Notifications</strong>
-            {unread > 0 && <button type="button" className="notif-mark-all" onClick={markAllRead}>Mark all read</button>}
+            <strong>{t("Notifications", "Уведомления")}</strong>
+            {unread > 0 && <button type="button" className="notif-mark-all" onClick={markAllRead}>{t("Mark all read", "Прочитать все")}</button>}
           </div>
-          {visible.length === 0 && <div className="notif-empty">No notifications yet.</div>}
+          {visible.length === 0 && <div className="notif-empty">{t("No notifications yet.", "Уведомлений пока нет.")}</div>}
           <ul className="notif-list" role="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {visible.map((n) => (
               <li key={n.id} className={`notif-item${n.readAt ? " notif-read" : ""}`}>
@@ -113,11 +115,11 @@ export default function NotificationBell() {
                 >
                   <span className="notif-item-title">{n.title}</span>
                   {n.body && <span className="notif-item-body">{n.body}</span>}
-                  <span className="notif-item-meta">{new Date(n.createdAt).toLocaleDateString()}</span>
+                  <span className="notif-item-meta">{new Date(n.createdAt).toLocaleDateString(locale)}</span>
                 </button>
                 {n.link && (
                   <Link href={n.link} className="notif-item-link" onClick={() => markRead(n)}>
-                    View →
+                    {t("View →", "Открыть →")}
                   </Link>
                 )}
               </li>

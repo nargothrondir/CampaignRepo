@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function LexiconPage({ params }: { params: Promise<{ id: st
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Lexicon</h1>
-          <p className="muted">Dictionary of in-world terms, translations, and a phoneme-based name generator.</p>
+          <h1><UiText en="Lexicon" ru="Словарь" /></h1>
+          <p className="muted"><UiText en="Dictionary of in-world terms, translations, and a phoneme-based name generator." ru="Термины игрового мира, переводы и генератор имён." /></p>
         </div>
       </header>
       <LexiconClient campaignId={campaign.id} />
-    </main>
+    </CampaignFrame>
   );
 }

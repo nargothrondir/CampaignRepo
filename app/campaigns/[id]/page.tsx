@@ -1,5 +1,5 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { getCampaign } from "@/lib/db";
@@ -8,7 +8,6 @@ import { loadCampaignTheme } from "@/lib/public-site";
 import { themeToCssVars } from "@/lib/theme";
 import { gamePackLogos, darkPlatePacks } from "@/lib/game-pack-branding";
 import CampaignClient from "./workspace-client";
-import NotificationBell from "@/app/components/notification-bell";
 
 function themeLogoSrc(campaignId: number, logo?: string) {
   if (!logo) return "";
@@ -34,37 +33,21 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const packLogo = gamePackLogos[campaign.gameType];
   const packPlateClass = darkPlatePacks.has(campaign.gameType) ? " repo-logo-plate-dark" : "";
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
-      <header className="topbar">
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
+      <header className="topbar ux-title">
         <div>
-          <Link href="/dashboard" className="quiet-link">Dashboard</Link>
-          {logoSrc ? <img className="campaign-title-logo" src={logoSrc} alt={campaign.name} /> : <h1>{campaign.name}</h1>}
           <div className="campaign-meta-row">
             {packLogo && (
               // eslint-disable-next-line @next/next/no-img-element
-              <span className={`repo-logo-plate campaign-pack-mark${packPlateClass}`} title={campaign.gameType}><img src={packLogo} alt={campaign.gameType} /></span>
+              <span className={`repo-logo-plate campaign-pack-mark${packPlateClass}`}><img src={packLogo} alt="" /></span>
             )}
-            <p className="muted">{campaign.owner}/{campaign.repo} · {campaign.gameType}</p>
+            <span>{campaign.gameType}</span>
           </div>
+          <h1>{logoSrc ? <img className="campaign-title-logo" src={logoSrc} alt={campaign.name} /> : campaign.name}</h1>
         </div>
-        <div className="topbar-actions">
-          <Link className="button secondary" href={`/campaigns/${campaign.id}/overview`}>Overview</Link>
-          <Link className="button secondary" href={`/campaigns/${campaign.id}/player`}>Player Portal</Link>
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/generate`}>Generate</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/sessions`}>Sessions</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/quests`}>Quests</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/calendar`}>Calendar</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/maps`}>Maps</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/graph`}>Graph</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/family`}>Family Tree</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/organize`}>Organize</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/health`}>Health</Link>}
-          {(campaign.role === "owner" || campaign.role === "gm") && <Link className="button secondary" href={`/campaigns/${campaign.id}/admin`}>GM Admin</Link>}
-          {campaign.storageBackend === "github" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}>Open GitHub</a>}
-          <NotificationBell />
-        </div>
+        {campaign.storageBackend === "github" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}><UiText en="Open GitHub" ru="Открыть GitHub" /></a>}
       </header>
       <CampaignClient campaign={campaign} categories={categories} />
-    </main>
+    </CampaignFrame>
   );
 }

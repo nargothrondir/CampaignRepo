@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -17,15 +18,15 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
   const theme = await loadCampaignTheme(campaign, user.githubToken);
   const themeVars = themeToCssVars(theme) as CSSProperties;
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Relationship graph</h1>
-          <p className="muted">Click a node to explore connections</p>
+          <h1><UiText en="Relationship graph" ru="Граф связей" /></h1>
+          <p className="muted"><UiText en="Click a node to explore connections" ru="Выберите объект, чтобы увидеть его связи." /></p>
         </div>
       </header>
       <GraphClient campaignId={campaign.id} />
-    </main>
+    </CampaignFrame>
   );
 }

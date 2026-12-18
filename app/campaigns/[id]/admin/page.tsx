@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -21,16 +22,16 @@ export default async function AdminPage({ params }: { params: Promise<{ id: stri
   const incomingProposals = publicSlug ? getForkProposalsForSource(publicSlug) : [];
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>GM Admin</h1>
-          <p className="muted">Manage table access before real testing starts.</p>
+          <h1><UiText en="GM Admin" ru="Управление кампанией" /></h1>
+          <p className="muted"><UiText en="Manage table access before real testing starts." ru="Участники, роли и настройки доступа." /></p>
         </div>
-        {campaign.storageBackend === "github" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}>Open GitHub</a>}
+        {campaign.storageBackend === "github" && <a className="button secondary" href={`https://github.com/${campaign.owner}/${campaign.repo}`}><UiText en="Open GitHub" ru="Открыть GitHub" /></a>}
       </header>
       <AdminClient campaign={campaign} githubEnabled={process.env.CAMPAIGNREPO_GITHUB === "1"} publicSlug={publicSlug} incomingProposals={incomingProposals} />
-    </main>
+    </CampaignFrame>
   );
 }

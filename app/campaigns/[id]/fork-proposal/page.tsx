@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -33,15 +34,15 @@ export default async function ForkProposalPage({ params }: { params: Promise<{ i
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Propose changes</h1>
+          <h1><UiText en="Propose changes" ru="Предложить изменения" /></h1>
           <p className="muted">Send selected pages back to the source world at <code>/site/{campaign.forkOf}</code>.</p>
         </div>
       </header>
       <ForkProposalClient campaignId={campaign.id} forkOf={campaign.forkOf} pages={pages} />
-    </main>
+    </CampaignFrame>
   );
 }

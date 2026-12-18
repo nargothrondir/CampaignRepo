@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Campaign health</h1>
-          <p className="muted">Content checks across every page: broken links, parents, media, aliases, and approval.</p>
+          <h1><UiText en="Campaign health" ru="Диагностика кампании" /></h1>
+          <p className="muted"><UiText en="Content checks across every page: broken links, parents, media, aliases, and approval." ru="Проверка ссылок, структуры, вложений, псевдонимов и статусов публикации." /></p>
         </div>
       </header>
       <HealthClient campaign={campaign} />
-    </main>
+    </CampaignFrame>
   );
 }
