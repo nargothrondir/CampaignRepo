@@ -174,7 +174,8 @@ function PublishedReader({ campaignId, slug, initial = "player", back }: {
       return response.json();
     };
     setData(undefined);
-    Promise.all([load(base + "/" + encodeURIComponent(slug)), load(base)])
+    // The page route already supplies an encoded path segment, as for manager reads.
+    Promise.all([load(base + "/" + slug), load(base)])
       .then(([{ page }, { pages }]) => {
         if (controller.signal.aborted) return;
         if (!page || !pages.some((item: WikiPage) => item.slug === page.slug)) throw new Error();

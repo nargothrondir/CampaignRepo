@@ -5,7 +5,7 @@
   color: var(--text-primary);
   --case-thread: light-dark(#a32f43, #ff8a8a);
 }
-.case-board :is(button, .case-tools, footer, .case-pager, .case-tags, .case-record header, .case-caption) {
+.case-board :is(button:not(.case-pin), .case-tools, footer, .case-pager, .case-tags, .case-record header, .case-caption) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -66,7 +66,7 @@
 }
 .case-threads { position: absolute; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
 .case-threads line { stroke: var(--case-thread); stroke-width: 2px; filter: drop-shadow(1px 2px 1px #321b2840); }
-.case-corner { min-width: 0; display: grid; place-items: center; gap: 4px; width: 100%; }
+.case-corner { grid-template-columns: minmax(0, 1fr); min-width: 0; display: grid; place-items: center; gap: 4px; width: 100%; }
 .case-corner-0, .case-corner-1 { grid-row: 1; }
 .case-corner-2, .case-corner-3 { grid-row: 3; }
 .case-corner-0, .case-corner-2 { grid-column: 1; }
@@ -76,7 +76,7 @@
 .case-board .case-pin {
   position: relative;
   display: grid;
-  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   width: min(158px, 87%);
   text-align: center;

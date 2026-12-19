@@ -134,6 +134,14 @@ async function browserChecks(id, emptyId) {
     await page.locator(".case-create").waitFor();
     assert.equal(await page.locator(".graph-canvas, .graph-modes").count(), 0);
     await page.locator('select[name="source"]').selectOption(visible);
+    const pin = page.locator(".case-corner .case-pin").first();
+    await pin.waitFor();
+    assert.ok(await pin.evaluate(el => {
+      const label = el.querySelector("strong");
+      const bounds = el.closest(".case-field").getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return rect.left >= bounds.left && rect.right <= bounds.right && label.scrollWidth <= label.clientWidth;
+    }), "Neighbor card or short name was clipped");
     await page.locator(".case-create").click();
     await page.locator(".case-form textarea").fill("A shared test theory");
     await page.locator('.case-form [name="kind"]').selectOption("theory");
@@ -201,6 +209,10 @@ async function browserChecks(id, emptyId) {
     await owner.locator(".case-create").waitFor();
     await owner.locator('select[name="source"]').selectOption(visible);
     await owner.locator(".case-record", {hasText:"A shared test theory"}).waitFor();
+    await owner.goto(origin + `/campaigns/${id}/pages/${encodeURIComponent(visible)}`);
+    await owner.getByRole("button", { name: "Player preview", exact: true }).first().click();
+    await owner.locator(".reader-shell .dossier h2", {hasText:visible}).waitFor();
+    assert.ok(!(await owner.locator(".reader-shell").innerText()).includes(secret));
     await owner.goto(origin + `/campaigns/${emptyId}`);
     await owner.locator(".demo-controls").waitFor();
     await owner.getByRole("button", { name: "No thanks" }).click();
@@ -317,6 +329,7 @@ async function exercise() {
   await start();
   assert.ok((await reader(base + detail)).page.content.includes("Public lore"));
   const { campaign: empty } = await owner("/api/campaigns", { body: { ...settings, name: "Empty" } });
+  await owner(base + "/pages", {body: {...page, name:"Лев Рейн", content:"Pianist"}});
   await browserChecks(campaign.id, empty.id);
   // A manager can change the name without changing the record the players linked.
   const latest = (await owner(base + detail)).page;
