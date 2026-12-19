@@ -1,0 +1,27 @@
+.board-tag-editor { display: grid; gap: 7px; min-width: 0; }
+.board-tag-editor label { display: flex; justify-content: space-between; }
+.board-tag-input { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; }
+.board-tag-chips, .board-tag-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-tag-editor :is(.board-tag-chips, .board-tag-options) button {
+  max-width: 100%;
+  padding: 5px 9px;
+  font-size: 13px;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+.board-tag-editor .board-tag-chips button {
+  color: var(--gold-bright);
+  background: var(--wash-gold);
+  border-color: transparent;
+}
+.board-tag-chips svg { flex: none; }
+.board-tag-editor .board-tag-options button { background: transparent; color: var(--text-secondary); }
+.board-tag-editor .board-tag-options button:is([aria-selected="true"], :hover) {
+  color: var(--gold-bright);
+  border-color: var(--gold);
+  background: var(--wash-gold);
+}
+.board-tag-editor small.board-tag-error { color: var(--danger); }
+@media (pointer: coarse) {
+  .board-tag-editor :is(.board-tag-chips, .board-tag-options) button { min-height: 44px; }
+}
