@@ -1,6 +1,6 @@
 import { getCampaign, getDb, getMemberGroups } from "@/lib/db";
 import { parsePage, parseWikiLinks, stripGmBlocks } from "@/lib/markdown";
-import { portraitPath } from "@/lib/portrait";
+import { hiddenPortraitPath, portraitPath } from "@/lib/portrait";
 import { playerMediaPaths } from "@/lib/media-access";
 import { getStorageAdapter, type StorageAdapter } from "@/lib/storage";
 import { aliasMapFromPages } from "@/lib/links";
@@ -50,8 +50,19 @@ export function playerSourceSlug(page: WikiPage) {
 export const publicIdentity = /^person-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const restricted = (fm: WikiPageFrontmatter) => Boolean(fm.playerName?.trim());
 
+function hiddenPortraits(pages: WikiPage[]) {
+  const blocked = new Set<string>();
+  for (const page of pages) {
+    const path = hiddenPortraitPath(page);
+    if (path) blocked.add(path);
+  }
+  return blocked;
+}
+
 /** Mask the source before resolving links, building search documents or sorting results. */
-export function projectPlayerPages(pages: WikiPage[], groups?: Set<string>, media = new Set<string>()): WikiPage[] {
+export function projectPlayerPages(pages: WikiPage[], groups?: Set<string>, grants = new Set<string>(), blocked = hiddenPortraits(pages)): WikiPage[] {
+  const media = new Set(grants);
+  for (const path of blocked) media.delete(path);
   const visible = pages.filter(({ frontmatter: fm }) =>
     fm.visibility === "players" && fm.approvalStatus === "approved" &&
     (fm.playerName === undefined || typeof fm.playerName === "string") &&
@@ -91,13 +102,15 @@ export function projectPlayerPages(pages: WikiPage[], groups?: Set<string>, medi
   return projected.map(({ page, slug, name, masked }) => {
     const fm = page.frontmatter;
     const content = masked ? "" : clean(page.content);
-    const cover = fm.cover && approvedPath(fm.cover, media) ? fm.cover : undefined;
+    const hidden = fm.hidePortraitFromPlayers !== undefined && fm.hidePortraitFromPlayers !== false;
+    const cover = !hidden && fm.cover && approvedPath(fm.cover, media) ? fm.cover : undefined;
     const frontmatter: WikiPageFrontmatter = {
       name, category: metadata(fm.category) as WikiPageFrontmatter["category"], type: metadata(fm.category),
       visibility: "players", approvalStatus: "approved", knownToPlayers: true,
       summary: masked ? metadata(fm.playerDescription) : clean(fm.summary),
       cover: masked ? (portraitPath(cover) ? `~portrait/${slug}.jpg` : undefined) : cover,
-      coverDisplay: fm.coverDisplay,
+      // Do not promote a different article image to portrait after stripping this one.
+      coverDisplay: hidden ? "none" : fm.coverDisplay,
       aliases: masked ? [] : fm.aliases.map(metadata).filter(Boolean),
       tags: masked ? [] : fm.tags.map(metadata).filter(Boolean),
       keyLinks: masked ? [] : fm.keyLinks.flatMap(link => resolve(link) || []),
@@ -130,9 +143,9 @@ export async function loadPlayerPages(campaign: Campaign, userId: number, includ
   const storage = getStorageAdapter(active);
   if (!storage) throw new Error("Campaign storage unavailable");
   const media = await playerMediaPaths(storage);
-  const pages = await readPublicationSource(storage, campaign.id);
+  const {pages, blocked} = await readPublicationSnapshot(storage, campaign.id);
   if (!getCampaign(userId, campaign.id)) return [];
-  const projected = projectPlayerPages(pages, includeGroupText ? new Set(getMemberGroups(campaign.id, userId)) : undefined, media);
+  const projected = projectPlayerPages(pages, includeGroupText ? new Set(getMemberGroups(campaign.id, userId)) : undefined, media, blocked);
   for (const page of projected) {
     // The players build their own investigation. Manager-authored graph data is
     // separate from narrative links the GM explicitly published in the prose.
@@ -144,15 +157,23 @@ export async function loadPlayerPages(campaign: Campaign, userId: number, includ
 }
 
 export async function readPublicationSource(storage: StorageAdapter, campaignId: number) {
+  return (await readPublicationSnapshot(storage, campaignId)).pages;
+}
+
+// A page can veto a separately published file even when the page itself is GM-only.
+// During synchronization respect both the saved and pending restrictions.
+export async function readPublicationSnapshot(storage: StorageAdapter, campaignId: number) {
   const entries = await storage.listDirectoryTextFiles("wiki/pages");
-  const restricted = new Set((getDb().prepare(`
-    SELECT slug FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1
-    UNION SELECT slug FROM page_conflicts WHERE campaignId = ?
-  `).all(campaignId, campaignId) as { slug: string }[]).map(row => row.slug));
+  const pending = getDb().prepare(`
+    SELECT slug, json_extract(pageJson, '$.raw') AS raw FROM campaign_page_cache WHERE campaignId = ? AND dirty = 1
+    UNION ALL SELECT slug, localRaw FROM page_conflicts WHERE campaignId = ?
+    UNION ALL SELECT slug, remoteText FROM page_conflicts WHERE campaignId = ?
+  `).all(campaignId, campaignId, campaignId) as { slug: string; raw: string }[];
+  const restricted = new Set(pending.map(row => row.slug));
+  const blocked = hiddenPortraits(pending.map(({slug, raw}) => parsePage(slug, raw)));
   const pages: WikiPage[] = [];
   for (const entry of entries) {
     const slug = entry.name.replace(/\.md$/, "");
-    if (restricted.has(slug)) continue;
     let text = entry.text;
     if (text == null) {
       // GitHub directory responses can omit bodies. Resolve one revision at a
@@ -164,9 +185,12 @@ export async function readPublicationSource(storage: StorageAdapter, campaignId:
       if (file.sha !== entry.sha) throw new Error("Inconsistent page revision");
       text = file.text;
     }
-    pages.push(parsePage(slug, text, undefined, true));
+    const page = parsePage(slug, text, undefined, true);
+    const path = hiddenPortraitPath(page);
+    if (path) blocked.add(path);
+    if (!restricted.has(slug)) pages.push(page);
   }
-  return pages;
+  return { pages, blocked };
 }
 
 export function projectPlayerQuests(all: Quest[], pages: WikiPage[]): Quest[] {

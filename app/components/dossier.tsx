@@ -58,9 +58,10 @@ export default function Dossier({ campaignId, page, manager = false, handout, ch
           </div>
           <h2>{fm.name}</h2>
           {fm.summary && <p className="dossier-summary">{fm.summary}</p>}
-          {(fm.aliases.length > 0 || (manager && fm.status) || alias) && (
+          {(fm.aliases.length > 0 || (manager && (fm.status || fm.hidePortraitFromPlayers)) || alias) && (
             <dl>
               {alias && <><dt>{t("Player-facing name", "Имя для игроков")}</dt><dd>{alias}</dd></>}
+              {manager && fm.hidePortraitFromPlayers && <><dt>{t("Portrait", "Портрет")}</dt><dd>{t("Hidden from players", "Скрыт от игроков")}</dd></>}
               {fm.aliases.length > 0 && <><dt>{t("Also known as", "Другие имена")}</dt><dd>{fm.aliases.join(" · ")}</dd></>}
               {manager && fm.status && <><dt>{t("Status", "Статус")}</dt><dd>{fm.status}</dd></>}
             </dl>

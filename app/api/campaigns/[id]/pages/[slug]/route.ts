@@ -96,7 +96,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   }, slug);
   const alias = z.string().trim().max(180).regex(/^[^\r\n[\]|]*$/).optional().safeParse(frontmatter.playerName);
   const description = z.string().trim().max(2000).optional().safeParse(frontmatter.playerDescription);
-  if (!alias.success || !description.success) return NextResponse.json({error:"Invalid player identity"}, {status:400});
+  const hidePortrait = z.boolean().optional().safeParse(frontmatter.hidePortraitFromPlayers);
+  if (!alias.success || !description.success || !hidePortrait.success) return NextResponse.json({error:"Invalid player identity"}, {status:400});
   // Preserve the published address even when the GM reveals the real name. A client
   // cannot choose a public ID, drop another person's alias by omitting it, or swap IDs.
   try {
@@ -105,6 +106,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (prior.playerName && !Object.hasOwn(input.frontmatter, "playerName")) {
       return NextResponse.json({error:"Confirm the player identity before saving"}, {status:409});
     }
+    // Clients predating portrait controls cannot silently re-publish a hidden image.
+    frontmatter.hidePortraitFromPlayers = hidePortrait.data ?? prior.hidePortraitFromPlayers;
     frontmatter.entityId = prior.entityId;
     frontmatter.playerName = alias.data || undefined;
     frontmatter.playerDescription = description.data || undefined;

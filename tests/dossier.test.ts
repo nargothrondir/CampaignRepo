@@ -68,6 +68,17 @@ describe("dossier", () => {
     expect(host.querySelector(".dossier-board")?.getAttribute("href")).toBe("/campaigns/8/graph?board=1&focus=person-123");
     expect(host.innerHTML).not.toMatch(/albrecht|Носферату|Альбрехт/);
   });
+  it("lets a GM hide the portrait while keeping it on the GM card", async () => {
+    await render("gm");
+    await click("Редактировать");
+    const checkbox = host.querySelector<HTMLInputElement>('input[name="hidePortraitFromPlayers"]')!;
+    expect(checkbox.checked).toBe(false);
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(true);
+    await click("Сохранить и выйти");
+    expect(host.textContent).toContain("Скрыт от игроков");
+    expect(host.querySelector(".dossier-photo img")?.getAttribute("src")).toBe("/campaign-media/8/stranger.jpg");
+  });
   it("replaces the entire GM view with a projected version when previewing", async () => {
     await render("gm");
     expect(host.textContent).toContain("Альбрехт");

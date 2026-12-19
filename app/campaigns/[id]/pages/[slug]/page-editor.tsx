@@ -1634,8 +1634,8 @@ notes: ""
             <label>{t("Player description", "Описание для игроков")}
               <textarea rows={4} value={frontmatter.playerDescription || ""} maxLength={2000} onChange={event => updateField("playerDescription", event.target.value)} />
             </label>
-            <small>{t("Players see only this name, description, category and published portrait. Check the image and filename for spoilers.",
-              "Игрокам доступны только это имя, описание, категория и опубликованный портрет. Проверьте, не раскрывают ли изображение и имя файла тайну.")}</small>
+            <small>{t("Players see this name, description, category and any portrait you share. Check the image and filename for spoilers.",
+              "Игрокам доступны это имя, описание, категория и разрешённый портрет. Проверьте, не раскрывают ли изображение и имя файла тайну.")}</small>
           </> : <small>{t("Enter a different name to conceal the real identity and article text. Leave blank to show the published page.",
             "Укажите другое имя, чтобы скрыть настоящую личность и текст статьи. Без него игрокам доступна опубликованная страница.")}</small>}
         </div>
@@ -1658,6 +1658,16 @@ notes: ""
         <div className="field-group dossier-fields">
           <h3>{isCharacterOrNpc ? t("Portrait", "Портрет") : t("Cover", "Обложка")}</h3>
           {isCharacterOrNpc && <Portrait campaignId={campaign.id} page={{ ...page, frontmatter, content }} small />}
+          <label className="check">
+            <input type="checkbox" name="hidePortraitFromPlayers" disabled={!fieldsEditable}
+              checked={Boolean(frontmatter.hidePortraitFromPlayers)}
+              onChange={e => updateField("hidePortraitFromPlayers", e.target.checked)} />
+            {isCharacterOrNpc ? t("Hide portrait from players", "Скрыть портрет от игроков") : t("Hide cover from players", "Скрыть обложку от игроков")}
+          </label>
+          {frontmatter.hidePortraitFromPlayers && <small>{t(
+            "While hidden, this file is blocked for players throughout the campaign, including other cards. For lasting privacy, unpublish it in Media.",
+            "Пока изображение скрыто, файл недоступен игрокам во всей кампании, включая другие карточки. Чтобы закрыть доступ независимо от карточки, снимите публикацию в разделе «Медиа»."
+          )}</small>}
           <label>{t("Campaign images", "Изображения кампании")}
             <select value={selectedImage?.path || ""} onChange={event => {
               const value = event.target.value;
@@ -1667,7 +1677,7 @@ notes: ""
             }}>
               <option value="">{t("No selection", "Не выбрано")}</option>
               {images.map(item => <option key={item.path} value={item.path}>
-                {portraitPath(item.path)} · {item.playerVisible ? t("Published", "Доступно игрокам") : t("GM only", "Только мастеру")}
+                {portraitPath(item.path)} · {item.playerVisible ? t("Published in Media", "Опубликовано в медиа") : t("GM only", "Только мастеру")}
               </option>)}
             </select>
           </label>

@@ -1,6 +1,8 @@
 ﻿import { NextResponse } from "next/server";
-import { readPublicationSource, publicIdentity } from "@/lib/player-pages";
+import { readPublicationSnapshot, publicIdentity } from "@/lib/player-pages";
 import { portraitPath } from "@/lib/portrait";
+import { campaignDirectory } from "@/lib/local-path";
+import { readVersion } from "@/lib/local-write";
 import { requireUser } from "@/lib/auth";
 import { getCampaign } from "@/lib/db";
 import { getStorageAdapter, isNotFoundError } from "@/lib/storage";
@@ -21,29 +23,35 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   }
   try {
     const masked = cleanParts[0] === "~portrait";
-    if (masked) {
-      const identity = cleanParts[1]?.replace(/\.jpg$/, "");
-      if (cleanParts.length !== 2 || !identity || !publicIdentity.test(identity)) return new NextResponse(null, {status:404});
-      const matches = (await readPublicationSource(storage, campaign.id)).filter(({frontmatter: fm}) =>
-        fm.playerId === identity && fm.playerName && fm.visibility === "players" && fm.approvalStatus === "approved");
-      const cover = matches.length === 1 && portraitPath(matches[0].frontmatter.cover);
-      if (!cover) return new NextResponse(null, {status:404});
-      cleanParts.splice(0, cleanParts.length, ...cover.split("/"));
-    }
     const fileName = cleanParts[cleanParts.length - 1];
     const mediaPath = `wiki/media/${cleanParts.join("/")}`;
     if (masked || campaign.role === "player") {
+      const deny = () => NextResponse.json({ error: "Not found" }, { status: 404 });
+      const directory = storage.isLocal ? campaignDirectory(campaign.repo) : undefined;
+      const version = directory && readVersion(directory, campaign.id);
       const grants = JSON.parse((await storage.getTextFile("wiki/media/media.json")).text);
-      const grant = grants[mediaPath];
-      if (mediaPath === "wiki/media/media.json" || grant?.playerVisible !== true || !grant.publishedSha) {
-        return NextResponse.json({ error: "Not found" }, { status: 404 });
+      let path = mediaPath;
+      if (!masked && (path === "wiki/media/media.json" || grants[path]?.playerVisible !== true)) return deny();
+      if (masked || /\.(png|gif|jpe?g|webp|avif)$/i.test(fileName)) {
+        const {pages, blocked} = await readPublicationSnapshot(storage, campaign.id);
+        if (masked) {
+          const identity = cleanParts[1]?.replace(/\.jpg$/, "");
+          if (cleanParts.length !== 2 || !identity || !publicIdentity.test(identity)) return deny();
+          const matches = pages.filter(({frontmatter: fm}) =>
+            fm.playerId === identity && fm.playerName && fm.visibility === "players" && fm.approvalStatus === "approved");
+          const cover = matches.length === 1 && portraitPath(matches[0].frontmatter.cover);
+          if (!cover) return deny();
+          path = "wiki/media/" + cover;
+        }
+        if (blocked.has(path)) return deny();
       }
-      const current = await storage.getContent(mediaPath);
-      if (!current.sha || grant.publishedSha !== current.sha || !getCampaign(user.id, Number(id))) {
-        return NextResponse.json({ error: "Not found" }, { status: 404 });
-      }
+      const grant = grants[path];
+      if (grant?.playerVisible !== true || !grant.publishedSha) return deny();
+      const current = await storage.getContent(path);
+      if (directory && version !== readVersion(directory, campaign.id)) return new NextResponse(null, {status:503});
+      if (!current.sha || grant.publishedSha !== current.sha || getCampaign(user.id, Number(id))?.role !== campaign.role) return deny();
       return new NextResponse(Uint8Array.from(Buffer.from(current.content, "base64")), {
-        headers: mediaResponseHeaders(fileName, undefined, "private, no-store")
+        headers: mediaResponseHeaders(path, undefined, "private, no-store")
       });
     }
     const file = await storage.getRawFile(mediaPath);
@@ -51,6 +59,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     return new NextResponse(file.bytes, { headers: mediaResponseHeaders(fileName, file.contentType, "private, no-store") });
   } catch (error) {
     if (isNotFoundError(error)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    throw error;
+    return new NextResponse(null, {status:503});
   }
 }

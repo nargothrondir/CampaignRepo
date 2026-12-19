@@ -158,6 +158,7 @@ export type WikiFieldSchema = {
 export type WikiPageFrontmatter = {
   playerName?: string;
   playerDescription?: string;
+  hidePortraitFromPlayers?: boolean;
   playerId?: string;
   entityId?: string;
   category: Category;
