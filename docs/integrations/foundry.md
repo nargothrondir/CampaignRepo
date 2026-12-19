@@ -2,6 +2,12 @@
 
 Discovery at `83f5816`. No module or synchronized API was implemented. V13 and V14 are targets. The public APIs below were reviewed, but neither runtime was exercised. **First make manual JSON imports safe. Then pilot an optional GM-operated module that stages selected data directly in CampaignRepo over HTTPS.** The GM reviews and applies the changes in CampaignRepo. No Relay, background polling, Foundry credentials on the server or permanent connection is required.
 
+## Dossiers and the shared investigation
+
+Use [Foundry Actor JSON export](https://foundryvtt.com/article/actors/) as manual input to the reviewed envelope below. Foundry’s Import Data action overwrites the selected Actor. It cannot safely merge campaign knowledge or reconcile audiences.
+
+Keep the world and source document IDs in the GM mapping. A player-facing name, portrait URL or public dossier ID is never a merge key. A reveal changes publication only. Preserve local edits, including masks, by stopping on a changed target. Keep evidence, recipients, revisions and activity history solely in CampaignRepo. A future outbound adapter should preview a separate, explicitly approved player handout with a field allowlist and verify Foundry document permissions before publishing. Never send an entire GM Actor or board to player clients. No reverse adapter ships with UX05.
+
 ## Phase 2 local JSON contract
 
 The [version 1 endpoint](../../app/api/campaigns/[id]/imports/foundry/route.ts) requires CAMPAIGNREPO_IMPORTS=1, a local campaign and an authenticated owner or GM. POST to `/api/campaigns/{id}/imports/foundry` with the configured Origin, JSON body and a session cookie. Legacy import paths remain closed.
