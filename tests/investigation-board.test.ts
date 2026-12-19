@@ -51,12 +51,12 @@ it("draws party connections, leaves others' records read-only and filters old an
   await render();
   expect(host.querySelectorAll(".case-threads line")).toHaveLength(1);
   expect(host.querySelectorAll("img")).toHaveLength(1);
-  expect(host.querySelector(".case-record button")).toBeNull();
+  expect(host.querySelector(".case-record footer button")).toBeNull();
   expect(host.textContent).not.toContain("SecretCanary");
   await click(".case-history");
   expect(host.querySelector(".case-record")?.textContent).toContain("Добавление");
   expect(host.querySelector("time")?.dateTime).toBe(shared.updatedAt);
-  await click(".case-corner button");
+  await click('.case-pin[data-pin="south"]');
   expect(host.querySelector(".case-center")?.getAttribute("href")).toBe("/campaigns/1/player#south");
 });
 
@@ -98,4 +98,29 @@ it("replaces the visible directory alongside history and removes it on access lo
   expect(host.textContent).toContain("Ася");
   await click(".case-tools button");
   expect(host.textContent).not.toContain("Ася");
+});
+
+it("drops a delegated edit and tag suggestions when a GM becomes a player", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({...snapshot, manager: true}))
+    .mockResolvedValueOnce(Response.json({...snapshot, entries: [], history: []})));
+  await render();
+  await click(".case-record footer button");
+  expect(host.querySelector("textarea")?.value).toBe(shared.text);
+  await click(".case-tools button");
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.textContent).not.toContain(shared.tags[0]);
+});
+
+it("filters published card tags and evidence without a hidden tag index", async () => {
+  const extra = {...nodes[0], slug:"west", name:"Запад", tags:["Встреча"]};
+  vi.stubGlobal("fetch", async () => Response.json({...snapshot, nodes:[...nodes,extra]}));
+  await render();
+  await click(".case-filter");
+  const tag = Array.from(host.querySelectorAll<HTMLButtonElement>(".case-filter-panel button")).find(b => b.textContent?.includes("тайна"));
+  await act(async () => tag!.click());
+  expect(host.querySelectorAll(".case-pin")).toHaveLength(2);
+  expect(host.querySelectorAll(".case-threads line")).toHaveLength(1);
+  expect(host.querySelector('[data-pin="west"]')).toBeNull();
+  await act(async () => tag!.click());
+  expect(host.querySelectorAll(".case-pin")).toHaveLength(3);
 });

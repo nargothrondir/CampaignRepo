@@ -27,7 +27,7 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
           <p className="muted"><UiText en="Players build their own connections here. GMs can read all entries." ru="Игроки сами связывают улики на доске. Мастера видят все записи." /></p>
         </div>
       </header>
-      <GraphWorkspace id={campaign.id} manager={manager} />
+      <GraphWorkspace local={campaign.storageBackend === "local"} id={campaign.id} manager={manager} />
     </CampaignFrame>
   );
 }

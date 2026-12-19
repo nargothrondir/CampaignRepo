@@ -7,7 +7,7 @@ import FocusSurface from "@/app/components/focus-surface";
 import InvestigationBoard from "@/app/components/investigation-board";
 import GraphClient from "./graph-client";
 
-export default function GraphWorkspace({ id, manager }: { id: number; manager: boolean }) {
+export default function GraphWorkspace({ id, manager, local }: { id: number; manager: boolean; local: boolean }) {
   const { t } = usePreferences();
   const query = useSearchParams();
   const board = !manager || query.get("board") === "1";
@@ -26,6 +26,6 @@ export default function GraphWorkspace({ id, manager }: { id: number; manager: b
     <button type="button" aria-pressed={board} onClick={() => change(true)}><Pin size={16} />{t("Players’ board", "Доска игроков")}</button>
   </div> : <strong>{t("Shared investigation", "Общее расследование")}</strong>;
   return <FocusSurface tools={tools}>
-    {board ? <InvestigationBoard key={id} campaignId={id} focus={query.get("focus") ?? undefined} /> : <GraphClient key={id} campaignId={id} canManage />}
+    {board ? <InvestigationBoard local={local} key={id} campaignId={id} focus={query.get("focus") ?? undefined} /> : <GraphClient key={id} campaignId={id} canManage />}
   </FocusSurface>;
 }

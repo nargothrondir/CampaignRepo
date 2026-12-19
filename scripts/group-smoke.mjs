@@ -134,7 +134,8 @@ async function browserChecks(id, emptyId) {
     await page.locator(".case-create").waitFor();
     assert.equal(await page.locator(".graph-canvas, .graph-modes").count(), 0);
     await page.locator('select[name="source"]').selectOption(visible);
-    const pin = page.locator(".case-corner .case-pin").first();
+    await page.getByRole("button", {name:"Fit cards"}).click();
+    const pin = page.locator('.case-pin[aria-pressed="false"]').first();
     await pin.waitFor();
     assert.ok(await pin.evaluate(el => {
       const label = el.querySelector("strong");
@@ -142,7 +143,18 @@ async function browserChecks(id, emptyId) {
       const rect = el.getBoundingClientRect();
       return rect.left >= bounds.left && rect.right <= bounds.right && label.scrollWidth <= label.clientWidth;
     }), "Neighbor card or short name was clipped");
+    await page.getByRole("button",{name:"Zoom in",exact:true}).click();
+    await page.getByRole("button",{name:"Fit cards"}).click();
+    const pos = await pin.boundingBox();
+    const moved = page.waitForResponse(res => res.url().endsWith("/investigation") && res.request().method() === "POST");
+    await page.mouse.move(pos.x+pos.width/2, pos.y+pos.height/2);
+    await page.mouse.down();
+    await page.mouse.move(pos.x+pos.width/2, pos.y+pos.height/2+50, {steps:5});
+    await page.mouse.up();
+    assert.equal((await moved).status(),200);
     await page.locator(".case-create").click();
+    await page.locator('select[name="target"]').selectOption("Лев-Рейн");
+    await page.locator('input[name="color"][value="violet"]').check();
     await page.locator(".case-form textarea").fill("A shared test theory");
     await page.locator('.case-form [name="kind"]').selectOption("theory");
     await page.locator('.case-form [name="tags"]').fill("Полночь, тест");
@@ -155,8 +167,13 @@ async function browserChecks(id, emptyId) {
     await page.locator('.focus-surface[data-expanded="false"]').waitFor();
     await page.locator('.case-form button[type="submit"]').click();
     await page.locator(".case-record", {hasText:"A shared test theory"}).waitFor();
+    await page.locator('.case-threads line[data-thread="violet"]').waitFor({state:"attached"});
+    await page.locator(".case-filter").click();
+    await page.locator(".case-filter-panel button", {hasText:"Полночь"}).click();
+    assert.equal(await page.locator(".case-pin").count(),2);
     await page.locator(".case-history").click();
-    await page.locator(".case-record time").waitFor();
+    await page.locator(".case-record", {hasText:"Moved"}).waitFor();
+    await page.locator(".case-record time").first().waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Board overflow");
     await page.locator(".case-center").click();
     await page.locator(".dossier h2", {hasText:visible}).waitFor();

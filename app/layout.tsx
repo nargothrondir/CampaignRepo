@@ -4,6 +4,7 @@ import "./theme-presets.css";
 import "./foundation.css";
 import "./navigation.css";
 import "./investigation.css";
+import "./board-tags.css";
 import "./dossier.css";
 import "./focus.css";
 import CommandPalette from "./components/command-palette";
