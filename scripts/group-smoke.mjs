@@ -151,7 +151,11 @@ async function browserChecks(id, emptyId) {
     await page.mouse.down();
     await page.mouse.move(pos.x+pos.width/2, pos.y+pos.height/2+50, {steps:5});
     await page.mouse.up();
-    assert.equal((await moved).status(),200);
+    const movement = await moved;
+    assert.equal(movement.status(), 200);
+    const placement = movement.request().postDataJSON();
+    assert.equal(placement.action, "move");
+    assert.equal(placement.source, "Лев-Рейн");
     await page.locator(".case-create").click();
     await page.locator('select[name="target"]').selectOption("Лев-Рейн");
     await page.locator('input[name="color"][value="violet"]').check();
@@ -225,6 +229,8 @@ async function browserChecks(id, emptyId) {
     await owner.getByRole("button", {name:"Players’ board"}).click();
     await owner.locator(".case-create").waitFor();
     await owner.locator('select[name="source"]').selectOption(visible);
+    const sharedPin = owner.locator('.case-pin[data-pin="Лев-Рейн"]');
+    assert.deepEqual(await sharedPin.evaluate(el => [el.style.left, el.style.top]), [placement.x+"px", placement.y+"px"]);
     await owner.locator(".case-record", {hasText:"A shared test theory"}).waitFor();
     await owner.goto(origin + `/campaigns/${id}/pages/${encodeURIComponent(visible)}`);
     await owner.getByRole("button", { name: "Player preview", exact: true }).first().click();
@@ -372,6 +378,11 @@ async function exercise() {
   const revealed = await reader(base + "/investigation");
   assert.equal(revealed.nodes.find(n => n.name === visible)?.slug, maskedSlug);
   assert.equal(revealed.entries[0].source, maskedSlug);
+  assert.deepEqual(revealed.positions,projection.positions);
+  assert.equal(revealed.positions.length,1);
+  await stop();
+  await start();
+  assert.deepEqual((await reader(base + "/investigation")).positions,revealed.positions);
   await owner(members,{method:"PATCH", body:{userId,role:"gm"}});
   assert.ok(JSON.stringify(await reader(base + "/graph")).includes(secret));
   await reader(base + "/export",{status:403});
