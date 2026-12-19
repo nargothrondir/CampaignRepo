@@ -63,16 +63,20 @@ async function loadFamilyTrees(campaignId: number, storage: ReturnType<typeof ge
   return trees;
 }
 
+export function publishedNodes(campaignId: number, pages: WikiPage[]): CampaignGraphNode[] {
+  return pages.map(page => ({
+      slug: page.slug, name: page.frontmatter.name, category: page.frontmatter.category,
+      summary: page.frontmatter.summary, tags: page.frontmatter.tags,
+      image: pagePortrait(campaignId, page), visibility: "players", approvalStatus: "approved",
+      keyLinks: [], outgoingLinks: [], backlinks: []
+    }));
+}
+
 export async function campaignGraph(campaign: Campaign, userId: number, playerView = false) {
   if (playerView || campaign.role === "player") {
     const pages = await loadPlayerPages(campaign, userId);
     if (getCampaign(userId, campaign.id)?.role !== campaign.role) throw new Error("Access changed");
-    const nodes: CampaignGraphNode[] = pages.map(page => ({
-      slug: page.slug, name: page.frontmatter.name, category: page.frontmatter.category,
-      summary: page.frontmatter.summary, tags: page.frontmatter.tags,
-      image: pagePortrait(campaign.id, page), visibility: "players", approvalStatus: "approved",
-      keyLinks: [], outgoingLinks: [], backlinks: []
-    }));
+    const nodes = publishedNodes(campaign.id, pages);
     return { nodes, edges: [], familyTrees: [], timeline: [] };
   }
   const storage = getStorageAdapter(campaign);

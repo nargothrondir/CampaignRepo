@@ -3,7 +3,8 @@ import { getCampaign, getDb } from "@/lib/db";
 import { boardView, changeBoard, commands, readBoard, type Command } from "@/lib/investigation";
 import { campaignDirectory } from "@/lib/local-path";
 import { readVersion } from "@/lib/local-write";
-import { loadPlayerPages, playerSourceSlug } from "@/lib/player-pages";
+import { publishedNodes } from "@/lib/campaign-graph";
+import { loadPlayerPages, playerBoardKey } from "@/lib/player-pages";
 
 export const dynamic = "force-dynamic";
 
@@ -37,13 +38,13 @@ async function board(req: Request, { params }: { params: Promise<{ id: string }>
     const pages = await loadPlayerPages(campaign, viewer.id);
     const active = await currentUser();
     if (!active || active.id !== viewer.id || active.mustChangePassword) return reply(403);
-    const publicId = new Map(pages.map(page => [playerSourceSlug(page), page.slug]));
+    const publicId = new Map(pages.map(page => [playerBoardKey(page), page.slug]));
     if (publicId.size !== pages.length) return reply(503);
     const run = getDb().transaction(() => {
       if (directory && version !== readVersion(directory, campaign.id)) return reply(503);
       const view = boardView(campaign.id, viewer.id, publicId);
       if (!view) return reply(404);
-      return command ? reply(changeBoard(view, command)) : reply(200, readBoard(view));
+      return command ? reply(changeBoard(view, command)) : reply(200, { ...readBoard(view), nodes: publishedNodes(campaign.id, pages) });
     });
     return command ? run.immediate() : run.deferred();
   } catch {

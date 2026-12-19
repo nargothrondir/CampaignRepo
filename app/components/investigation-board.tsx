@@ -25,6 +25,7 @@ type Entry = Content & {
 };
 type Change = { id: number; entryId: string; actor: string; action: "create" | "update" | "delete"; at: string; entry: Entry };
 type Snapshot = {
+  nodes: CampaignGraphNode[];
   viewerId: number;
   manager: boolean;
   members: { id: number; name: string }[];
@@ -32,7 +33,7 @@ type Snapshot = {
   history: Change[];
 };
 type Draft = Omit<Content, "tags"> & { tags: string; original?: Entry };
-type Props = { campaignId: number; nodes: CampaignGraphNode[]; focus?: string };
+type Props = { campaignId: number; focus?: string };
 
 function Portrait({ node, campaignId }: { node: CampaignGraphNode; campaignId: number }) {
   const [failed, setFailed] = useState("");
@@ -52,7 +53,7 @@ export default function InvestigationBoard(props: Props) {
   return <Board key={props.campaignId} {...props} />;
 }
 
-function Board({ campaignId, nodes, focus }: Props) {
+function Board({ campaignId, focus }: Props) {
   const { t, locale } = usePreferences();
   const path = `/api/campaigns/${campaignId}/investigation`;
   const [data, setData] = useState<Snapshot>();
@@ -67,6 +68,7 @@ function Board({ campaignId, nodes, focus }: Props) {
   const request = useRef<AbortController | null>(null);
   const viewer = useRef<number | undefined>(undefined);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const nodes = useMemo(() => data?.nodes ?? [], [data]);
   const directory = useMemo(() => new Map(nodes.map(node => [node.slug, node])), [nodes]);
   const current = directory.get(slug) ?? nodes[0];
   const original = draft?.original;
@@ -104,6 +106,7 @@ function Board({ campaignId, nodes, focus }: Props) {
       if (!response.ok) throw new Error();
       const next: Snapshot = await response.json();
       if (controller.signal.aborted) return;
+      if (!Array.isArray(next.nodes)) throw new Error();
       if (viewer.current !== undefined && next.viewerId !== viewer.current) {
         setData(undefined);
         setError("access");
@@ -209,7 +212,7 @@ function Board({ campaignId, nodes, focus }: Props) {
         body: JSON.stringify(body)
       });
       if (!response.ok) {
-        if ([401, 403].includes(response.status)) {
+        if ([401, 403, 404].includes(response.status)) {
           setError("access");
           setData(undefined);
         } else setError(response.status === 409 ? "conflict" : response.status >= 500 ? "unknown" : "save");

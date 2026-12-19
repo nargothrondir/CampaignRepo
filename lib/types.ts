@@ -159,6 +159,7 @@ export type WikiPageFrontmatter = {
   playerName?: string;
   playerDescription?: string;
   playerId?: string;
+  entityId?: string;
   category: Category;
   type: string;
   name: string;

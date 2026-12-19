@@ -10,9 +10,9 @@ vi.mock("@/lib/auth", () => ({ currentUser: async () => ({id: state.viewer}) }))
 vi.mock("@/lib/player-pages", () => ({
   loadPlayerPages: async () => {
     state.beforeReturn();
-    return Array.from(state.published, ([source, slug]) => ({ source, slug }));
+    return Array.from(state.published, ([source, slug]) => ({ source, slug, content: "", frontmatter: { name: slug, category: "npc", tags: [] } }));
   },
-  playerSourceSlug: (p: {source: string}) => p.source
+  playerBoardKey: (p: {source: string}) => p.source
 }));
 
 const db = getDb();

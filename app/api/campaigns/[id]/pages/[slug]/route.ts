@@ -105,6 +105,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (prior.playerName && !Object.hasOwn(input.frontmatter, "playerName")) {
       return NextResponse.json({error:"Confirm the player identity before saving"}, {status:409});
     }
+    frontmatter.entityId = prior.entityId;
     frontmatter.playerName = alias.data || undefined;
     frontmatter.playerDescription = description.data || undefined;
     frontmatter.playerId = prior.playerId || (alias.data ? `person-${randomUUID()}` : undefined);

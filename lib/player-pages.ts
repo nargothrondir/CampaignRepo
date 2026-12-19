@@ -39,9 +39,12 @@ function metadata(value: unknown) {
 }
 
 // The canonical key never enters a response, even via object spread, MCP or JSON.
-const origins = new WeakMap<WikiPage, string>();
+const origins = new WeakMap<WikiPage, { slug: string; key: string }>();
+export function playerBoardKey(page: WikiPage) {
+  return origins.get(page)?.key ?? "slug:" + page.slug;
+}
 export function playerSourceSlug(page: WikiPage) {
-  return origins.get(page) ?? page.slug;
+  return origins.get(page)?.slug ?? page.slug;
 }
 
 export const publicIdentity = /^person-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -63,7 +66,7 @@ export function projectPlayerPages(pages: WikiPage[], groups?: Set<string>, medi
     const masked = restricted(fm);
     const name = masked ? metadata(fm.playerName).trim() : metadata(fm.name);
     if (masked || slug !== page.slug) {
-      for (const key of masked ? [page.slug, fm.name, ...fm.aliases] : [page.slug]) {
+      for (const key of masked ? [slug, name, page.slug, fm.name, ...fm.aliases] : [page.slug]) {
         replacements.set(key.trim().toLowerCase(), slug);
       }
     }
@@ -110,7 +113,8 @@ export function projectPlayerPages(pages: WikiPage[], groups?: Set<string>, medi
       }
     };
     const result = { slug, frontmatter, content, raw: "", outgoingLinks: parseWikiLinks(content), backlinks: [] };
-    origins.set(result, page.slug);
+    const key = fm.entityId ? "entity:" + fm.entityId : "slug:" + page.slug;
+    origins.set(result, { slug: page.slug, key });
     return result;
   });
 }
@@ -168,7 +172,10 @@ export async function readPublicationSource(storage: StorageAdapter, campaignId:
 export function projectPlayerQuests(all: Quest[], pages: WikiPage[]): Quest[] {
   const visible = new Set(pages.map(page => page.slug));
   const aliases = aliasMapFromPages(pages);
-  const clean = (text: string) => readerText(text, aliases);
+  const clean = (text: string) => readerText(text, aliases).replace(/!?\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, (markup, key: string) => {
+    const target = aliases.get(key.trim().toLowerCase());
+    return target && publicIdentity.test(target) ? `[[${target}|${pages.find(p => p.slug === target)?.frontmatter.name}]]` : markup;
+  });
   return all.filter(q => q.frontmatter.visibility === "players").map(({ slug, description, frontmatter: fm }) => ({
     slug, description: clean(description),
     frontmatter: {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
@@ -185,6 +186,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       };
       content = parsedTemplate.content.replace(/^# .*/m, `# ${input.name}`);
     }
+    // A deleted card and a new card with the same title have different evidence.
+    frontmatter.entityId = randomUUID();
+    delete frontmatter.playerId;
+    delete frontmatter.playerName;
+    delete frontmatter.playerDescription;
     const pageText = serializePage(frontmatter, content);
     const parsedPage = parsePage(slug, pageText);
     let manifest = null;

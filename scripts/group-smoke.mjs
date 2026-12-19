@@ -116,7 +116,7 @@ async function browserChecks(id, emptyId) {
     await quick.focus();
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog");
-    await palette.getByText("Граф", { exact: true }).waitFor();
+    await palette.getByText("Расследование", { exact: true }).waitFor();
     assert.ok(await palette.getByRole("combobox").evaluate(el => el === document.activeElement));
     assert.equal(await palette.getByText("Управление", { exact: true }).count(), 0);
     await palette.getByRole("combobox").fill("Public");
@@ -130,25 +130,32 @@ async function browserChecks(id, emptyId) {
     await quests.focus();
     await page.keyboard.press("Enter");
     await page.locator(".player-tab-row button.active", { hasText: "Quests" }).waitFor();
-    await page.getByRole("link", { name: "Graph", exact: true }).click();
-    const canvas = page.locator(".graph-canvas");
-    await canvas.waitFor();
-    assert.ok(await canvas.evaluate(el => el.clientWidth >= innerWidth * 0.85), "Graph squeezed by sidebar");
-    await page.locator(".graph-node circle").first().waitFor();
-    await page.waitForFunction(() => {
-      const bounds = document.querySelector(".graph-canvas").getBoundingClientRect();
-      return Array.from(document.querySelectorAll(".graph-node circle")).every(node => {
-        const rect = node.getBoundingClientRect();
-        return rect.left >= bounds.left && rect.right <= bounds.right &&
-          rect.top >= bounds.top && rect.bottom <= bounds.bottom;
-      });
-    });
-    await page.locator(".graph-search-input").fill(visible);
-    await page.locator(".graph-search-results button").first().waitFor();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await page.locator(".graph-detail").waitFor();
-    assert.equal(await page.getByText("+ Add relationship").count(), 0);
+    await page.getByRole("link", { name: "Board", exact: true }).click();
+    await page.locator(".case-create").waitFor();
+    assert.equal(await page.locator(".graph-canvas, .graph-modes").count(), 0);
+    await page.locator('select[name="source"]').selectOption(visible);
+    await page.locator(".case-create").click();
+    await page.locator(".case-form textarea").fill("A shared test theory");
+    await page.locator('.case-form [name="kind"]').selectOption("theory");
+    await page.locator('.case-form [name="tags"]').fill("Полночь, тест");
+    await page.locator(".case-privacy").click();
+    await page.locator('.case-form input[value="author"]').check();
+    await page.locator(".focus-toggle").click();
+    await page.locator('.focus-surface[data-expanded="true"]').waitFor();
+    assert.equal(await page.locator(".case-form textarea").inputValue(), "A shared test theory");
+    await page.locator(".focus-toggle").click();
+    await page.locator('.focus-surface[data-expanded="false"]').waitFor();
+    await page.locator('.case-form button[type="submit"]').click();
+    await page.locator(".case-record", {hasText:"A shared test theory"}).waitFor();
+    await page.locator(".case-history").click();
+    await page.locator(".case-record time").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Board overflow");
+    await page.locator(".case-center").click();
+    await page.locator(".dossier h2", {hasText:visible}).waitFor();
+    await page.locator(".dossier-board").click();
+    await page.locator(".case-create").waitFor();
+    assert.equal(await page.locator('select[name="source"]').inputValue(), visible);
+    assert.ok(!(await page.content()).includes(secret));
 
     const owner = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: "ru-RU" });
     owner.setDefaultTimeout(10000);
@@ -172,6 +179,28 @@ async function browserChecks(id, emptyId) {
     await owner.getByRole("dialog").getByRole("link", { name: "GM admin" }).waitFor();
     await owner.keyboard.press("Escape");
     assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await owner.goto(origin + `/campaigns/${id}/graph`);
+    const canvas = owner.locator(".graph-canvas");
+    await canvas.waitFor();
+    assert.ok(await canvas.evaluate(el => el.clientWidth >= innerWidth * 0.85), "Graph squeezed by sidebar");
+    await owner.locator(".graph-node circle").first().waitFor();
+    await owner.waitForFunction(() => {
+      const bounds = document.querySelector(".graph-canvas").getBoundingClientRect();
+      return Array.from(document.querySelectorAll(".graph-node circle")).every(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right &&
+          rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      });
+    });
+    await owner.locator(".graph-search-input").fill(visible);
+    await owner.locator(".graph-search-results button").first().waitFor();
+    await owner.keyboard.press("Tab");
+    await owner.keyboard.press("Enter");
+    await owner.locator(".graph-detail").waitFor();
+    await owner.getByRole("button", {name:"Players’ board"}).click();
+    await owner.locator(".case-create").waitFor();
+    await owner.locator('select[name="source"]').selectOption(visible);
+    await owner.locator(".case-record", {hasText:"A shared test theory"}).waitFor();
     await owner.goto(origin + `/campaigns/${emptyId}`);
     await owner.locator(".demo-controls").waitFor();
     await owner.getByRole("button", { name: "No thanks" }).click();
@@ -289,6 +318,30 @@ async function exercise() {
   assert.ok((await reader(base + detail)).page.content.includes("Public lore"));
   const { campaign: empty } = await owner("/api/campaigns", { body: { ...settings, name: "Empty" } });
   await browserChecks(campaign.id, empty.id);
+  // A manager can change the name without changing the record the players linked.
+  const latest = (await owner(base + detail)).page;
+  const masked = {...latest.frontmatter, playerName:"Фигура в тени", playerDescription:"Встречена на мосту"};
+  const hiddenBody = "GMOnlyMotive";
+  await owner(base + detail,{method:"PUT",body:{sha:latest.sha, frontmatter:masked, content:hiddenBody}});
+  const projection = await reader(base + "/investigation");
+  const maskedSlug = projection.nodes.find(n => n.name === masked.playerName)?.slug;
+  assert.match(maskedSlug, /^person-/);
+  assert.equal(projection.entries[0].source, maskedSlug);
+  assert.equal(projection.history[0].entry.source, maskedSlug);
+  await reader(base + detail, {status:404});
+  const preview = await owner(base + detail + "?mode=player");
+  assert.equal(preview.page.slug, maskedSlug);
+  assert.deepEqual((await reader(base + "/graph")).edges, []);
+  for (const payload of [projection,preview,await reader(base+"/pages"),await reader(base+"/graph"),
+    await reader(base+"/pages/"+maskedSlug), await reader("/api/search?q="+encodeURIComponent(visible))]) {
+    assert.ok(!JSON.stringify(payload).includes(visible), "Canonical identity exposed");
+    assert.ok(!JSON.stringify(payload).includes(hiddenBody), "GM-only motive exposed");
+  }
+  const maskedPage = (await owner(base + detail)).page;
+  await owner(base+detail,{method:"PUT",body:{sha:maskedPage.sha,frontmatter:{...maskedPage.frontmatter,playerName:""},content:latest.content}});
+  const revealed = await reader(base + "/investigation");
+  assert.equal(revealed.nodes.find(n => n.name === visible)?.slug, maskedSlug);
+  assert.equal(revealed.entries[0].source, maskedSlug);
   await owner(members,{method:"PATCH", body:{userId,role:"gm"}});
   assert.ok(JSON.stringify(await reader(base + "/graph")).includes(secret));
   await reader(base + "/export",{status:403});
@@ -299,6 +352,7 @@ async function exercise() {
   await owner(members, { method: "DELETE", body: { userId } });
   await reader(base + detail, { status: 404 });
   await reader(base + "/graph", { status: 404 });
+  await reader(base + "/investigation", { status: 404 });
   assert.equal((await reader("/api/search?q=Public")).results.length, 0);
   for (const value of [operator.password, player.password, temporary, secret]) {
     assert.ok(!logs.includes(value), "Sensitive content in server logs");

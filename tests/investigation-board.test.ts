@@ -31,13 +31,14 @@ const shared = {
   kind: "theory", tags: ["тайна"], revision: 2, updatedAt: "2026-01-01T11:00:00Z", audience: "all", recipients: []
 };
 const snapshot = {
+  nodes,
   viewerId: 8, manager: false, members: [{ id: 8, name: "Антон" }, { id: 9, name: "Маша" }],
   entries: [shared], history: [{ id: 1, at: shared.updatedAt, entry: shared, actor: shared.author, action: "create" }]
 };
 async function render() {
   await act(async () => root.render(createElement(UiProvider, {
     locale: "ru", appearance: "dark",
-    children: createElement(InvestigationBoard, { campaignId: 1, nodes, focus: "north" })
+    children: createElement(InvestigationBoard, { campaignId: 1, focus: "north" })
   })));
 }
 async function click(selector: string) {
@@ -82,4 +83,19 @@ it("binds the author session to mutations and preserves a selected audience draf
   await click(".case-tools button");
   expect(host.querySelector("textarea")?.value).toBe("Черновик");
   expect(host.querySelector(".case-board")?.getAttribute("data-dirty")).toBe("true");
+});
+
+it("replaces the visible directory alongside history and removes it on access loss", async () => {
+  const fetchBoard = vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json({ ...snapshot, nodes: [nodes[1]], history: [], entries: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  vi.stubGlobal("fetch", fetchBoard);
+  await render();
+  expect(host.textContent).toContain("Лев");
+  await click(".case-tools button");
+  expect(host.textContent).not.toContain("Лев");
+  expect(host.textContent).not.toContain("Подозрение");
+  expect(host.textContent).toContain("Ася");
+  await click(".case-tools button");
+  expect(host.textContent).not.toContain("Ася");
 });
