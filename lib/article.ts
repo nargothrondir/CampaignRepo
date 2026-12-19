@@ -5,7 +5,7 @@ import type { WikiPageFrontmatter } from "@/lib/types";
 type ArticleMetadata = Pick<WikiPageFrontmatter, "name" | "summary" | "category" | "cover" | "coverDisplay">;
 const attributes = ["data-label", "data-missing", "data-target", "data-roll", "data-mod", "style", "target"];
 
-export function prepareArticleHtml(html: string, metadata: ArticleMetadata, resolveMedia?: MediaPathResolver) {
+export function prepareArticleHtml(html: string, metadata: ArticleMetadata, resolveMedia?: MediaPathResolver, dossier?: { portrait?: string }) {
   const body = DOMPurify.sanitize(html, { RETURN_DOM: true, ADD_ATTR: attributes }) as HTMLElement;
   const document = body.ownerDocument;
   const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -20,11 +20,18 @@ export function prepareArticleHtml(html: string, metadata: ArticleMetadata, reso
     }
   }
 
-  const source = metadata.cover && !/\bREPLACE\.[a-z]+$/i.test(metadata.cover)
+  const source = dossier ? dossier.portrait : metadata.cover && !/\bREPLACE\.[a-z]+$/i.test(metadata.cover)
     ? mediaSrc(metadata.cover, resolveMedia) : "";
   const matchingImages = source
     ? Array.from(body.querySelectorAll("img")).filter((image) => image.getAttribute("src") === source)
     : [];
+  if (dossier) {
+    for (const image of matchingImages) {
+      if (image.closest(".gallery, [data-roll], figcaption")) continue;
+      const wrapper = image.closest("p, figure, a") || image;
+      if (wrapper.querySelectorAll("img").length <= 1 && !wrapper.textContent?.trim()) wrapper.remove();
+    }
+  }
   const sidebarImage = matchingImages.find((image) => image.closest(".wiki-infobox"));
   if (sidebarImage) {
     for (const image of matchingImages) {
@@ -53,7 +60,7 @@ export function prepareArticleHtml(html: string, metadata: ArticleMetadata, reso
     }
   }
 
-  if (source && !matchingImages.length && metadata.coverDisplay !== "none") {
+  if (!dossier && source && !matchingImages.length && metadata.coverDisplay !== "none") {
     const figure = document.createElement("figure");
     figure.className = metadata.coverDisplay === "banner" ? "article-banner" : "article-portrait";
     const link = document.createElement("a");
@@ -90,21 +97,23 @@ export function prepareArticleHtml(html: string, metadata: ArticleMetadata, reso
     }
   }
 
-  const header = document.createElement("header");
-  header.className = "article-header";
-  const category = document.createElement("p");
-  category.className = "article-category";
-  category.textContent = metadata.category;
-  const title = document.createElement("h1");
-  title.textContent = metadata.name;
-  header.append(category, title);
-  if (metadata.summary) {
-    const summary = document.createElement("p");
-    summary.className = "article-summary";
-    summary.textContent = metadata.summary;
-    header.append(summary);
+  if (!dossier) {
+    const header = document.createElement("header");
+    header.className = "article-header";
+    const category = document.createElement("p");
+    category.className = "article-category";
+    category.textContent = metadata.category;
+    const title = document.createElement("h1");
+    title.textContent = metadata.name;
+    header.append(category, title);
+    if (metadata.summary) {
+      const summary = document.createElement("p");
+      summary.className = "article-summary";
+      summary.textContent = metadata.summary;
+      header.append(summary);
+    }
+    body.prepend(header);
   }
-  body.prepend(header);
   const article = document.createElement("div");
   article.className = "article-content";
   while (body.firstChild) article.append(body.firstChild);
@@ -118,8 +127,9 @@ export function renderArticle(
   resolve?: WikiLinkResolver,
   resolveMedia?: MediaPathResolver,
   resolveInclude?: IncludeResolver,
-  visibleGroups?: Set<string>
+  visibleGroups?: Set<string>,
+  dossier?: { portrait?: string }
 ) {
   const safeMetadata = mode === "gm" ? metadata : { ...metadata, summary: stripGmBlocks(metadata.summary || "", visibleGroups) };
-  return prepareArticleHtml(renderMarkdown(content, mode, resolve, resolveMedia, resolveInclude, visibleGroups), safeMetadata, resolveMedia);
+  return prepareArticleHtml(renderMarkdown(content, mode, resolve, resolveMedia, resolveInclude, visibleGroups), safeMetadata, resolveMedia, dossier);
 }

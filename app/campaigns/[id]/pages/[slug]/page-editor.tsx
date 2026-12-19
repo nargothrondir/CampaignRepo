@@ -1,5 +1,9 @@
 "use client";
 
+import Dossier, { BoardLink, isPerson, Portrait } from "@/app/components/dossier";
+import { usePreferences } from "@/app/components/ui-preferences";
+import { pagePortrait, portraitPath } from "@/lib/portrait";
+import { categoryLabel } from "@/lib/ui-category";
 import ArticleContent from "@/app/components/article-content";
 
 import { renderArticle } from "@/lib/article";
@@ -137,7 +141,90 @@ function blockLabel(block: string): string {
   return first.replace(/^[-*+>]\s*/, "").replace(/^\d+\.\s*/, "").slice(0, 55);
 }
 
-export default function PageEditor({ campaign, slug, categories }: { campaign: Campaign; slug: string; categories: { id: string; label: string }[] }) {
+type EditorProps = { campaign: Campaign; slug: string; categories: { id: string; label: string }[] };
+
+export default function PageEditor(props: EditorProps) {
+  const { campaign, slug } = props;
+  const key = campaign.id + "/" + slug;
+  return campaign.role === "owner" || campaign.role === "gm"
+    ? <ManagerEditor key={key} {...props} />
+    : <PublishedReader key={key} campaignId={campaign.id} slug={slug} />;
+}
+
+// Both manager previews and actual readers get a fresh server projection.
+// The editable frontmatter, unfiltered link map and raw source never enter this subtree.
+function PublishedReader({ campaignId, slug, initial = "player", back }: {
+  campaignId: number;
+  slug: string;
+  initial?: "player" | "handout";
+  back?: () => void;
+}) {
+  const { t } = usePreferences();
+  const [view, setView] = useState(initial);
+  const [data, setData] = useState<{ page: WikiPage; pages: WikiPage[] } | null>();
+  const [roll, setRoll] = useState<ReturnType<typeof rollFromElement> | null>(null);
+  const [request, setRequest] = useState(0);
+  useRepoRefresh(campaignId, () => setRequest(n => n + 1));
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = `/api/campaigns/${campaignId}/pages`;
+    const load = async (path: string) => {
+      const response = await fetch(path + "?mode=player", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error();
+      return response.json();
+    };
+    setData(undefined);
+    Promise.all([load(base + "/" + encodeURIComponent(slug)), load(base)])
+      .then(([{ page }, { pages }]) => {
+        if (controller.signal.aborted) return;
+        if (!page || !pages.some((item: WikiPage) => item.slug === page.slug)) throw new Error();
+        setData({ page, pages });
+      }).catch(() => { if (!controller.signal.aborted) setData(null); });
+    return () => controller.abort();
+  }, [campaignId, slug, request]);
+
+  const html = useMemo(() => {
+    if (!data) return "";
+    const { page, pages } = data;
+    const targets = buildAliasMap(pages.map(p => ({ slug: p.slug, name: p.frontmatter.name, aliases: p.frontmatter.aliases })));
+    const bySlug = new Map(pages.map(p => [p.slug, p]));
+    const known = new Set(bySlug.keys());
+    return renderArticle(page.content, page.frontmatter, view, target => {
+      const { slug, missing } = resolveLinkTarget(targets, known, target);
+      const href = back ? `/campaigns/${campaignId}/player#${encodeURIComponent(slug)}` : `/campaigns/${campaignId}/pages/${encodeURIComponent(slug)}`;
+      return { href, missing };
+    }, path => `/campaign-media/${campaignId}/${path.split("/").map(encodeURIComponent).join("/")}`, target => {
+      const resolved = targets.get(target.trim().toLowerCase());
+      return resolved && resolved !== page.slug ? bySlug.get(resolved)?.content ?? null : null;
+    }, undefined, isPerson(page) ? { portrait: pagePortrait(campaignId, page) } : undefined);
+  }, [data, view, campaignId, back]);
+  const body = <ArticleContent html={html} onClick={event => {
+    const target = (event.target as HTMLElement).closest("[data-roll]");
+    if (target) { event.preventDefault(); setRoll(rollFromElement(target)); }
+  }} />;
+  return <section className="reader-shell">
+    <div className="editor-panel">
+      <div className="editor-toolbar">
+        {back && <button type="button" onClick={back}>← {t("GM view", "Режим мастера")}</button>}
+        <div className="article-modes" role="group" aria-label={t("Article view", "Режим чтения")}>
+          <button type="button" aria-pressed={view === "player"} onClick={() => setView("player")}>{t("Player view", "Для игроков")}</button>
+          <button type="button" aria-pressed={view === "handout"} onClick={() => setView("handout")}>{t("Handout", "Раздатка")}</button>
+        </div>
+        {back && <small className="muted">{t("Saved player version only", "Только сохранённая версия для игроков")}</small>}
+      </div>
+      {data ? <article className={view === "handout" ? "preview page-reader handout-preview" : "preview page-reader"}>
+        {isPerson(data.page) ? <Dossier campaignId={campaignId} page={data.page} handout={view === "handout"}>{body}</Dossier>
+          : <>{view !== "handout" && <BoardLink campaignId={campaignId} slug={data.page.slug} />}{body}</>}
+        {roll && <output>{roll.label} · {roll.detail}</output>}
+      </article> : <p className="panel" role="status">{data === null
+        ? t("This page is unavailable to players.", "Страница недоступна игрокам.")
+        : t("Loading…", "Загрузка…")}</p>}
+    </div>
+  </section>;
+}
+
+function ManagerEditor({ campaign, slug, categories }: EditorProps) {
+  const { t, locale } = usePreferences();
   const router = useRouter();
   const [page, setPage] = useState<WikiPage | null>(null);
   const [content, setContent] = useState("");
@@ -158,6 +245,7 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
   const [parentFilter, setParentFilter] = useState("");
   const [linkFilter, setLinkFilter] = useState("");
   const [mediaFilter, setMediaFilter] = useState("");
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [historyCommits, setHistoryCommits] = useState<{ sha: string; url: string; message: string; author: string; date: string }[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -375,7 +463,12 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
     };
   }, [knownPages, slug, mode]);
 
-  const preview = useMemo(() => renderArticle(content, frontmatter, mode, resolveLink, resolveMedia, resolveInclude), [content, frontmatter, mode, resolveLink, resolveMedia, resolveInclude]);
+  const preview = useMemo(() => {
+    if (!page || mode !== "gm") return "";
+    const document = { ...page, frontmatter, content };
+    return renderArticle(content, frontmatter, mode, resolveLink, resolveMedia, resolveInclude, undefined,
+      !isEditing && isPerson(document) ? { portrait: pagePortrait(campaign.id, document) } : undefined);
+  }, [page, content, frontmatter, mode, resolveLink, resolveMedia, resolveInclude, campaign.id, isEditing]);
   const visibleRelationships = (frontmatter.relationships || []).filter((relationship: any) => mode === "gm" || !relationship.hidden);
 
   const incomingRelationships = useMemo(() => {
@@ -442,8 +535,16 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
 
   async function savePage(finish = false) {
     if (isSaving) return;
+    if (/[\r\n[\]|]/.test(frontmatter.playerName || "")) {
+      setMessage(t("Remove brackets and vertical bars from the player-facing name.", "Уберите из имени для игроков квадратные скобки и вертикальные черты."));
+      return;
+    }
+    if (page?.frontmatter.playerName && !frontmatter.playerName?.trim() && !confirm(t(
+      "Remove the player name? Published pages will reveal the real name and all player-visible article text.",
+      "Убрать имя для игроков? На опубликованной странице игроки увидят настоящее имя и всю доступную им часть статьи."
+    ))) return;
     setIsSaving(true);
-    setMessage("Saving commit to GitHub...");
+    setMessage(t("Saving…", "Сохранение…"));
     try {
       const res = await fetch(`/api/campaigns/${campaign.id}/pages/${slug}`, {
         method: "PUT",
@@ -452,8 +553,8 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
       const data = await res.json();
       if (res.ok) {
         setConflictPage(null);
-        setPage((current) => (current ? { ...current, sha: data.sha || current.sha } : current));
-        setMessage(data.syncPending ? data.message || "Saved locally — Git sync failed and will retry." : finish ? "Saved and finished." : "Saved. Keep working when ready.");
+        setPage((current) => (current ? { ...current, frontmatter, content, sha: data.sha || current.sha } : current));
+        setMessage(data.syncPending ? data.message || "Saved locally — Git sync failed and will retry." : t("Saved.", "Сохранено."));
         if (finish) setIsEditing(false);
         return;
       }
@@ -472,7 +573,8 @@ export default function PageEditor({ campaign, slug, categories }: { campaign: C
 
   async function deletePage() {
     if (isSaving) return;
-    if (!confirm(`Delete "${frontmatter.name || slug}"? This removes the page from the repo. Other pages that link to it will show as missing.`)) return;
+    if (!confirm(t(`Delete "${frontmatter.name || slug}"? This removes the page from the repo. Other pages that link to it will show as missing.`,
+      `Удалить страницу «${frontmatter.name || slug}» из кампании? Ссылки на неё перестанут работать.`))) return;
     setIsSaving(true);
     setMessage("Deleting page...");
     try {
@@ -1135,10 +1237,13 @@ notes: ""
     }
   }
 
+  if (mode !== "gm") {
+    return <PublishedReader campaignId={campaign.id} slug={slug} initial={mode} back={() => setMode("gm")} />;
+  }
   if (notFound) {
     return (
       <div className="panel">
-        <h2>Page not found</h2>
+        <h2>{t("Page not found", "Страница не найдена")}</h2>
         <p className="muted">No page named <code>{slug}</code> exists in this campaign repo yet.</p>
         {canManage && (
           <button
@@ -1164,7 +1269,7 @@ notes: ""
       </div>
     );
   }
-  if (!page) return <p className="muted">Loading page...</p>;
+  if (!page) return <p className="muted">{t("Loading page...", "Загрузка страницы…")}</p>;
   const fieldsEditable = canManage && isEditing;
   const keyLinks = Array.isArray(frontmatter.keyLinks) ? frontmatter.keyLinks : [];
   const tags = Array.isArray(frontmatter.tags) ? frontmatter.tags : [];
@@ -1261,19 +1366,19 @@ notes: ""
       <section className="reader-shell">
         <div className="editor-panel">
           <div className="editor-toolbar">
-            <div className="article-modes" role="group" aria-label="Article view">
-            {canManage && <button type="button" className={mode === "gm" ? "active" : ""} onClick={() => { setShowHistory(false); setMode("gm"); }}>GM preview</button>}
-            <button type="button" className={mode === "player" ? "active" : ""} onClick={() => { setShowHistory(false); setMode("player"); }}>Player preview</button>
-            <button type="button" className={mode === "handout" ? "active" : ""} onClick={() => { setShowHistory(false); setMode("handout"); }}>Handout</button>
+            <div className="article-modes" role="group" aria-label={t("Article view", "Режим чтения")}>
+            {canManage && <button type="button" className="active" onClick={() => { setShowHistory(false); setMode("gm"); }}>{t("GM preview", "Мастер")}</button>}
+            <button type="button" onClick={() => { setShowHistory(false); setMode("player"); }}>{t("Player preview", "Игрок")}</button>
+            <button type="button" onClick={() => { setShowHistory(false); setMode("handout"); }}>{t("Handout", "Раздатка")}</button>
             </div>
             {canManage && campaign.storageBackend === "github" && <button type="button" className={showHistory ? "active icon-button" : "icon-button"} title="Page history" aria-label="Page history" onClick={showHistory ? () => setShowHistory(false) : openHistory}><History size={17} /></button>}
-            {canManage && <button type="button" className={watching ? "active icon-button" : "secondary icon-button"} aria-label={watching ? "Stop watching this page" : "Watch for changes"} aria-pressed={watching} disabled={watchLoading} onClick={toggleWatch} title={watching ? "Stop watching this page" : "Watch for changes"}>
+            {canManage && <button type="button" className={watching ? "active icon-button" : "secondary icon-button"} aria-label={watching ? t("Stop watching this page", "Перестать следить за изменениями") : t("Watch for changes", "Следить за изменениями")} aria-pressed={watching} disabled={watchLoading} onClick={toggleWatch} title={watching ? t("Stop watching this page", "Перестать следить за изменениями") : t("Watch for changes", "Следить за изменениями")}>
               <Eye size={17} />
             </button>}
-            {canManage && <button type="button" onClick={() => setIsEditing(true)}><Pencil size={16} aria-hidden="true" />Edit page</button>}
+            {canManage && <button type="button" onClick={() => setIsEditing(true)}><Pencil size={16} aria-hidden="true" />{t("Edit page", "Редактировать")}</button>}
             {canManage && <details className="article-more">
-              <summary title="More page actions" aria-label="More page actions"><MoreHorizontal size={18} /></summary>
-              <button type="button" className="danger" disabled={isSaving} onClick={deletePage}><Trash2 size={16} aria-hidden="true" />Delete page</button>
+              <summary title={t("More page actions", "Другие действия")} aria-label={t("More page actions", "Другие действия")}><MoreHorizontal size={18} /></summary>
+              <button type="button" className="danger" disabled={isSaving} onClick={deletePage}><Trash2 size={16} aria-hidden="true" />{t("Delete page", "Удалить страницу")}</button>
             </details>}
           </div>
           {shareOpen && canManage && (
@@ -1385,13 +1490,17 @@ notes: ""
             </div>
           ) : (
           <>
-          {mode !== "handout" && breadcrumbsEl}
-          <article className={mode === "handout" ? "preview page-reader handout-preview" : "preview page-reader"}>
-            <ArticleContent html={preview} onClick={onPreviewClick} />
+          {breadcrumbsEl}
+          <article className="preview page-reader">
+            {isCharacterOrNpc ? (
+              <Dossier campaignId={campaign.id} page={{ ...page, frontmatter, content }} manager>
+                <ArticleContent html={preview} onClick={onPreviewClick} />
+              </Dossier>
+            ) : <ArticleContent html={preview} onClick={onPreviewClick} />}
           </article>
-          {mode !== "handout" && (visibleRelationships.length > 0 || incomingRelationships.length > 0) && (
+          {(visibleRelationships.length > 0 || incomingRelationships.length > 0) && (
             <section className="rel-panel">
-              <h4>Connections</h4>
+              <h4>{t("Connections", "Связи")}</h4>
               <div className="rel-groups">
                 {visibleRelationships.map((rel: any, i: number) => {
                   const rtDef = REL_TYPE_MAP.get(rel.type);
@@ -1420,9 +1529,9 @@ notes: ""
               </div>
             </section>
           )}
-          {mode !== "handout" && (frontmatter.resources || []).length > 0 && (
+          {(frontmatter.resources || []).length > 0 && (
             <section className="prop-panel">
-              <h4>Resources</h4>
+              <h4>{t("Resources", "Ресурсы")}</h4>
               <div className="resource-tracks">
                 {(frontmatter.resources || []).map((r: any, i: number) => {
                   const pct = r.max > 0 ? Math.min(100, Math.round((r.current / r.max) * 100)) : 0;
@@ -1437,9 +1546,9 @@ notes: ""
               </div>
             </section>
           )}
-          {mode !== "handout" && (frontmatter.abilities || []).length > 0 && (
+          {(frontmatter.abilities || []).length > 0 && (
             <section className="prop-panel">
-              <h4>Abilities</h4>
+              <h4>{t("Abilities", "Способности")}</h4>
               <div className="ability-list">
                 {(frontmatter.abilities || []).map((a: any, i: number) => (
                   <div key={i} className="ability-item">
@@ -1452,9 +1561,9 @@ notes: ""
               </div>
             </section>
           )}
-          {mode !== "handout" && (frontmatter.inventory || []).length > 0 && (
+          {(frontmatter.inventory || []).length > 0 && (
             <section className="prop-panel">
-              <h4>Inventory</h4>
+              <h4>{t("Inventory", "Инвентарь")}</h4>
               <table className="prop-table">
                 <thead><tr><th>Item</th><th>Qty</th><th>Notes</th></tr></thead>
                 <tbody>
@@ -1472,13 +1581,20 @@ notes: ""
     );
   }
 
+  const images = media.filter(item => item.mediaType === "image" && portraitPath(item.path));
+  const selectedImage = images.find(item => portraitPath(item.path) === portraitPath(frontmatter.cover));
+
   return (
     <>
     <form onSubmit={save} className="page-grid">
-      <aside className="page-sidebar">
+      <button type="button" className="dossier-fields-toggle" aria-expanded={fieldsOpen}
+        aria-controls="page-settings" onClick={() => setFieldsOpen(open => !open)}>
+        {fieldsOpen ? t("Hide page settings", "Скрыть настройки страницы") : t("Name, image and access", "Имя, изображение и доступ")}
+      </button>
+      <aside className="page-sidebar" data-expanded={fieldsOpen} id="page-settings">
         {breadcrumbsEl}
         <h2>{frontmatter.name}</h2>
-        <p>{frontmatter.summary || "No summary yet."}</p>
+        <p>{frontmatter.summary || t("No summary yet.", "Нет описания.")}</p>
         <div className="badges">
           <span>{frontmatter.category}</span>
           <span>{frontmatter.visibility}</span>
@@ -1487,25 +1603,84 @@ notes: ""
         </div>
 
         <div className="field-group">
-          <h3>Page</h3>
-          <label>Name<input value={frontmatter.name || ""} onChange={(e) => updateField("name", e.target.value)} readOnly={!fieldsEditable} /></label>
-          <label>Category<select
+          <h3>{t("Page", "Страница")}</h3>
+          <label>{t("Name", "Имя")}<input value={frontmatter.name || ""} onChange={(e) => updateField("name", e.target.value)} readOnly={!fieldsEditable} /></label>
+          <label>{t("Category", "Категория")}<select
             value={frontmatter.category || "npc"}
             onChange={(e) => setFrontmatter((current: any) => ({ ...current, category: e.target.value, type: e.target.value }))}
             disabled={!fieldsEditable}
           >
-            {editorCategories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+            {editorCategories.map((category) => <option key={category.id} value={category.id}>{categoryLabel(category.id, locale, category.label)}</option>)}
           </select></label>
-          <label>Summary<textarea value={frontmatter.summary || ""} onChange={(e) => updateField("summary", e.target.value)} readOnly={!fieldsEditable} /></label>
-          <label>Status<input value={frontmatter.status || ""} onChange={(e) => updateField("status", e.target.value)} readOnly={!fieldsEditable} placeholder="alive, active, destroyed..." /></label>
-          <label>Tags<input value={tags.join(", ")} onChange={(e) => updateField("tags", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
-          <label>Aliases<input value={(frontmatter.aliases || []).join(", ")} onChange={(e) => updateField("aliases", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
-          <label>Parent page
-            {fieldsEditable && <input type="search" value={parentFilter} onChange={(event) => setParentFilter(event.target.value)} placeholder="Filter pages" />}
+          <label>{t("Summary", "Краткое описание")}<textarea value={frontmatter.summary || ""} onChange={(e) => updateField("summary", e.target.value)} readOnly={!fieldsEditable} /></label>
+          <label>{t("Status", "Статус")}<input value={frontmatter.status || ""} onChange={(e) => updateField("status", e.target.value)} readOnly={!fieldsEditable} placeholder={t("alive, active, destroyed...", "жив, активен, уничтожен…")} /></label>
+          <label>{t("Tags", "Метки")}<input value={tags.join(", ")} onChange={(e) => updateField("tags", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
+          <label>{t("Aliases", "Другие имена")}<input value={(frontmatter.aliases || []).join(", ")} onChange={(e) => updateField("aliases", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
+          <label>{t("Parent page", "Родительская страница")}
+            {fieldsEditable && <input type="search" value={parentFilter} onChange={(event) => setParentFilter(event.target.value)} placeholder={t("Filter pages", "Фильтр страниц")} />}
             <select value={frontmatter.parent || ""} onChange={(e) => updateField("parent", e.target.value || undefined)} disabled={!fieldsEditable}>
-            <option value="">— none (top level) —</option>
+            <option value="">{t("None (top level)", "Нет (верхний уровень)")}</option>
             {filteredParentOptions.map((p) => <option key={p.slug} value={p.slug}>{p.frontmatter.name} · {p.frontmatter.category}</option>)}
           </select></label>
+        </div>
+
+        <div className="field-group dossier-fields">
+          <h3>{t("Player identity", "Образ для игроков")}</h3>
+          <label>{t("Player-facing name", "Имя для игроков")}
+            <input value={frontmatter.playerName || ""} maxLength={180} onChange={event => updateField("playerName", event.target.value)} />
+          </label>
+          {frontmatter.playerName?.trim() ? <>
+            <label>{t("Player description", "Описание для игроков")}
+              <textarea rows={4} value={frontmatter.playerDescription || ""} maxLength={2000} onChange={event => updateField("playerDescription", event.target.value)} />
+            </label>
+            <small>{t("Players see only this name, description, category and published portrait. Check the image and filename for spoilers.",
+              "Игрокам доступны только это имя, описание, категория и опубликованный портрет. Проверьте, не раскрывают ли изображение и имя файла тайну.")}</small>
+          </> : <small>{t("Enter a different name to conceal the real identity and article text. Leave blank to show the published page.",
+            "Укажите другое имя, чтобы скрыть настоящую личность и текст статьи. Без него игрокам доступна опубликованная страница.")}</small>}
+        </div>
+
+        <div className="field-group">
+          <h3>{t("Visibility", "Видимость")}</h3>
+          <label>{t("Visibility", "Видимость")}<select value={frontmatter.visibility} onChange={(e) => updateField("visibility", e.target.value)} disabled={!fieldsEditable}><option value="gm">{t("GM only", "Только мастеру")}</option><option value="players">{t("Players", "Игрокам")}</option></select></label>
+          <label>{t("Approval", "Согласование")}<select value={frontmatter.approvalStatus} onChange={(e) => updateField("approvalStatus", e.target.value)} disabled={!fieldsEditable}><option value="approved">{t("Approved", "Одобрено")}</option><option value="unapproved">{t("Unapproved", "На проверке")}</option><option value="rejected">{t("Rejected", "Отклонено")}</option></select></label>
+          <label className="check"><input type="checkbox" checked={Boolean(frontmatter.knownToPlayers)} onChange={(e) => updateField("knownToPlayers", e.target.checked)} disabled={!fieldsEditable} />{t("Known to players", "Известно игрокам")}</label>
+          {members.length > 0 && (
+            <label>{t("Assigned to", "Исполнитель")}
+              <select value={frontmatter.assignee || ""} onChange={(e) => updateField("assignee", e.target.value || undefined)} disabled={!fieldsEditable}>
+                <option value="">{t("Unassigned", "Не назначено")}</option>
+                {members.map((m) => <option key={m.email} value={m.email}>{m.name} ({m.role})</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+
+        <div className="field-group dossier-fields">
+          <h3>{isCharacterOrNpc ? t("Portrait", "Портрет") : t("Cover", "Обложка")}</h3>
+          {isCharacterOrNpc && <Portrait campaignId={campaign.id} page={{ ...page, frontmatter, content }} small />}
+          <label>{t("Campaign images", "Изображения кампании")}
+            <select value={selectedImage?.path || ""} onChange={event => {
+              const value = event.target.value;
+              setFrontmatter((current: WikiPage["frontmatter"]) => ({
+                ...current, cover: value || undefined, coverDisplay: isCharacterOrNpc ? "portrait" : "auto"
+              }));
+            }}>
+              <option value="">{t("No selection", "Не выбрано")}</option>
+              {images.map(item => <option key={item.path} value={item.path}>
+                {portraitPath(item.path)} · {item.playerVisible ? t("Published", "Доступно игрокам") : t("GM only", "Только мастеру")}
+              </option>)}
+            </select>
+          </label>
+          <small>{t("Select a file uploaded under Wiki → Media. Choosing it here does not publish it to players.",
+            "Выберите файл из раздела «Вики → Медиа». Для доступа игроков его нужно опубликовать отдельно.")}</small>
+          <label>{t("Primary image", "Основное изображение")}<input value={frontmatter.cover || ""} onChange={(e) => updateField("cover", e.target.value || undefined)} readOnly={!fieldsEditable} placeholder="wiki/media/portrait.jpg" /></label>
+          <label>{t("Image placement", "Положение изображения")}
+            <select value={frontmatter.coverDisplay || "auto"} onChange={(event) => updateField("coverDisplay", event.target.value)} disabled={!fieldsEditable}>
+              <option value="auto">{t("Automatic (reuse article image)", "Автоматически")}</option>
+              <option value="portrait">{t("Sidebar image", "Портрет")}</option>
+              <option value="banner">{t("Top banner", "Баннер")}</option>
+              <option value="none">{t("Metadata only", "Только в метаданных")}</option>
+            </select>
+          </label>
         </div>
 
         {(categoryProps[frontmatter.category] || []).length > 0 && (
@@ -1622,7 +1797,7 @@ notes: ""
         )}
 
         <div className="field-group">
-          <h3>Inventory</h3>
+          <h3>{t("Inventory", "Инвентарь")}</h3>
           {(frontmatter.inventory || []).map((item: any, i: number) => (
             <div key={i} className="prop-row">
               <input placeholder="Item name" value={item.name || ""} readOnly={!fieldsEditable}
@@ -1638,7 +1813,7 @@ notes: ""
         </div>
 
         <div className="field-group">
-          <h3>Abilities</h3>
+          <h3>{t("Abilities", "Способности")}</h3>
           {(frontmatter.abilities || []).map((item: any, i: number) => (
             <div key={i} className="prop-row">
               <input placeholder="Ability name" value={item.name || ""} readOnly={!fieldsEditable}
@@ -1654,7 +1829,7 @@ notes: ""
         </div>
 
         <div className="field-group">
-          <h3>Resources</h3>
+          <h3>{t("Resources", "Ресурсы")}</h3>
           {(frontmatter.resources || []).map((item: any, i: number) => (
             <div key={i} className="prop-row">
               <input placeholder="Resource name (HP, MP…)" value={item.name || ""} readOnly={!fieldsEditable}
@@ -1671,37 +1846,13 @@ notes: ""
         </div>
 
         <div className="field-group">
-          <h3>Visibility</h3>
-          <label>Visibility<select value={frontmatter.visibility} onChange={(e) => updateField("visibility", e.target.value)} disabled={!fieldsEditable}><option value="gm">GM only</option><option value="players">Players</option></select></label>
-          <label>Approval<select value={frontmatter.approvalStatus} onChange={(e) => updateField("approvalStatus", e.target.value)} disabled={!fieldsEditable}><option value="approved">Approved</option><option value="unapproved">Unapproved</option><option value="rejected">Rejected</option></select></label>
-          <label className="check"><input type="checkbox" checked={Boolean(frontmatter.knownToPlayers)} onChange={(e) => updateField("knownToPlayers", e.target.checked)} disabled={!fieldsEditable} /> Known to players</label>
-          {members.length > 0 && (
-            <label>Assigned to
-              <select value={frontmatter.assignee || ""} onChange={(e) => updateField("assignee", e.target.value || undefined)} disabled={!fieldsEditable}>
-                <option value="">— unassigned —</option>
-                {members.map((m) => <option key={m.email} value={m.email}>{m.name} ({m.role})</option>)}
-              </select>
-            </label>
-          )}
+          <h3>{t("Links", "Ссылки")}</h3>
+          <label>{t("Key links", "Основные ссылки")}<input value={keyLinks.join(", ")} onChange={(e) => updateField("keyLinks", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
+          <label>{t("Foundry link", "Ссылка Foundry")}<input value={frontmatter.foundryLink || ""} onChange={(e) => updateField("foundryLink", e.target.value)} readOnly={!fieldsEditable} placeholder="Actor UUID or scene URL" /></label>
         </div>
 
         <div className="field-group">
-          <h3>Links</h3>
-          <label>Key links<input value={keyLinks.join(", ")} onChange={(e) => updateField("keyLinks", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
-          <label>Primary image<input value={frontmatter.cover || ""} onChange={(e) => updateField("cover", e.target.value || undefined)} readOnly={!fieldsEditable} placeholder="filename.jpg (in /wiki/media) or URL" /></label>
-          <label>Image placement
-            <select value={frontmatter.coverDisplay || "auto"} onChange={(event) => updateField("coverDisplay", event.target.value)} disabled={!fieldsEditable}>
-              <option value="auto">Automatic (reuse article image)</option>
-              <option value="portrait">Sidebar image</option>
-              <option value="banner">Top banner</option>
-              <option value="none">Metadata only</option>
-            </select>
-          </label>
-          <label>Foundry link<input value={frontmatter.foundryLink || ""} onChange={(e) => updateField("foundryLink", e.target.value)} readOnly={!fieldsEditable} placeholder="Actor UUID or scene URL" /></label>
-        </div>
-
-        <div className="field-group">
-          <h3>Relationships</h3>
+          <h3>{t("Relationships", "Связи")}</h3>
           {(frontmatter.relationships || []).map((rel: any, i: number) => (
             <div className="rel-row" key={i}>
               <select value={rel.type || "related-to"} disabled={!fieldsEditable} onChange={(e) => {
@@ -1880,17 +2031,17 @@ notes: ""
             </div>
           );
         })()}
-        <h3>Key links</h3>
+        <h3>{t("Key links", "Основные ссылки")}</h3>
         {keyLinks.map((link: string) => <a key={link} className="nav-link" href={`/campaigns/${campaign.id}/pages/${link}`}>{link}</a>)}
-        <h3>Backlinks</h3>
+        <h3>{t("Backlinks", "Обратные ссылки")}</h3>
         {(page.backlinks || []).map((link) => <a key={link} className="nav-link" href={`/campaigns/${campaign.id}/pages/${link}`}>{link}</a>)}
       </aside>
 
       <section className="editor-panel">
         <div className="editor-toolbar">
-          {canManage && <button type="button" className={mode === "gm" ? "active" : ""} onClick={() => setMode("gm")}>GM preview</button>}
-          <button type="button" className={mode === "player" ? "active" : ""} onClick={() => setMode("player")}>Player preview</button>
-          <button type="button" className={mode === "handout" ? "active" : ""} onClick={() => setMode("handout")}>Handout</button>
+          {canManage && <button type="button" className="active" onClick={() => setMode("gm")}>{t("GM preview", "Мастер")}</button>}
+          <button type="button" onClick={() => setMode("player")}>{t("Player preview", "Игрок")}</button>
+          <button type="button" onClick={() => setMode("handout")}>{t("Handout", "Раздатка")}</button>
           {fieldsEditable && canUseTravellerSheet && <button type="button" onClick={insertTravellerSheetBlock}>Insert character sheet</button>}
           {fieldsEditable && canUseWoDSheet && <button type="button" onClick={insertWoDSheetBlock}>Insert WoD sheet</button>}
           {fieldsEditable && canUseDnDSheet && <button type="button" onClick={insertDnDSheetBlock}>{campaign.gameType === "Pathfinder" ? "Insert Pathfinder sheet" : "Insert D&D sheet"}</button>}
@@ -1900,10 +2051,10 @@ notes: ""
           {fieldsEditable && <button type="button" onClick={() => insertSnippet("```traits\ntitle: Traits & Abilities\ntraits:\n  - name: Trait name\n    value: \"\"\n    description: Optional tooltip\n    type: \"\"\n```\n\n")}>Insert traits</button>}
           {fieldsEditable && <button type="button" onClick={() => insertSnippet("![[Page Name]]\n")}>Embed page</button>}
           {hasPrintableSheet && <button type="button" className="secondary" onClick={() => window.print()} title="Print or save this sheet as PDF"><Printer size={16} aria-hidden="true" /> Print / PDF</button>}
-          {fieldsEditable && <button type="submit" disabled={isSaving}>{isSaving ? "Saving..." : "Save"}</button>}
-          {fieldsEditable && <button type="button" disabled={isSaving} onClick={() => savePage(true)}>{isSaving ? "Saving..." : "Save and finish"}</button>}
-          {canManage && !isEditing && <button type="button" onClick={() => setIsEditing(true)}>Edit page</button>}
-          {canManage && <button type="button" className="danger" disabled={isSaving} onClick={deletePage}>Delete page</button>}
+          {fieldsEditable && <button type="submit" disabled={isSaving}>{isSaving ? t("Saving...", "Сохранение…") : t("Save", "Сохранить")}</button>}
+          {fieldsEditable && <button type="button" disabled={isSaving} onClick={() => savePage(true)}>{isSaving ? t("Saving...", "Сохранение…") : t("Save and finish", "Сохранить и выйти")}</button>}
+          {canManage && !isEditing && <button type="button" onClick={() => setIsEditing(true)}>{t("Edit page", "Редактировать")}</button>}
+          {canManage && <button type="button" className="danger" disabled={isSaving} onClick={deletePage}>{t("Delete page", "Удалить страницу")}</button>}
         </div>
         {message && <p className="toast editor-toast">{message}</p>}
         {coEditors.length > 0 && (
@@ -1915,21 +2066,21 @@ notes: ""
           <div className="insert-toolbar">
             <label>
               Wiki link
-              <input type="search" value={linkFilter} onChange={(event) => setLinkFilter(event.target.value)} placeholder="Filter pages" />
+              <input type="search" value={linkFilter} onChange={(event) => setLinkFilter(event.target.value)} placeholder={t("Filter pages", "Фильтр страниц")} />
               <select defaultValue="" onChange={(event) => { insertWikiLink(event.target.value); event.target.value = ""; }}>
-                <option value="">Insert page link</option>
+                <option value="">{t("Insert page link", "Вставить ссылку")}</option>
                 {filteredLinkPages.map((knownPage) => <option key={knownPage.slug} value={knownPage.frontmatter.name}>{knownPage.frontmatter.name} · {knownPage.frontmatter.category}</option>)}
               </select>
             </label>
             <label>
               Media
-              <input type="search" value={mediaFilter} onChange={(event) => setMediaFilter(event.target.value)} placeholder="Filter media" />
+              <input type="search" value={mediaFilter} onChange={(event) => setMediaFilter(event.target.value)} placeholder={t("Filter media", "Фильтр файлов")} />
               <select defaultValue="" onChange={(event) => { insertMedia(event.target.value); event.target.value = ""; }}>
-                <option value="">Insert media</option>
+                <option value="">{t("Insert media", "Вставить файл")}</option>
                 {filteredInsertMedia.map((item) => <option key={item.path} value={item.path}>{item.name}</option>)}
               </select>
             </label>
-            <button type="button" className="secondary" onClick={() => insertSnippet(":::gm\n{{selection}}\n:::")}>GM Block</button>
+            <button type="button" className="secondary" onClick={() => insertSnippet(":::gm\n{{selection}}\n:::")}>{t("GM Block", "Блок мастера")}</button>
             <button type="button" className="secondary" onClick={() => insertSnippet("[[Page Name|label]]")}>Alias Link</button>
           </div>
         )}
@@ -1983,18 +2134,18 @@ notes: ""
               </ul>
             )}
             <div className="editor-split-toggle" role="tablist" aria-label="Editor view">
-              <button type="button" role="tab" aria-selected={mobilePane === "write"} className={mobilePane === "write" ? "active" : ""} onClick={() => setMobilePane("write")}>Write</button>
-              <button type="button" role="tab" aria-selected={mobilePane === "preview"} className={mobilePane === "preview" ? "active" : ""} onClick={() => setMobilePane("preview")}>Preview</button>
+              <button type="button" role="tab" aria-selected={mobilePane === "write"} className={mobilePane === "write" ? "active" : ""} onClick={() => setMobilePane("write")}>{t("Write", "Текст")}</button>
+              <button type="button" role="tab" aria-selected={mobilePane === "preview"} className={mobilePane === "preview" ? "active" : ""} onClick={() => setMobilePane("preview")}>{t("Preview", "Просмотр")}</button>
             </div>
             <div className="editor-split" data-pane={mobilePane}>
               <textarea ref={textareaRef} value={content} onChange={onContentChange} onKeyDown={onEditorKeyDown} onPaste={onPaste} spellCheck={false} readOnly={!fieldsEditable} />
-              <article className={mode === "handout" ? "preview handout-preview" : "preview"}>
+              <article className="preview">
                 <ArticleContent html={preview} onClick={onPreviewClick} />
               </article>
             </div>
           </div>
         ) : (
-          <article className={mode === "handout" ? "preview page-reader handout-preview" : "preview page-reader"}>
+          <article className="preview page-reader">
             <ArticleContent html={preview} onClick={onPreviewClick} />
           </article>
         )}

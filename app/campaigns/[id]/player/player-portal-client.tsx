@@ -1,5 +1,7 @@
 "use client";
 
+import Dossier, { BoardLink, isPerson, Portrait } from "@/app/components/dossier";
+import { pagePortrait } from "@/lib/portrait";
 import ArticleContent from "@/app/components/article-content";
 
 import { renderArticle } from "@/lib/article";
@@ -134,7 +136,8 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
     };
   }, [pages]);
 
-  const preview = useMemo(() => selectedPage ? renderArticle(selectedPage.content || "", selectedPage.frontmatter, "handout", resolveLink, resolveMedia, resolveInclude) : "", [selectedPage, resolveLink, resolveMedia, resolveInclude]);
+  const preview = useMemo(() => selectedPage ? renderArticle(selectedPage.content || "", selectedPage.frontmatter, "handout", resolveLink, resolveMedia, resolveInclude, undefined,
+    isPerson(selectedPage) ? { portrait: pagePortrait(campaign.id, selectedPage) } : undefined) : "", [campaign.id, selectedPage, resolveLink, resolveMedia, resolveInclude]);
 
   const onPreviewClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
@@ -202,6 +205,7 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
                     window.history.replaceState(null, "", `#${page.slug}`);
                   }}
                 >
+                  {isPerson(page) && <Portrait campaignId={campaign.id} page={page} small />}
                   <strong>{page.frontmatter.name}</strong>
                   <span>{categoryLabels.get(page.frontmatter.category) || categoryLabel(page.frontmatter.category, locale)}</span>
                 </button>
@@ -217,7 +221,16 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
                   <button type="button" className="secondary" onClick={copyHandoutLink}>{t("Copy Link", "Скопировать ссылку")}</button>
                 </div>
                 {articleError && <p role="alert">{t("Could not load article.", "Не удалось загрузить страницу.")}</p>}
-                <ArticleContent html={preview} onClick={onPreviewClick} />
+                {isPerson(selectedPage) ? (
+                  <Dossier campaignId={campaign.id} page={selectedPage}>
+                    <ArticleContent html={preview} onClick={onPreviewClick} />
+                  </Dossier>
+                ) : (
+                  <>
+                    <BoardLink campaignId={campaign.id} slug={selectedPage.slug} />
+                    <ArticleContent html={preview} onClick={onPreviewClick} />
+                  </>
+                )}
               </>
             ) : (
               <p role="status" className="muted">
