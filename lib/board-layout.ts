@@ -23,7 +23,7 @@ export function layout(slugs: string[], positions: Placement[]): Map<string, Pla
     if (sorted.length === 1 && i === 0) return {x: 0, y: 0};
     if (sorted.length === 2 && i < 2) return {x: i * 240 - 120, y: 0};
     if (sorted.length === 5 && i < 5) return i === 0 ? {x: 0, y: 0}
-      : {x: i % 2 ? -212 : 212, y: i < 3 ? -173 : 173};
+      : {x: i % 2 ? -248 : 248, y: i < 3 ? -184 : 184};
     const columns = Math.ceil(Math.sqrt(sorted.length));
     return {x: (i % columns) * 240, y: Math.floor(i / columns) * 218 + (sorted.length === 5 ? 220 : 0)};
   }

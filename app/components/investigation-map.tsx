@@ -181,7 +181,7 @@ export default function InvestigationMap({ campaignId, nodes, cards, entries, po
           const a = pin(selected), b = pin(other);
           const mid = center(a, b);
           const gap = Math.max(Math.abs(a.x-b.x), Math.abs(a.y-b.y));
-          if (gap < 205) return null;
+          if (gap < 245) return null;
           const angle = Math.atan2(b.y-a.y, b.x-a.x) * 180 / Math.PI;
           const tilt = (angle + 270) % 180 - 90;
           return <span key={other} className="case-caption" aria-hidden data-thread={threadColor(entry)}
