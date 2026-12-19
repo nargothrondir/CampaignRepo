@@ -37,3 +37,30 @@ describe("publication", () => {
     expect(() => parsePage("x", "---\nname: A")).toThrow("Unterminated");
   });
 });
+
+describe("masked identities", () => {
+  const id = "person-3f60478b-22c0-41f3-bf46-d3995a460aea";
+  const source = parsePage("secret-slug", [
+    "---", "name: Альбрехт", "aliases: [Князь]", "tags: [Носферату]",
+    "visibility: players", "approvalStatus: approved", "playerName: Тень",
+    "playerDescription: У моста", "playerId: " + id, "cover: wiki/media/secret.jpg",
+    "---", "secret motives"
+  ].join("\n"));
+  it("projects every wiki spelling and custom label without publishing the source address or media name", () => {
+    const links = ["secret-slug", "Альбрехт", "Князь", "Тень", id];
+    const related = parsePage("location", [
+      "---", "name: Мост", "visibility: players", "approvalStatus: approved",
+      "summary: '[[Князь|Альбрехт]]'", "---",
+      ...links.map(key => `[[${key}|Альбрехт]]`)
+    ].join("\n"));
+    const pages = projectPlayerPages([source, related], undefined, new Set(["wiki/media/secret.jpg"]));
+    expect(JSON.stringify(pages)).not.toMatch(/secret|Альбрехт|Князь|Носферату/);
+    expect(pages[0].frontmatter).toMatchObject({ name: "Тень", summary: "У моста", cover: `~portrait/${id}.jpg` });
+    expect(pages[1].content.trim().split("\n")).toEqual(links.map(() => `[[${id}|Тень]]`));
+    expect(projectPlayerPages([source])[0].frontmatter.cover).toBeUndefined();
+  });
+  it("fails closed for missing or ambiguous public IDs", () => {
+    expect(projectPlayerPages([{...source, frontmatter: {...source.frontmatter, playerId: undefined}}])).toEqual([]);
+    expect(() => projectPlayerPages([source, {...source, slug: "other"}])).toThrow("Ambiguous");
+  });
+});
