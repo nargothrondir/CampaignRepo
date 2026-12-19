@@ -12,13 +12,8 @@ const isBroken = (html: string) =>
   /(sheet|scsheet|tsheet)-error/.test(html) || /&lt;(\/)?(div|section)/.test(html) || html.includes("<pre>");
 
 describe("demo data", () => {
-  it("renders every game's demo pages without sheet errors or markdown mangling", () => {
-    const broken: string[] = [];
-    for (const game of gameTypes) {
-      for (const { page, html } of renderedPages(game)) {
-        if (isBroken(html)) broken.push(`${game} / ${page.slug}`);
-      }
-    }
+  it.each(gameTypes)("%s demo pages render without sheet errors or markdown mangling", (game) => {
+    const broken = renderedPages(game).filter(({ html }) => isBroken(html)).map(({ page }) => page.slug);
     expect(broken).toEqual([]);
   });
 
