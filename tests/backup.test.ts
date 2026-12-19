@@ -31,7 +31,9 @@ it.skipIf(!available).each([1, 2])("round-trips schema %i with the WAL snapshot,
     db.prepare("INSERT INTO campaigns(userId,name,owner,repo,gameType,storageBackend,localPath) VALUES(1,'Test','local',?,'Custom','local',?)").run(id,folder);
     db.exec("INSERT INTO campaign_page_cache(campaignId,slug,sha,pageJson,dirty) VALUES(1,'pending','abc','{}',1)");
     if (version === 1) db.exec("DROP TABLE investigation_events; PRAGMA user_version = 1");
-    else db.exec(`INSERT INTO investigation_events VALUES (1,1,1,'entry',3,1,'Writer','create','{"text":"clue"}')`);
+    else db.exec(`INSERT INTO investigation_events VALUES
+      (1,1,1,'entry',3,1,'Writer','create','{"text":"clue"}'),
+      (2,1,1,'layout:entity:abc',4,1,'Writer','create','{"x":-20,"y":40,"updatedAt":"2026-01-01T12:00:00Z"}')`);
     expect(spawnSync("age-keygen",["-o",key]).status).toBe(0);
     const recipient = spawnSync("age-keygen",["-y",key],{encoding:"utf8"}).stdout.trim();
     const run = (command:string) => spawnSync(process.execPath,["scripts/backup.mjs",command,command === "backup" ? recipient : key,archive],
@@ -45,8 +47,8 @@ it.skipIf(!available).each([1, 2])("round-trips schema %i with the WAL snapshot,
     try {
       expect(copy.pragma("user_version",{simple:true})).toBe(version);
       migrate(copy);
-      expect(copy.prepare("SELECT actor,snapshot FROM investigation_events").all())
-        .toEqual(version === 1 ? [] : [{actor:"Writer",snapshot:'{"text":"clue"}'}]);
+      expect(copy.prepare("SELECT * FROM investigation_events ORDER BY seq").all())
+        .toEqual(version === 1 ? [] : db.prepare("SELECT * FROM investigation_events ORDER BY seq").all());
       const moved = path.join(dest.CAMPAIGNREPO_ROOT,id);
       expect(copy.prepare("SELECT localPath FROM campaigns").get()).toEqual({localPath:moved});
       expect(copy.prepare("SELECT dirty FROM campaign_page_cache").get()).toEqual({dirty:1});

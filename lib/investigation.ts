@@ -1,25 +1,33 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
+import { cleanTag, tagKey } from "@/lib/board-tags";
 
 const slug = z.string().min(1).max(255).regex(/^[^/\\\0]+$/);
 const integer = z.number().int().positive();
+const coordinate = z.number().int().min(-100000).max(100000);
+const move = z.strictObject({
+  action: z.literal("move"), source: slug, x: coordinate, y: coordinate, revision: z.number().int().nonnegative()
+});
 const fields = {
   source: slug, target: slug.optional(),
+  color: z.enum(["red", "amber", "green", "blue", "violet"]).optional(),
   kind: z.enum(["note", "theory", "clue"]),
   text: z.string().trim().max(2000).default(""),
-  tags: z.array(z.string().trim().min(1).max(32)).max(8),
+  tags: z.array(z.string().transform(cleanTag).pipe(z.string().min(1).max(32).regex(/^[^,\x00-\x1f]+$/))).max(8),
   audience: z.enum(["all", "author", "selected"]),
   recipients: z.array(integer).max(100)
 };
 const create = z.strictObject(fields);
 const remove = z.strictObject({id: z.uuid(), revision: integer});
 const update = create.extend(remove.shape);
-export const commands = { POST: create, PUT: update, DELETE: remove };
+export const commands = { POST: z.union([create, move]), PUT: update, DELETE: remove };
 
-export type Command = z.infer<typeof create | typeof update | typeof remove>;
+export type Command = z.infer<typeof move | typeof create | typeof update | typeof remove>;
 type Entry = z.infer<typeof update> & { authorId: number; author: string; updatedAt: string; updatedBy: string };
-type Row = { action: "create" | "update" | "delete"; actor: string; actorId: number; snapshot: string };
+type Position = { source: string; x: number; y: number; revision: number };
+type Placement = Pick<Position, "x" | "y"> & { updatedAt: string };
+type Row = { entryId: string; revision: number; action: "create" | "update" | "delete"; actor: string; actorId: number; snapshot: string };
 type Member = { id: number; name: string; role: "owner" | "gm" | "player" };
 type View = { campaignId: number; viewer: Member; members: Member[]; manager: boolean; publicId: Map<string, string>; sourceId: Map<string, string> };
 
@@ -57,36 +65,62 @@ function project(view: View, row: Row): Entry | undefined {
   }
 }
 
+// Position records share the append-only v2 journal and its ordering. Their
+// internal keys cannot collide with note UUIDs. Keep the storage key out of
+// the payload and omit "source" there so older readers safely skip these rows.
+const layoutPrefix = "layout:";
+function activity(view: View, row: Row) {
+  const meta = { id: row.revision, actor: row.actor, actorId: row.actorId };
+  if (row.entryId.startsWith(layoutPrefix)) {
+    const source = view.publicId.get(row.entryId.slice(layoutPrefix.length));
+    if (!source) return;
+    const { x, y, updatedAt } = JSON.parse(row.snapshot) as Placement;
+    return { ...meta, action: "move" as const, at: updatedAt, entry: { source, x, y } };
+  }
+  const entry = project(view, row);
+  if (entry) return { ...meta, entryId: entry.id, action: row.action, at: entry.updatedAt, entry };
+}
+
 export function readBoard(view: View) {
   const db = getDb();
   const entries: Entry[] = [];
+  const positions: Position[] = [];
   const readable = new Set<string>();
   const current = db.prepare(`
-    SELECT action, actor, actorId, snapshot FROM investigation_events
+    SELECT entryId, revision, action, actor, actorId, snapshot FROM investigation_events
     WHERE seq IN (SELECT MAX(seq) FROM investigation_events WHERE campaignId=? GROUP BY entryId)
     ORDER BY seq DESC
   `);
   for (const row of current.iterate(view.campaignId) as Iterable<Row>) {
-    const entry = project(view, row);
-    if (!entry) continue;
-    readable.add(entry.id);
-    if (row.action !== "delete") entries.push(entry);
+    const event = activity(view, row);
+    if (!event) continue;
+    readable.add(row.entryId);
+    if (event.action === "move") positions.push({ ...event.entry, revision: event.id });
+    else if (event.action !== "delete") entries.push(event.entry);
   }
   // Check both the live audience and each historical snapshot. Do not expose
   // sequential event IDs, counts or gaps for restricted changes.
   const history = [];
   const events = db.prepare(`
-    SELECT action, actor, actorId, snapshot FROM investigation_events
+    SELECT entryId, revision, action, actor, actorId, snapshot FROM investigation_events
     WHERE campaignId=? AND entryId IN (SELECT value FROM json_each(?)) ORDER BY seq DESC
   `);
   for (const row of events.iterate(view.campaignId, JSON.stringify([...readable])) as Iterable<Row>) {
-    const entry = project(view, row);
-    if (!entry) continue;
-    history.push({id: entry.revision, entryId: entry.id, actor: row.actor, actorId: row.actorId, action: row.action, at: entry.updatedAt, entry});
+    const event = activity(view, row);
+    if (!event) continue;
+    history.push(event);
     if (history.length === 100) break;
   }
   const members = view.members.filter(m => m.role === "player").map(({id, name}) => ({id, name}));
-  return {viewerId: view.viewer.id, manager: view.manager, members, entries, history};
+  return {viewerId: view.viewer.id, manager: view.manager, members, entries, positions, history};
+}
+
+function append(view: View, id: string, action: Row["action"], revision: number, snapshot: Entry | Placement) {
+  const { campaignId, viewer } = view;
+  getDb().prepare(`
+    INSERT INTO investigation_events(campaignId,originalCampaignId,entryId,revision,actorId,actor,action,snapshot)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(campaignId, campaignId, id, revision, viewer.id, viewer.name, action, JSON.stringify(snapshot));
 }
 
 // Called inside BEGIN IMMEDIATE. Compare revisions before inserting the only
@@ -94,10 +128,23 @@ export function readBoard(view: View) {
 export function changeBoard(view: View, command: Command): 200 | 400 | 404 | 409 {
   const db = getDb();
   const { viewer, campaignId } = view;
+  const revision = randomBytes(6).readUIntBE(0, 6) + 1;
+  const updatedAt = new Date().toISOString();
+  if ("action" in command) {
+    const source = view.sourceId.get(command.source);
+    if (!source) return 400;
+    const id = layoutPrefix + source;
+    const last = db.prepare(`
+      SELECT revision FROM investigation_events WHERE campaignId=? AND entryId=? ORDER BY seq DESC LIMIT 1
+    `).get(campaignId, id) as { revision: number } | undefined;
+    if ((last?.revision ?? 0) !== command.revision) return 409;
+    append(view, id, last ? "update" : "create", revision, { x: command.x, y: command.y, updatedAt });
+    return 200;
+  }
   let previous: Entry | undefined;
   if ("id" in command) {
     const row = db.prepare(`
-      SELECT action, actor, actorId, snapshot FROM investigation_events
+      SELECT entryId, revision, action, actor, actorId, snapshot FROM investigation_events
       WHERE campaignId=? AND entryId=? ORDER BY seq DESC LIMIT 1
     `).get(campaignId, command.id) as Row | undefined;
     if (!row || row.action === "delete") return 404;
@@ -110,8 +157,8 @@ export function changeBoard(view: View, command: Command): 200 | 400 | 404 | 409
   if (!content) return 404;
   if ("source" in command) {
     const {source, target, text, tags, recipients, audience} = command;
-    if (target === source || !(text || tags.length || target)) return 400;
-    if (new Set(tags).size !== tags.length || new Set(recipients).size !== recipients.length) return 400;
+    if (target === source || (command.color && !target) || !(text || tags.length || target)) return 400;
+    if (new Set(tags.map(tagKey)).size !== tags.length || new Set(recipients).size !== recipients.length) return 400;
     if ((audience === "selected") !== (recipients.length > 0)) return 400;
     if (recipients.some(id => id === authorId || !view.members.some(m => m.id === id && m.role === "player"))) return 400;
   }
@@ -121,11 +168,8 @@ export function changeBoard(view: View, command: Command): 200 | 400 | 404 | 409
   const action = !previous ? "create" : "source" in command ? "update" : "delete";
   const entry: Entry = {
     ...content, source, target, id: previous?.id ?? randomUUID(), authorId, author: previous?.author ?? viewer.name,
-    revision: randomBytes(6).readUIntBE(0, 6) + 1, updatedAt: new Date().toISOString(), updatedBy: viewer.name
+    revision, updatedAt, updatedBy: viewer.name
   };
-  db.prepare(`
-    INSERT INTO investigation_events(campaignId,originalCampaignId,entryId,revision,actorId,actor,action,snapshot)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(campaignId, campaignId, entry.id, entry.revision, viewer.id, viewer.name, action, JSON.stringify(entry));
+  append(view, entry.id, action, revision, entry);
   return 200;
 }

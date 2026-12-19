@@ -145,3 +145,83 @@ it("allows standalone tags and relationships and filters before limiting the act
   expect(JSON.stringify(selected)).not.toContain("private");
   expect(db.prepare("SELECT count(*) AS n FROM investigation_events").get()).toEqual({n:103});
 });
+
+const move = { action: "move", source: "entity1", x: -350, y: 210, revision: 0 };
+
+it("persists one shared location per campaign and card and orders moves alongside accessible evidence", async () => {
+  await call(1,"POST",move);
+  const first = await call(2);
+  expect(first.entries).toEqual([]);
+  const revision = first.positions[0].revision;
+  expect(revision).toBeGreaterThan(0);
+  expect(first.positions).toEqual([{source:"entity1",x:-350,y:210,revision}]);
+  expect(first.history[0]).toMatchObject({
+    action:"move",actor:"Alice",actorId:1,id:revision,entry:{source:"entity1",x:-350,y:210}
+  });
+  expect(Date.parse(first.history[0].at)).toBeGreaterThan(0);
+  expect(JSON.stringify(first)).not.toMatch(/Secret|layout:/);
+  expect(await call(1,"GET",undefined,200,2)).toMatchObject({positions:[],history:[]});
+  await call(1,"POST",{...move,revision},409,2);
+  await call(1,"POST",{...move,source:"entity2",revision},409);
+
+  // A second player may move the same pin using its current revision.
+  await call(1,"POST",base);
+  await call(2,"POST",{...move,x:10,revision});
+  await call(3,"POST",{...move,x:5,revision},409);
+  await call(4,"POST",move,409);
+  const after = await call(5);
+  expect(after.positions).toHaveLength(1);
+  expect(after.positions[0]).toMatchObject({source:"entity1",x:10,y:210});
+  expect(after.positions[0].revision).not.toBe(revision);
+  expect(after.history.map((row:{action:string})=>row.action)).toEqual(["move","create","move"]);
+  expect(after.history[0].actor).toBe("#2");
+  expect((await call(3)).history.map((row:{action:string})=>row.action)).toEqual(["move","move"]);
+});
+
+it("validates coordinates and current access, projects renames and suppresses hidden locations including history", async () => {
+  for (const override of [
+    {source:"SecretName"}, {x:100001}, {y:-100001}, {x:0.5}, {x:"0"}, {revision:-1},
+    {revision:undefined}, {actor:"GM"}, {target:"entity2"}, {action:"delete"}
+  ]) await call(1,"POST",{...move,...override},400);
+  await call(1,"POST",move,409,1,3);
+  await call(1,"PUT",move,400);
+  await call(6,"POST",move,404);
+  expect((await call(4)).history).toEqual([]);
+  await call(4,"POST",move);
+  state.published.set("SecretName","masked");
+  const projected = await call(3);
+  expect(projected.positions[0].source).toBe("masked");
+  expect(projected.history[0].entry.source).toBe("masked");
+  expect(JSON.stringify(projected)).not.toMatch(/Secret|entity1|layout:/);
+  await call(3,"POST",move,400);
+  state.published.delete("SecretName");
+  for (const viewer of [1,4,5]) {
+    expect(await call(viewer)).toMatchObject({positions:[],history:[]});
+  }
+  state.beforeReturn = () => { db.exec("DELETE FROM campaign_memberships WHERE userId=3 AND campaignId=1"); };
+  await call(3,"POST",{...move,source:"entity2"},404);
+});
+
+it("keeps the previous layout and history on an interrupted write", async () => {
+  await call(5,"POST",move);
+  const before = await call(1);
+  db.exec("CREATE TEMP TRIGGER interrupt_move BEFORE INSERT ON investigation_events BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+  try {
+    await call(1,"POST",{...move,x:99,revision:before.positions[0].revision},503);
+    expect(await call(1)).toEqual(before);
+  } finally { db.exec("DROP TRIGGER interrupt_move"); }
+});
+
+it("shares normalized tags and thread colors only with authorized readers", async () => {
+  for (const override of [
+    {target:undefined,color:"red"}, {color:"invisible"}, {tags:["# "]}, {tags:["a,b"]},
+    {tags:["Алиби","#алиби"]}, {tags:["Ночь   в городе","#Ночь в городе"]}, {tags:["Й","И\u0306"]}
+  ]) await call(1,"POST",{...base,...override},400);
+  await call(1,"POST",{...base,color:"violet",tags:[" # Ночь   в  городе ","#Алиби"]});
+  const selected = await call(2);
+  const {id,revision} = selected.entries[0];
+  expect(selected.entries[0]).toMatchObject({color:"violet",tags:["Ночь в городе","Алиби"]});
+  await call(1,"PUT",{...base,id,revision,color:"green"});
+  expect((await call(2)).history.map((row:{entry:{color:string}})=>row.entry.color)).toEqual(["green","violet"]);
+  expect(JSON.stringify(await call(3))).not.toMatch(/green|violet|Алиби|Ночь/);
+});
