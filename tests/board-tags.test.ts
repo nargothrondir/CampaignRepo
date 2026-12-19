@@ -3,7 +3,7 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import BoardTagEditor from "@/app/components/board-tag-editor";
+import BoardTagEditor, { PageTagEditor } from "@/app/components/board-tag-editor";
 import { UiProvider } from "@/app/components/ui-preferences";
 import { cleanTag, parseTags, tagKey } from "@/lib/board-tags";
 
@@ -110,4 +110,24 @@ it("accepts multiline tags and rejects an oversized paste without dropping the o
   expect(input.readOnly).toBe(true);
   key("Backspace");
   expect(input.readOnly).toBe(false);
+});
+
+it("preserves legacy page tags with commas while accepting multiple new tags and the final partial input", () => {
+  const legacy = ["old, name", "#Another", "x".repeat(40), ...Array.from("abcdefg")];
+  let saved = legacy;
+  function PageForm() {
+    const [value, onChange] = useState(legacy);
+    saved = value;
+    return createElement(PageTagEditor, {value, onChange, suggestions: ["Двор"]});
+  }
+  act(() => root.render(createElement(UiProvider, {
+    locale: "ru", appearance: "light", children: createElement(PageForm)
+  })));
+  input = host.querySelector("input[name=tags]")!;
+  fill("Свидетель");
+  key("Enter");
+  fill("another, место");
+  expect(saved).toEqual([...legacy, "Свидетель", "место"]);
+  key("Enter");
+  expect(host.querySelectorAll(".board-tag-chips button")).toHaveLength(legacy.length + 2);
 });

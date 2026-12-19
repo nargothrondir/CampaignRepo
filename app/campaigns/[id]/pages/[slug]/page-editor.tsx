@@ -1,5 +1,6 @@
 "use client";
 
+import { PageTagEditor } from "@/app/components/board-tag-editor";
 import Dossier, { BoardLink, isPerson, Portrait } from "@/app/components/dossier";
 import { usePreferences } from "@/app/components/ui-preferences";
 import { pagePortrait, portraitPath } from "@/lib/portrait";
@@ -231,6 +232,7 @@ function ManagerEditor({ campaign, slug, categories }: EditorProps) {
   const [content, setContent] = useState("");
   const [frontmatter, setFrontmatter] = useState<any>({});
   const [knownPages, setKnownPages] = useState<WikiPage[]>([]);
+  const tagSuggestions = useMemo(() => knownPages.flatMap(p => p.frontmatter.tags ?? []), [knownPages]);
   const [media, setMedia] = useState<CampaignMedia[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canManage = campaign.role === "owner" || campaign.role === "gm";
@@ -1615,7 +1617,8 @@ notes: ""
           </select></label>
           <label>{t("Summary", "Краткое описание")}<textarea value={frontmatter.summary || ""} onChange={(e) => updateField("summary", e.target.value)} readOnly={!fieldsEditable} /></label>
           <label>{t("Status", "Статус")}<input value={frontmatter.status || ""} onChange={(e) => updateField("status", e.target.value)} readOnly={!fieldsEditable} placeholder={t("alive, active, destroyed...", "жив, активен, уничтожен…")} /></label>
-          <label>{t("Tags", "Метки")}<input value={tags.join(", ")} onChange={(e) => updateField("tags", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
+          {fieldsEditable ? <PageTagEditor value={tags} suggestions={tagSuggestions} onChange={values => updateField("tags", values)} />
+            : <label>{t("Tags", "Метки")}<input value={tags.join(", ")} readOnly /></label>}
           <label>{t("Aliases", "Другие имена")}<input value={(frontmatter.aliases || []).join(", ")} onChange={(e) => updateField("aliases", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} readOnly={!fieldsEditable} /></label>
           <label>{t("Parent page", "Родительская страница")}
             {fieldsEditable && <input type="search" value={parentFilter} onChange={(event) => setParentFilter(event.target.value)} placeholder={t("Filter pages", "Фильтр страниц")} />}
