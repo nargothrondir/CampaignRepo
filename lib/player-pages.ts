@@ -190,6 +190,13 @@ export async function readPublicationSnapshot(storage: StorageAdapter, campaignI
     if (path) blocked.add(path);
     if (!restricted.has(slug)) pages.push(page);
   }
+  // A GM may paste a virtual player portrait as a cover. Its restriction
+  // must follow the backing file through either media route.
+  for (const {frontmatter: fm} of pages) {
+    if (!fm.playerId || !blocked.has(`wiki/media/~portrait/${fm.playerId}.jpg`)) continue;
+    const cover = portraitPath(fm.cover);
+    if (cover) blocked.add("wiki/media/" + cover);
+  }
   return { pages, blocked };
 }
 

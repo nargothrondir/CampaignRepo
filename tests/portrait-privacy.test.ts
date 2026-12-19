@@ -118,3 +118,12 @@ it("loads omitted remote bodies by revision before allowing player images", asyn
   vi.mocked(storage.getTextFile).mockResolvedValueOnce({sha:"changed", text:page(false)});
   await expect(readPublicationSnapshot(storage, 1)).rejects.toThrow("Inconsistent");
 });
+
+it("resolves a hidden portrait pasted from a virtual player link", async () => {
+  put("wiki/pages/rumor.md", [
+    "---", "name: Rumor", "cover: /campaign-media/1/" + alias, "hidePortraitFromPlayers: true", "---"
+  ].join("\n"));
+  expect((await read(alias)).status).toBe(404);
+  expect((await read(real)).status).toBe(404);
+  expect((await project())[0].frontmatter.cover).toBeUndefined();
+});
