@@ -4,7 +4,7 @@
   overflow-wrap: anywhere;
   color: var(--text-primary);
 }
-.case-board :is(button:not(.case-pin), .case-tools, footer, .case-pager, .case-tags, .case-record header) {
+.case-board :is(button:not(.case-pin), footer, .case-pager, .case-tags, .case-record header) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -17,7 +17,7 @@
   border-color: var(--gold);
 }
 .case-board .case-primary:hover { background: var(--gold-bright); }
-.case-tools { margin-bottom: 14px; }
+.case-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
 .case-tools label {
   display: flex;
   align-items: center;
@@ -74,6 +74,13 @@
 [data-thread="amber"] { --thread: light-dark(#b46805, #ffbc52); }
 [data-thread="violet"] { --thread: light-dark(#8246bf, #c496ff); }
 .case-threads line { stroke: var(--thread); stroke-width: 2.6px; stroke-linecap: round; filter: drop-shadow(1px 2px 1px #20101745); }
+.case-caption {
+  position: absolute; pointer-events: none; text-align: center; max-width: 88px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-radius: 4px; padding: 3px 7px; font-size: 12px; color: var(--text-primary);
+  border-bottom: 2px solid var(--thread); box-shadow: 0 2px 4px #23181833;
+  background: var(--bg-elevated);
+}
 .case-board .case-pin {
   position: absolute;
   display: grid;
@@ -212,7 +219,7 @@
 }
 
 @container (max-width: 460px) {
-  .case-tools { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .case-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .case-tools label { grid-column: 1 / -1; min-width: 0; }
   .case-tools select { min-width: 0; }
   .case-tools button { justify-content: center; }

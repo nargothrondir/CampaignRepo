@@ -149,6 +149,13 @@ export default function InvestigationMap({ campaignId, nodes, cards, entries, po
 
   const pairs = new Map<string, number>();
   const links = entries.filter(e => e.target);
+  // Annotate only the selected card's threads. Use the latest visible label
+  // on parallel threads and keep the other records available in the notebook.
+  const captions = new Map<string, Thread>();
+  if (camera.zoom >= .8) for (const e of links) {
+    const other = e.source === selected ? e.target : e.target === selected ? e.source : undefined;
+    if (other && e.tags.length && !captions.has(other)) captions.set(other, e);
+  }
   const zoomIn = t("Zoom in", "Приблизить"), zoomOut = t("Zoom out", "Отдалить");
   const fit = t("Fit cards", "Уместить карточки"), focus = t("Center selected card", "В центр выбранную карточку");
   const hint = t("Drag a card or use arrow keys to move it for everyone. Drag the background to pan.",
@@ -170,6 +177,18 @@ export default function InvestigationMap({ campaignId, nodes, cards, entries, po
             return <line key={e.id} data-thread={threadColor(e)} x1={a.x+dx} y1={a.y+dy} x2={b.x+dx} y2={b.y+dy} />;
           })}
         </svg>
+        {Array.from(captions, ([other, entry]) => {
+          const a = pin(selected), b = pin(other);
+          const mid = center(a, b);
+          const gap = Math.max(Math.abs(a.x-b.x), Math.abs(a.y-b.y));
+          if (gap < 205) return null;
+          const angle = Math.atan2(b.y-a.y, b.x-a.x) * 180 / Math.PI;
+          const tilt = (angle + 270) % 180 - 90;
+          return <span key={other} className="case-caption" aria-hidden data-thread={threadColor(entry)}
+            style={{left:mid.x,top:mid.y,transform:"translate(-50%, -50%) rotate(" + tilt + "deg)"}}>
+            {entry.tags[0]}
+          </span>;
+        })}
         {cards.map(n => {
           const p = pin(n.slug);
           const active = selected === n.slug;
@@ -200,7 +219,7 @@ export default function InvestigationMap({ campaignId, nodes, cards, entries, po
     <div className="case-pager">
       <span title={hint} role="status"><Move size={15}/>{saving ? t("Saving…","Сохранение…") : t("Shared layout", "Общая раскладка")}</span>
       <button type="button" title={zoomOut} aria-label={zoomOut} onClick={() => setView({...camera,zoom:scale(camera.zoom/1.25)})}><Minus size={16}/></button>
-      <output>{Math.round(camera.zoom * 100)}%</output>
+      <output>{camera.zoom < .01 ? "<1" : Math.round(camera.zoom * 100)}%</output>
       <button type="button" title={zoomIn} aria-label={zoomIn} onClick={() => setView({...camera,zoom:scale(camera.zoom*1.25)})}><Plus size={16}/></button>
       <button type="button" title={focus} aria-label={focus} onClick={() => {const p = pin(selected); setView({x:p.x,y:p.y,zoom:1});}}><Focus size={16}/></button>
       <button type="button" title={fit} aria-label={fit} onClick={() => setView(undefined)}><Maximize size={16}/></button>
