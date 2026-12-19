@@ -15,7 +15,7 @@
 
 ## Interface work in parallel
 
-[UX01–UX04](docs/ux.md) covers the walkthrough, RU/EN preferences, light and dark appearance and role-aware navigation. The preview runs separately from P0 acceptance.
+[UX01–UX06](docs/ux.md) covers RU/EN, themes, role-aware navigation, portrait dossiers, masked identities and a shared investigation board with saved positions and audience-scoped entries. The preview runs separately from P0 acceptance.
 
 ## Preserved upstream roadmap
 
