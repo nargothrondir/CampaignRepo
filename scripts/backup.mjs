@@ -29,7 +29,10 @@ function checkDatabase(filename, campaignRoot, relocating = false) {
     assert.equal(db.pragma("integrity_check", {simple:true}), "ok");
     assert.deepEqual(db.pragma("foreign_key_check"), []);
     const locals = db.prepare("SELECT id,repo,localPath FROM campaigns WHERE storageBackend='local'").all();
+    const seen = new Set();
     for (const row of locals) {
+      assert(!seen.has(row.repo), "Duplicate campaign root");
+      seen.add(row.repo);
       assert(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.repo));
       const folder = path.join(campaignRoot, row.repo);
       assert(fs.lstatSync(path.join(folder, "wiki")).isDirectory(), "Missing campaign");
@@ -38,7 +41,7 @@ function checkDatabase(filename, campaignRoot, relocating = false) {
     }
     if (relocating) {
       // A restored copy must not resurrect sessions revoked after this backup.
-      db.exec("DELETE FROM sessions; DELETE FROM api_tokens; UPDATE campaign_invites SET revokedAt=CURRENT_TIMESTAMP WHERE acceptedAt IS NULL");
+      db.exec("DELETE FROM sessions; DELETE FROM api_tokens; UPDATE campaign_invites SET revokedAt=CURRENT_TIMESTAMP WHERE acceptedAt IS NULL AND revokedAt IS NULL");
       db.pragma("wal_checkpoint(TRUNCATE)");
     }
   } finally { db.close(); }

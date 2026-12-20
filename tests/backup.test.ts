@@ -38,6 +38,10 @@ it.skipIf(!available).each([1, 2])("round-trips schema %i with the WAL snapshot,
     const recipient = spawnSync("age-keygen",["-y",key],{encoding:"utf8"}).stdout.trim();
     const run = (command:string) => spawnSync(process.execPath,["scripts/backup.mjs",command,command === "backup" ? recipient : key,archive],
       {env:{...process.env,...(command === "backup" ? src : dest)}, encoding:"utf8"});
+    db.prepare("INSERT INTO campaigns(userId,name,owner,repo,gameType,storageBackend,localPath) VALUES(1,'Duplicate','other',?,'Custom','local',?)").run(id,folder);
+    expect(run("backup").stderr).toContain("Duplicate campaign root");
+    expect(fs.existsSync(archive)).toBe(false);
+    db.exec("DELETE FROM campaigns WHERE name='Duplicate'");
     for (const action of ["backup","verify-backup","restore"]) {
       const result = run(action);
       expect(result.status, result.stderr).toBe(0);
