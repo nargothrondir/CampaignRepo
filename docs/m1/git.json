@@ -1,0 +1,1 @@
+{"backup_ms": 36, "restore_verify_ms": [56, 57], "encrypted_bytes": 4326, "bundle_bytes": 2667, "restored_file_bytes": [31662, 31663], "objects": 15, "historical_paths": 9, "head_drift_rejected": true}

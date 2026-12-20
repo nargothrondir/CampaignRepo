@@ -46,6 +46,8 @@ recovery_compose() {
 recovery_compose run --pull never --rm --no-deps -T \
   -v "$BACKUPS:/backup:ro" -v "$IDENTITY:/identity:ro" campaignrepo \
   node scripts/backup.mjs restore /identity /backup/snapshot.age
+# Check restored records, files, access decisions and external heads offline first.
+# Start only on an isolated copy with outbound access blocked. Startup can replay writes.
 recovery_compose up --pull never --detach --wait
 ```
 
@@ -53,7 +55,7 @@ The decoder checks paths, file lengths, SHA-256, SQLite integrity, foreign keys,
 
 ## Changes and upgrades
 
-Back up and rehearse restore before each upgrade. Run the candidate against copies. The Foundation backup CLI requires schema v1 and managed UUID paths. Before upgrading an older installation, stop all writers and make a protected cold copy of the entire database directory including any WAL files, every external campaign directory and the matching software. Verify the copies in isolation. Legacy arbitrary local paths require manual offline relocation to distinct UUID directories and matching database rows. Startup refuses unmanaged paths. Schema v1 disables a remaining known default account and revokes unscoped tokens. Preserve access to a trusted operator. Roll back using the matching pre-upgrade stores and software. Never run an older binary on an upgraded database.
+Back up and rehearse restore before each upgrade. Run the candidate against copies. The backup CLI accepts schema v1 and v2 with managed UUID paths. The M1 CLI also rejects duplicate roots and preserves existing invitation revocation dates. See the [recovery drill](m1/README.md) before using an older CLI. Before upgrading an older installation, stop all writers and make a protected cold copy of the entire database directory including any WAL files, every external campaign directory and the matching software. Verify the copies in isolation. Legacy arbitrary local paths require manual offline relocation to distinct UUID directories and matching database rows. Startup refuses unmanaged paths. Schema v1 disables a remaining known default account and revokes unscoped tokens. Preserve access to a trusted operator. Roll back using the matching pre-upgrade stores and software. Never run an older binary on an upgraded database.
 
 Only edit files externally while the service is stopped and after resolving pending changes. Restart and run Refresh repo or Repair indexes. Owner ZIP and JSON exports contain readable README and wiki content including GM material, with a 64 MiB input limit and 10,000 wiki files. They exclude the AI config, application database and root search manifest. Protect them like private notes. Use encrypted backup for recovery.
 
