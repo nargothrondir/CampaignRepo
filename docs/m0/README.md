@@ -1,6 +1,6 @@
 # M0 · UX06 fallback and functional baseline
 
-**2026-12-20 · local Linux amd64.** The pinned server passed the isolated Docker recreation drill on the owner's laptop. The same host already had the image. Keep the clean-host gate open until the offline instructions pass on a Docker engine without those layers. No permission to switch traffic or write to real campaign stores follows from M0.
+**M0 closed · 2026-12-20 · Linux amd64.** UX06 passed two offline cold boots on fresh Docker engines in separate KVM guests on the owner's laptop. Both runs reproduced the pinned runtime and preserved the synthetic board across container recreation. This establishes fallback availability. Recovery of actual campaign state belongs to M1.
 
 Approved plan · ADR 0002 · [Workflow cases](features.md) · [Page mapping](pages.tsv) · [HTTP registry](routes.md)
 
@@ -41,6 +41,22 @@ The demo used a read-only container, UID and GID 1000, writable Docker volumes a
 
 An initial npm wrapper used Node 26 and skipped two backup tests without age. Only the clean Node 24 rerun counts above. The first container probe expected handler 403 for anonymous access. Middleware returns 401 first, so the assertion was corrected without changing application code. No application regression observed. Neither the full route differential suite nor physical-device, remote-provider or Rust compatibility checks ran. A separate empty Podman store could not start because newuidmap lacked capabilities.
 
+## Clean-host evidence
+
+The original Docker host already held the image. Two further checks used QEMU 11.1.3 with KVM, Linux 7.3.8-4-omarchy, 2 vCPUs and 3072 MiB RAM per guest. Each boot loaded an initramfs containing Docker, Python, the checked archive, [probe](../../scripts/m0-fallback.py) and [runtime reference](runtime.json). No host disk, shared directory, network adapter or host Docker socket was attached. The only network interface was loopback. Each guest mounted a fresh tmpfs at /var/lib before starting its own Docker 29.10.1 daemon with overlayfs.
+
+| Check | Result in both guests |
+|---|---|
+| Before import | Empty /var/lib before daemon start, then 0 images, 0 containers and 0 volumes |
+| Offline load | Archive SHA-256 matched [the pin](archive.sha256). Docker returned the exact image ID in runtime.json. Pulls disabled |
+| First container | UID 1000, live and ready, anonymous access denied, bootstrap and login worked. Created a Cyrillic NPC and moved its card |
+| Replacement container | Same two guest volumes. Position (123, 456) and one history entry survived. Repeating the stale move returned 409 |
+| Storage and exit | SQLite 3.54.1 schema v2, integrity and foreign keys passed. Runtime and license matched. One image, no containers or volumes left. Guest exited successfully |
+
+The first attempt to prepare the guest failed before Docker started because BusyBox needed an absolute path. Both subsequent boots passed. Missing guest OS branding metadata caused harmless Docker warnings. An independent reviewer checked the launch parameters, both serial outputs and the host metadata comparison.
+
+Before and after the second boot, the host inventory matched for all 12 container IDs, image IDs, state, start times, restart counts and mount bindings, plus the volume names and image list. The existing demo stayed healthy with zero restarts. No campaign volume was opened by the test. Persistence here covers container replacement on guest storage, not recovery after loss of the guest or the host disk.
+
 ## Repeat on a clean Docker engine
 
 Keep the offline directory private, outside Git. It contains the image and source history only. Copy it and this M0 checkout to the test host. Use Bash with Python 3.11+, Docker and Git. Verify against the tracked checksums before loading. The probe allocates and cleans up its own anonymous volumes. It never uses a demo name, port or deployment volume. Compare its stdout with runtime.json.
@@ -52,6 +68,10 @@ SUMS="$PWD/docs/m0/archive.sha256"
 (cd "$D" && sha256sum -c "$SUMS")
 git bundle verify "$D/ux06.bundle"
 python3 scripts/m0-verify.py "$D/ux06-amd64.tar.gz"
+# Run only inside a disposable guest with its own empty local Docker store.
+test "$(docker info --format '{{.Images}}/{{.Containers}}')" = 0/0
+volumes=$(docker volume ls -q)
+test -z "$volumes"
 docker image load --input "$D/ux06-amd64.tar.gz"
 python3 scripts/m0-fallback.py | diff -u docs/m0/runtime.json -
 ```
