@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { getCampaignRowById } from "@/lib/db";
 import { getStorageAdapter } from "@/lib/storage";
 import { rebuildSearchIndex } from "@/lib/search";
@@ -12,6 +13,7 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 /** Run one overdue job. Exported for tests; the sweep calls it per row. */
 export async function runPendingJob(job: PendingJob): Promise<boolean> {
+  if (isReadOnly()) return false;
   const campaign = getCampaignRowById(job.campaignId);
   if (!campaign) {
     clearPendingJob(job.campaignId, job.kind);
@@ -34,6 +36,7 @@ export async function runPendingJob(job: PendingJob): Promise<boolean> {
  * a minute per process and never blocks the caller.
  */
 export function sweepPendingJobs() {
+  if (isReadOnly()) return;
   const now = Date.now();
   if (now - lastSweepAt < SWEEP_INTERVAL_MS) return;
   lastSweepAt = now;

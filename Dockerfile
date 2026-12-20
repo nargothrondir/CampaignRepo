@@ -53,7 +53,10 @@ cat > /usr/local/bin/start-campaignrepo <<'SH'
 set -eu
 umask 077
 for dir in /app/data /app/campaigns; do
-  if ! grep -q " $dir " /proc/self/mountinfo || [ ! -w "$dir" ]; then
+  if [ "${CAMPAIGNREPO_READ_ONLY:-0}" = 1 ]; then
+    awk -v dir="$dir" '$5 == dir && $6 ~ /^ro(,|$)/ {found=1} END {exit !found}' /proc/self/mountinfo ||
+      { echo "Read-only mount required at $dir" >&2; exit 1; }
+  elif ! grep -q " $dir " /proc/self/mountinfo || [ ! -w "$dir" ]; then
     echo "A writable persistent mount is required at $dir" >&2
     exit 1
   fi

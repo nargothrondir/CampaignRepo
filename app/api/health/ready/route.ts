@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import fs from "node:fs";
 import path from "node:path";
 import { schemaVersion } from "@/lib/migrations";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 export function GET() {
   try {
     const db = getDb();
-    const writable = fs.constants.R_OK | fs.constants.W_OK;
+    const writable = fs.constants.R_OK | (isReadOnly() ? 0 : fs.constants.W_OK);
     fs.accessSync(db.name, writable);
     fs.accessSync(path.dirname(db.name), writable);
     fs.accessSync(campaignRoot(), writable);

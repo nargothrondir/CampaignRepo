@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import type { Campaign, WikiPage } from "@/lib/types";
 import type { StorageAdapter } from "@/lib/storage";
 import { getDb } from "@/lib/db";
@@ -125,6 +126,7 @@ function acknowledge(id: number, slug: string, revision: number, remote: Remote 
 }
 
 export async function flushCampaignSync(storage: StorageAdapter, campaign: Campaign): Promise<SyncResult> {
+  if (isReadOnly()) throw new Error("Read-only maintenance");
   let dirty: Pending[] = [];
   const batch: Pending[] = [];
   const conflicts: string[] = [];
@@ -176,6 +178,7 @@ export async function flushCampaignSync(storage: StorageAdapter, campaign: Campa
 export type ConflictResolution = "local" | "remote";
 
 export async function resolvePageConflict(storage: StorageAdapter, campaign: Campaign, slug: string, resolution: ConflictResolution): Promise<{ ok: boolean; error?: string }> {
+  if (isReadOnly()) throw new Error("Read-only maintenance");
   const find = getDb().prepare("SELECT * FROM page_conflicts WHERE campaignId=? AND slug=?");
   const conflict = find.get(campaign.id, slug) as PageConflict | undefined;
   if (!conflict) return { ok: false, error: "No such conflict." };
@@ -202,6 +205,7 @@ const scheduledSyncs = new Map<number, ReturnType<typeof setTimeout>>();
 
 /** Debounced background flush — the retry path for locally-saved edits. */
 export function scheduleCampaignSync(campaign: Campaign, delayMs = 60_000) {
+  if (isReadOnly()) return;
   const existing = scheduledSyncs.get(campaign.id);
   if (existing) clearTimeout(existing);
   persistPendingJob(campaign.id, "sync", Date.now() + delayMs);

@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import type { Campaign } from "@/lib/types";
 import { getCampaignRepositoryToken } from "@/lib/db";
 
@@ -84,7 +85,7 @@ export function getStorageAdapter(campaign: Campaign, userToken?: string | null)
     const { LocalFolderAdapter } = require("./storage-local") as typeof import("./storage-local");
     return new LocalFolderAdapter(campaignDirectory(campaign.repo), campaign.id);
   }
-  if (process.env.CAMPAIGNREPO_GITHUB !== "1") return null;
+  if (isReadOnly() || process.env.CAMPAIGNREPO_GITHUB !== "1") return null;
   const token = userToken ?? getCampaignRepositoryToken(campaign.id);
   if (!token) return null;
   const { GitHubAdapter } = require("./storage-github") as typeof import("./storage-github");

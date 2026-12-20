@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -27,6 +28,7 @@ export function readVersion(base: string, id?: number) {
 }
 
 async function serialized<T>(base: string, work: () => Promise<T>) {
+  if (isReadOnly()) throw new Error("Read-only maintenance");
   const queue = queues.get(base) ?? { tail: Promise.resolve(), version: 0 };
   queues.set(base, queue);
   const result = queue.tail.then(async () => {

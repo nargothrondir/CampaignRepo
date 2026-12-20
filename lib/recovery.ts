@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import fs from "node:fs";
 import { getDb } from "@/lib/db";
 import { campaignDirectory, campaignRoot, checkedPath } from "@/lib/local-path";
@@ -20,7 +21,15 @@ export async function startRecovery() {
     if (!fs.lstatSync(checkedPath(base, "wiki"), {throwIfNoEntry:false})?.isDirectory()) {
       throw new Error("Missing campaign wiki. Restore the volume before restarting.");
     }
-    await recoverLocal(base, row.id);
+    if (!isReadOnly()) await recoverLocal(base, row.id);
+  }
+  if (isReadOnly()) {
+    if (db.prepare("SELECT 1 FROM write_operations WHERE state <> 'applied' LIMIT 1").get() ||
+        db.prepare("SELECT 1 FROM campaigns WHERE storageBackend IS NOT 'local' LIMIT 1").get() ||
+        db.prepare("SELECT 1 FROM campaign_page_cache WHERE dirty = 1 LIMIT 1").get()) {
+      throw new Error("Maintenance requires drained local campaigns.");
+    }
+    return;
   }
   // An old installation may have crashed after persisting an edit but before
   // scheduling its retry. Preserve existing backoff and conflict decisions.

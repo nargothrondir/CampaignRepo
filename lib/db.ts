@@ -1,5 +1,6 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { mayManageMember } from "@/lib/permissions";
-import { migrate } from "@/lib/migrations";
+import { migrate, schemaVersion } from "@/lib/migrations";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
@@ -12,15 +13,27 @@ const dataDir = path.join(process.cwd(), "data");
 // CAMPAIGNREPO_DB lets tests point at an in-memory (":memory:") database.
 const dbPath = process.env.CAMPAIGNREPO_DB || path.join(dataDir, "campaignrepo.sqlite");
 
-if (dbPath !== ":memory:" && !process.env.CAMPAIGNREPO_DB) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+const reader = isReadOnly();
+if (reader && dbPath === ":memory:") throw new Error("Maintenance requires an existing database.");
+if (!reader && dbPath !== ":memory:" && fs.lstatSync(dbPath + ".maintenance", { throwIfNoEntry: false })) {
+  throw new Error("Writer fenced for maintenance.");
+}
+if (!reader && dbPath !== ":memory:" && !process.env.CAMPAIGNREPO_DB) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
-const db = new Database(dbPath, { timeout: 10000 });
-db.pragma("journal_mode = WAL");
+const db = new Database(dbPath, { timeout: 10000, readonly: reader, fileMustExist: reader });
 db.pragma("busy_timeout = 10000");
 
 db.pragma("foreign_keys = ON");
-db.pragma("synchronous = FULL");
-migrate(db);
+if (reader) {
+  db.pragma("query_only = ON");
+  if (db.pragma("user_version", { simple: true }) !== schemaVersion) {
+    throw new Error("Maintenance snapshot requires the current schema.");
+  }
+} else {
+  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = FULL");
+  migrate(db);
+}
 
 export function getDb() {
   return db;
@@ -100,7 +113,7 @@ export function getUserByApiToken(token: string) {
       AND (t.scope='read' OR (t.scope='write' AND m.role IN ('gm','owner')))`).get(hash) as
     (User & { campaignId: number; scope: "read" | "write" }) | undefined;
   if (!row) return null;
-  db.prepare("UPDATE api_tokens SET lastUsedAt=CURRENT_TIMESTAMP WHERE tokenHash=?").run(hash);
+  if (!reader) db.prepare("UPDATE api_tokens SET lastUsedAt=CURRENT_TIMESTAMP WHERE tokenHash=?").run(hash);
   return { ...publicUser(row)!, campaignId: row.campaignId, scope: row.scope };
 }
 

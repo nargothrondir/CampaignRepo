@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { getDb } from "@/lib/db";
 
 export type PendingJobKind = "rebuild" | "sync";
@@ -35,6 +36,7 @@ export function listCampaignPendingJobs(campaignId: number): PendingJob[] {
 
 /** Keep durable intent until completion; a newer schedule must survive an older run. */
 export async function executePendingJob(job: PendingJob, work: () => Promise<void>): Promise<boolean> {
+  if (isReadOnly()) return false;
   const key = `${job.campaignId}:${job.kind}`;
   if (running.has(key)) return false;
   const row = getDb().prepare("SELECT * FROM pending_jobs WHERE campaignId = ? AND kind = ?").get(job.campaignId, job.kind) as PendingJob | undefined;

@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -114,8 +115,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
   }
   const includeBodies = url.searchParams.get("body") === "1" || url.searchParams.get("full") === "1";
-  const cached = includeBodies ? readPageCache(campaign.id) : await listSnapshotLocalFirst(storage, campaign);
-  const waitForRefresh = cached.pages.length === 0 || url.searchParams.get("refresh") === "wait";
+  const cached = isReadOnly() || includeBodies ? readPageCache(campaign.id) : await listSnapshotLocalFirst(storage, campaign);
+  const waitForRefresh = isReadOnly() || cached.pages.length === 0 || url.searchParams.get("refresh") === "wait";
   let snapshot;
   try {
     snapshot = waitForRefresh ? await refreshPageCache(storage, campaign) : cached;

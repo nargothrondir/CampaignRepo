@@ -1,6 +1,9 @@
 // Offline only. age encrypts the manifest, database snapshot and complete campaign tree.
 // The operator keeps the identity off the application volumes.
 import Database from "better-sqlite3";
+if (!["0", undefined].includes(process.env.CAMPAIGNREPO_READ_ONLY)) {
+  throw new Error("Offline writer disabled during maintenance.");
+}
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";

@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import type { Campaign, WikiPage } from "@/lib/types";
 import { getDb } from "@/lib/db";
 import type { StorageAdapter } from "@/lib/storage";
@@ -100,6 +101,7 @@ export function isRemoteCheckFresh(campaignId: number, windowMs = REMOTE_FRESH_W
  * touch this table.
  */
 export function upsertPageInCache(campaignId: number, page: WikiPage) {
+  if (isReadOnly()) return;
   const db = getDb();
   db.prepare(`
     INSERT INTO campaign_page_cache (campaignId, slug, sha, pageJson, updatedAt)
@@ -237,6 +239,7 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
         return parsePage(slug, file.text, file.sha);
       })
     );
+    if (isReadOnly()) return { pages, refreshedAt: null, refreshError: null, source: "full-refresh" };
     const replace = db.transaction((nextPages: WikiPage[]) => {
       // The listing and any remote text loads yielded to other requests. An
       // acknowledgement, delete or edit since then invalidates this snapshot.
@@ -265,6 +268,7 @@ async function refresh(storage: StorageAdapter, campaign: Campaign): Promise<Pag
     const snapshot = readPageCache(campaign.id);
     return { ...snapshot, source: "full-refresh" };
   } catch (error) {
+    if (isReadOnly()) throw error;
     const message = error instanceof Error ? error.message : "Page refresh failed.";
     db.prepare(`
       INSERT INTO campaign_page_cache_state (campaignId, refreshedAt, refreshError)
@@ -284,6 +288,7 @@ export function refreshPageCache(storage: StorageAdapter, campaign: Campaign) {
 }
 
 export function refreshPageCacheInBackground(storage: StorageAdapter, campaign: Campaign) {
+  if (isReadOnly()) return;
   void refreshPageCache(storage, campaign).catch((error) => {
     console.error(`Could not refresh page cache for campaign ${campaign.id}.`, error);
   });

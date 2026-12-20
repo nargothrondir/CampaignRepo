@@ -1,4 +1,7 @@
 import Database from "better-sqlite3";
+if (!["0", undefined].includes(process.env.CAMPAIGNREPO_READ_ONLY)) {
+  throw new Error("Offline writer disabled during maintenance.");
+}
 import bcrypt from "bcryptjs";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";

@@ -1,10 +1,11 @@
+import { isReadOnly } from "@/lib/maintenance";
 import fs from "node:fs";
 import path from "node:path";
 import { StorageError } from "@/lib/storage";
 
 export function campaignRoot() {
   const root = path.resolve(process.env.CAMPAIGNREPO_ROOT || path.join(process.cwd(), "campaigns"));
-  if (!process.env.CAMPAIGNREPO_ROOT) fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  if (!isReadOnly() && !process.env.CAMPAIGNREPO_ROOT) fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(root).isDirectory() || fs.realpathSync(root) !== root) {
     throw new StorageError("Invalid campaign storage root.", 503);
   }

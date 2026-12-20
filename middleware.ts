@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { NextRequest, NextResponse } from "next/server";
 import { getCampaignRole, getDb } from "@/lib/db";
 import { playerRoute } from "@/lib/permissions";
@@ -11,6 +12,11 @@ function guard(req: NextRequest) {
   if (/%(?:2f|5c|00|25)/i.test(raw)) return deny(400);
   let path: string;
   try { path = decodeURIComponent(raw).replace(/\/$/, "") || "/"; } catch { return deny(400); }
+  if (isReadOnly() && (method !== "GET" && method !== "HEAD" ||
+      /^\/api\/(?:github|mcp|tokens|auth\/oauth)(?:\/|$)/i.test(path))) {
+    return NextResponse.json({ error: "Read-only maintenance", code: "READ_ONLY" },
+      { status: 503, headers: { "Retry-After": "30" } });
+  }
   if (path === "/api/health/live" || path === "/api/health/ready") return NextResponse.next();
   const api = path.startsWith("/api/");
   const mcp = path === "/api/mcp";
@@ -65,6 +71,7 @@ export function middleware(req: NextRequest) {
   const id = crypto.randomUUID();
   try {
     const response = guard(req);
+    if (isReadOnly()) response.headers.set("X-CampaignRepo-Read-Only", "1");
     response.headers.set("X-Request-Id", id);
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
