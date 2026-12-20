@@ -2,7 +2,7 @@
 
 import { PageTagEditor } from "@/app/components/board-tag-editor";
 import Dossier, { BoardLink, isPerson, Portrait } from "@/app/components/dossier";
-import { usePreferences } from "@/app/components/ui-preferences";
+import { maintenanceWriteRejected, usePreferences } from "@/app/components/ui-preferences";
 import { pagePortrait, portraitPath } from "@/lib/portrait";
 import { categoryLabel } from "@/lib/ui-category";
 import ArticleContent from "@/app/components/article-content";
@@ -226,7 +226,7 @@ function PublishedReader({ campaignId, slug, initial = "player", back }: {
 }
 
 function ManagerEditor({ campaign, slug, categories }: EditorProps) {
-  const { t, locale } = usePreferences();
+  const { t, locale, readOnly, readOnlyFailure } = usePreferences();
   const router = useRouter();
   const [page, setPage] = useState<WikiPage | null>(null);
   const [content, setContent] = useState("");
@@ -284,7 +284,7 @@ function ManagerEditor({ campaign, slug, categories }: EditorProps) {
   }, [lightboxSrc]);
 
   useEffect(() => {
-    if (!isEditing || !canManage) return;
+    if (!isEditing || !canManage || readOnly) return;
     const url = `/api/campaigns/${campaign.id}/pages/${slug}/presence`;
     const announce = () =>
       fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editing: true }) })
@@ -298,7 +298,7 @@ function ManagerEditor({ campaign, slug, categories }: EditorProps) {
       fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ editing: false }) }).catch(() => {});
       setCoEditors([]);
     };
-  }, [isEditing, canManage, campaign.id, slug]);
+  }, [isEditing, canManage, readOnly, campaign.id, slug]);
 
   const applyPage = useCallback((nextPage: WikiPage) => {
     setPage(nextPage);
@@ -553,6 +553,10 @@ function ManagerEditor({ campaign, slug, categories }: EditorProps) {
         method: "PUT",
         body: JSON.stringify({ frontmatter, content, sha: page?.sha })
       });
+      if (maintenanceWriteRejected(res)) {
+        setMessage(readOnlyFailure);
+        return;
+      }
       const data = await res.json();
       if (res.ok) {
         setConflictPage(null);
@@ -1410,7 +1414,7 @@ notes: ""
               </button>
             </div>
           )}
-          {message && <p className="toast editor-toast">{message}</p>}
+          {message && <p className="toast editor-toast" role="status">{message}</p>}
           {showHistory ? (
             <div className="page-history">
               <h3>Page history</h3>
@@ -2070,7 +2074,7 @@ notes: ""
           {canManage && !isEditing && <button type="button" onClick={() => setIsEditing(true)}>{t("Edit page", "Редактировать")}</button>}
           {canManage && <button type="button" className="danger" disabled={isSaving} onClick={deletePage}>{t("Delete page", "Удалить страницу")}</button>}
         </div>
-        {message && <p className="toast editor-toast">{message}</p>}
+        {message && <p className="toast editor-toast" role="status">{message}</p>}
         {coEditors.length > 0 && (
           <p className="presence-banner">
             ⚠ Also editing: {coEditors.map((e) => e.name).join(", ")} — save carefully to avoid conflicts.

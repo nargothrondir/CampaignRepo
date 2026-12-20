@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Maximize, Minimize } from "lucide-react";
-import { usePreferences } from "./ui-preferences";
+import { MaintenanceBanner, usePreferences } from "./ui-preferences";
 
 // Keep the same subtree mounted so entering focus mode preserves board drafts.
 export default function FocusSurface({ tools, children }: { tools?: ReactNode; children: ReactNode }) {
@@ -54,6 +54,7 @@ export default function FocusSurface({ tools, children }: { tools?: ReactNode; c
 
   const label = expanded ? t("Exit fullscreen", "Выйти из полноэкранного режима") : t("Fullscreen", "На весь экран");
   return <div className="focus-surface" data-expanded={expanded} ref={root}>
+    {expanded && <MaintenanceBanner />}
     <div className="focus-toolbar">
       {tools}
       <button type="button" className="focus-toggle" ref={button} onClick={toggle} aria-label={label} title={label} aria-pressed={expanded}>

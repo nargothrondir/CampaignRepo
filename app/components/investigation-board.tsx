@@ -7,7 +7,7 @@ import { tagKey, parseTags } from "@/lib/board-tags";
 import { filterBoard, tagOptions, threadColors, threadColor, type Placement, type Thread } from "@/lib/board-layout";
 import BoardTagEditor from "./board-tag-editor";
 import InvestigationMap from "./investigation-map";
-import { usePreferences } from "./ui-preferences";
+import { maintenanceWriteRejected, usePreferences } from "./ui-preferences";
 
 type Content = Thread & {
   text: string;
@@ -41,7 +41,7 @@ export default function InvestigationBoard(props: Props) {
 }
 
 function Board({ campaignId, focus, local }: Props) {
-  const { t, locale } = usePreferences();
+  const { t, locale, readOnlyFailure } = usePreferences();
   const path = `/api/campaigns/${campaignId}/investigation`;
   const [data, setData] = useState<Snapshot>();
   const [slug, setSlug] = useState(focus ?? "");
@@ -55,7 +55,7 @@ function Board({ campaignId, focus, local }: Props) {
   const [privacy, setPrivacy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<"moved" | "load" | "conflict" | "save" | "access" | "unknown" | "invalid">();
+  const [error, setError] = useState<"maintenance" | "moved" | "load" | "conflict" | "save" | "access" | "unknown" | "invalid">();
   const request = useRef<AbortController | null>(null);
   const viewer = useRef<number | undefined>(undefined);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -78,6 +78,7 @@ function Board({ campaignId, focus, local }: Props) {
   };
   const actions = { create: t("Added", "Добавление"), update: t("Edited", "Изменение"), delete: t("Deleted", "Удаление") };
   const errors = {
+    maintenance: readOnlyFailure,
     moved: t("Someone moved this card. The saved layout is shown. Move it again if needed.",
       "Карточку уже переместили. Показана сохранённая раскладка. При необходимости передвиньте её ещё раз."),
     load: t("Could not load the board. Refresh to try again.", "Не удалось загрузить доску. Попробуйте обновить её."),
@@ -228,7 +229,9 @@ function Board({ campaignId, focus, local }: Props) {
         body: JSON.stringify(body)
       });
       if (!response.ok) {
-        if ([401, 403, 404].includes(response.status)) {
+        if (maintenanceWriteRejected(response)) {
+          setError("maintenance");
+        } else if ([401, 403, 404].includes(response.status)) {
           setError("access");
           setData(undefined);
         } else if ("action" in body && response.status === 409) {
@@ -333,7 +336,7 @@ function Board({ campaignId, focus, local }: Props) {
         {t("Clear","Сбросить")}</button>}
     </div>}
     {loading && !data && <p role="status">{t("Loading the board…", "Загружаем доску…")}</p>}
-    {error && <p className="case-alert" role="alert">{errors[error]}</p>}
+    {error && !(error === "maintenance" && draft) && <p className="case-alert" role="alert">{errors[error]}</p>}
     {!current && data && <p>{t("No published cards yet.", "Пока нет опубликованных карточек.")}</p>}
     {current && data && <div className="case-layout">
       <InvestigationMap key={JSON.stringify(active)} campaignId={campaignId} nodes={nodes} cards={cards}
@@ -403,6 +406,7 @@ function Board({ campaignId, focus, local }: Props) {
               </div>}
             </div>}
             <small>{t("The author, campaign owner and GMs can always read the entry and its history.", "Автор, владелец и мастера всегда видят запись и её историю.")}</small>
+            {error === "maintenance" && <p className="case-alert" role="alert">{errors.maintenance}</p>}
             {conflict && <p className="case-alert" role="alert">{errors.conflict}</p>}
             <footer>
               <button type="submit" disabled={!!conflict} className="case-primary">{saving ? t("Saving…", "Сохранение…") : t("Save", "Сохранить")}</button>

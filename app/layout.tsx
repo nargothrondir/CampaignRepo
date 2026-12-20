@@ -24,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={preferences.locale} data-appearance={preferences.appearance}>
       <body>
-        <UiProvider {...preferences}>
+        <UiProvider {...preferences} readOnly={process.env.CAMPAIGNREPO_READ_ONLY === "1"}>
           {children}
           <CommandPalette />
         </UiProvider>

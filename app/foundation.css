@@ -219,3 +219,11 @@ input, select, textarea, .stack, .panel { min-width: 0; }
   .ux-bar, .ux-rail, .ux-tabs, .ux-preferences { display: none !important; }
   .ux-campaign { display: block; }
 }
+
+.maintenance-banner {
+  background: var(--wash-gold);
+  color: var(--gold-bright);
+  padding: 10px var(--ux-gutter);
+  text-align: center;
+  font-weight: 600;
+}

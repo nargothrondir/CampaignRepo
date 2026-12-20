@@ -9,6 +9,8 @@ import {
 } from "@/lib/ui-locale";
 
 type UiContext = UiPreferences & {
+  readOnly: boolean;
+  readOnlyFailure: string;
   setLocale: (value: Locale) => void;
   setAppearance: (value: Appearance) => void;
   t: (en: string, ru: string) => string;
@@ -25,7 +27,7 @@ function remember(name: string, value: Locale | Appearance) {
   }
 }
 
-export function UiProvider({ children, ...initial }: UiPreferences & { children: ReactNode }) {
+export function UiProvider({ children, readOnly = false, ...initial }: UiPreferences & { children: ReactNode, readOnly?: boolean }) {
   const router = useRouter();
   const [locale, updateLocale] = useState(initial.locale);
   const [appearance, updateAppearance] = useState(initial.appearance);
@@ -33,6 +35,10 @@ export function UiProvider({ children, ...initial }: UiPreferences & { children:
   const value = useMemo<UiContext>(() => ({
     locale,
     appearance,
+    readOnly,
+    readOnlyFailure: translate(locale,
+      "Read-only maintenance. Changes were not saved. Keep this tab open and try again later.",
+      "Только чтение. Изменения не сохранены. Оставьте вкладку открытой и повторите попытку позже."),
     t: (en, ru) => translate(locale, en, ru),
     setLocale(next) {
       if (next === locale) return;
@@ -47,15 +53,26 @@ export function UiProvider({ children, ...initial }: UiPreferences & { children:
       document.documentElement.dataset.appearance = next;
       updateAppearance(next);
     }
-  }), [locale, appearance, router]);
+  }), [locale, appearance, readOnly, router]);
 
-  return <Preferences.Provider value={value}>{children}</Preferences.Provider>;
+  return <Preferences.Provider value={value}><MaintenanceBanner />{children}</Preferences.Provider>;
 }
 
 export function usePreferences() {
   const value = useContext(Preferences);
   if (!value) throw new Error("Missing UiProvider");
   return value;
+}
+
+export function maintenanceWriteRejected(response: Response) {
+  return response.status === 503 && response.headers.get("X-CampaignRepo-Read-Only") === "1";
+}
+
+export function MaintenanceBanner() {
+  const { readOnly, t } = usePreferences();
+  return readOnly ? <div className="maintenance-banner" role="status">
+    {t("Read-only maintenance. Changes cannot be saved.", "Технические работы. Доступно только чтение.")}
+  </div> : null;
 }
 
 export function PreferenceControls() {
