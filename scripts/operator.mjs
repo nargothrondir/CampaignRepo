@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { stdin, stderr } from "node:process";
-import { readFileSync } from "node:fs";
+import { readFileSync, lstatSync } from "node:fs";
 
 async function readPassword() {
   if (!stdin.isTTY) return readFileSync(0, "utf8").replace(/\r?\n$/, "");
@@ -30,7 +30,9 @@ const email = account?.trim().toLowerCase();
 if (action !== "bootstrap" || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || process.argv.length !== 4) {
   throw new Error("Usage: node scripts/operator.mjs bootstrap operator@example.com");
 }
-const db = new Database(process.env.CAMPAIGNREPO_DB || "data/campaignrepo.sqlite", { fileMustExist: true });
+const database = process.env.CAMPAIGNREPO_DB || "data/campaignrepo.sqlite";
+if (lstatSync(database + ".maintenance", { throwIfNoEntry: false })) throw new Error("Writer fenced for maintenance.");
+const db = new Database(database, { fileMustExist: true });
 try {
   if (db.pragma("user_version", {simple:true}) !== 2) throw new Error("Start the server to initialize the schema first");
   const password = await readPassword();

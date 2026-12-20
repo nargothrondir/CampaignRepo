@@ -20,6 +20,19 @@ if (!reader && dbPath !== ":memory:" && fs.lstatSync(dbPath + ".maintenance", { 
 }
 if (!reader && dbPath !== ":memory:" && !process.env.CAMPAIGNREPO_DB) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
+// Opening a WAL database even with SQLITE_OPEN_READONLY can create sidecars.
+if (reader) {
+  const fd = fs.openSync(dbPath, "r");
+  try {
+    const modes = Buffer.alloc(2);
+    if (fs.readSync(fd, modes, 0, 2, 18) !== 2 || modes[0] !== 1 || modes[1] !== 1 ||
+        ["-wal", "-shm", "-journal"].some(suffix => fs.lstatSync(dbPath + suffix, { throwIfNoEntry: false }))) {
+      throw new Error("Use a clean rollback-journal maintenance snapshot.");
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 const db = new Database(dbPath, { timeout: 10000, readonly: reader, fileMustExist: reader });
 db.pragma("busy_timeout = 10000");
 

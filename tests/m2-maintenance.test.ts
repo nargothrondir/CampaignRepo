@@ -40,7 +40,6 @@ const job = { campaignId: campaign.id, kind: "sync", dueAt: 0 } as const;
 const work = vi.fn(async () => {});
 
 it.each([
-  ["startup recovery", startRecovery],
   ["index scheduling", () => scheduleSearchIndexRebuild(campaign)],
   ["sync scheduling", () => scheduleCampaignSync(campaign)],
   ["overdue sweep", sweepPendingJobs],
@@ -80,4 +79,26 @@ it.each(["GET", "HEAD"])("keeps authorized board %s available", async method => 
   expect(res.headers.get("x-middleware-next")).toBe("1");
   expect(res.headers.get("X-CampaignRepo-Read-Only")).toBe("1");
   expect(res.headers.get("Cache-Control")).toContain("no-store");
+});
+
+it("validates the snapshot at startup without creating recovery work", async () => {
+  const prepare = vi.fn(() => ({ all: () => [], get: () => undefined }));
+  probes.getDb.mockReturnValueOnce({ prepare } as unknown as ReturnType<typeof probes.getDb>);
+  await startRecovery();
+  expect(probes.campaignRoot).toHaveBeenCalledOnce();
+  expect(prepare).toHaveBeenCalled();
+  for (const [sql] of prepare.mock.calls as unknown as [string][]) expect(sql).toMatch(/^SELECT /);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("only expires the browser cookie for a same-origin HTML logout", () => {
+  const req = request("/api/auth/logout", "POST");
+  req.headers.set("accept", "text/html");
+  req.headers.set("origin", "https://other.invalid");
+  expect(middleware(req).status).toBe(503);
+  req.headers.set("origin", "http://localhost");
+  const response = middleware(req);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("set-cookie")).toContain("campaignrepo_session=;");
+  expect(probes.getDb).not.toHaveBeenCalled();
 });

@@ -19,6 +19,7 @@ assert(["backup","verify-backup","restore"].includes(command) && key && archive 
   "Usage: backup RECIPIENT OUTPUT.age | verify-backup IDENTITY INPUT.age | restore IDENTITY INPUT.age");
 const root = path.resolve(process.env.CAMPAIGNREPO_ROOT || "campaigns");
 const database = path.resolve(process.env.CAMPAIGNREPO_DB || "data/campaignrepo.sqlite");
+assert(!fs.lstatSync(database + ".maintenance", { throwIfNoEntry: false }), "Writer fenced for maintenance.");
 const work = fs.mkdtempSync(path.join(tmpdir(), "campaignrepo-offline-"));
 const snapshot = path.join(work, "database");
 const maxManifest = 32 * 1024 * 1024;

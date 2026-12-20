@@ -12,6 +12,14 @@ function guard(req: NextRequest) {
   if (/%(?:2f|5c|00|25)/i.test(raw)) return deny(400);
   let path: string;
   try { path = decodeURIComponent(raw).replace(/\/$/, "") || "/"; } catch { return deny(400); }
+  // Browser-only sign-out. Never forward a mutation to a route during maintenance.
+  if (isReadOnly() && path === "/api/auth/logout" && method === "POST" &&
+      headers.get("accept")?.includes("text/html") && headers.get("sec-fetch-site") !== "cross-site" &&
+      process.env.APP_URL && headers.get("origin") === new URL(process.env.APP_URL).origin) {
+    const response = new NextResponse(null, { status: 303, headers: { Location: "/login", "Clear-Site-Data": '"cache"' } });
+    response.cookies.delete("campaignrepo_session");
+    return response;
+  }
   if (isReadOnly() && (method !== "GET" && method !== "HEAD" ||
       /^\/api\/(?:github|mcp|tokens|auth\/oauth)(?:\/|$)/i.test(path))) {
     return NextResponse.json({ error: "Read-only maintenance", code: "READ_ONLY" },

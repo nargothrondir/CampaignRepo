@@ -24,7 +24,8 @@ export async function startRecovery() {
     if (!isReadOnly()) await recoverLocal(base, row.id);
   }
   if (isReadOnly()) {
-    if (db.prepare("SELECT 1 FROM write_operations WHERE state <> 'applied' LIMIT 1").get() ||
+    if (db.prepare("SELECT 1 FROM page_conflicts LIMIT 1").get() ||
+        db.prepare("SELECT 1 FROM write_operations WHERE state <> 'applied' LIMIT 1").get() ||
         db.prepare("SELECT 1 FROM campaigns WHERE storageBackend IS NOT 'local' LIMIT 1").get() ||
         db.prepare("SELECT 1 FROM campaign_page_cache WHERE dirty = 1 LIMIT 1").get()) {
       throw new Error("Maintenance requires drained local campaigns.");

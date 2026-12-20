@@ -43,7 +43,7 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 COPY LICENSE ./
-COPY scripts/operator.mjs scripts/backup.mjs ./scripts/
+COPY scripts/operator.mjs scripts/backup.mjs scripts/maintenance.mjs ./scripts/
 # Docker initializes new named volumes with the ownership of these directories.
 # Do not silently replace missing persistent mounts with anonymous volumes.
 RUN install -d -o node -g node -m 0700 /app/data /app/campaigns /app/.next/cache

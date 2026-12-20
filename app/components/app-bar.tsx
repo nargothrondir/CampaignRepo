@@ -16,7 +16,7 @@ export function UiText({ en, ru }: { en: string; ru: string }) {
 }
 
 export function AppBar({ admin, manager, children, search = true }: { search?: boolean; admin?: boolean; manager?: boolean; children?: ReactNode }) {
-  const { t } = usePreferences();
+  const { t, readOnly } = usePreferences();
   const settings = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -53,7 +53,7 @@ export function AppBar({ admin, manager, children, search = true }: { search?: b
           {manager && <RepoRefreshButton />}
           <Link href="/getting-started"><HelpCircle size={16} />{t("Getting started", "С чего начать")}</Link>
           <form action="/api/auth/logout" method="post">
-            <button><LogOut size={16} />{t("Sign out", "Выйти")}</button>
+            <button><LogOut size={16} />{readOnly ? t("Sign out on this browser only", "Выйти только в этом браузере") : t("Sign out", "Выйти")}</button>
           </form>
         </div>
       </details>
