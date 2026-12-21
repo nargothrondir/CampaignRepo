@@ -1,4 +1,4 @@
-// Node 24. Build --bin m4_git first. Only disposable local repositories.
+// Node 24. Build --features m4 --bin m4_git first. Only disposable local repositories.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
