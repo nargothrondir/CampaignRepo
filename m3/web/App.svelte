@@ -1,7 +1,10 @@
 <script>
   import { onMount, tick } from 'svelte';
 
-  const match = /^\/campaigns\/([1-9]\d*)\/(?:investigation|graph|pages\/([^/]+))\/?$/.exec(location.pathname);
+  import Access from './Access.svelte';
+
+  const path = location.pathname.replace(/\/$/, '');
+  const match = /^\/campaigns\/([1-9]\d*)\/(?:admin|investigation|graph|pages\/([^/]+))\/?$/.exec(location.pathname);
   const id = match?.[1];
   const slug = match?.[2];
   const api = '/api/campaigns/' + id;
@@ -25,6 +28,31 @@
     } catch { /* Preferences still work without browser storage. */ }
   });
 
+  const manage = id && path.endsWith('/admin');
+  let user = $state.raw(null);
+  let people = $state.raw([]);
+  let gameTypes = $state.raw([]);
+  let sessionError = $state(false);
+
+  function denied() {
+    clear();
+    query = '';
+    status = 'error';
+  }
+
+  async function logout() {
+    sessionError = false;
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method:'POST', body:'{}', cache:'no-store', redirect:'error',
+        headers:{'Content-Type':'application/json'}
+      });
+      if (!response.ok || !(await response.json()).ok) throw new Error();
+      clear();
+      location.replace('/login');
+    } catch { sessionError = true; }
+  }
+
   let campaigns = $state.raw([]);
   let board = $state.raw(null);
   let page = $state.raw(null);
@@ -44,9 +72,12 @@
 
   // Only preferences persist. Discard the previous projection before revalidation,
   // even when returning from the browser's back/forward cache.
-  let active;
+  let active = $state.raw(null);
   function clear() {
     active?.abort();
+    user = null;
+    people = [];
+    sessionError = false;
     campaigns = [];
     board = page = results = null;
     status = 'loading';
@@ -56,11 +87,56 @@
     active = new AbortController();
     const { signal } = active;
     try {
+      const session = await fetch('/api/m5/session', { cache:'no-store', redirect:'error', signal });
+      if (session.status === 401) {
+        if (path !== '/login') location.replace('/login');
+        else status = 'login';
+        return;
+      }
+      if (session.ok) {
+        const info = await session.json();
+        if (signal.aborted) return;
+        if (!info.user?.id) throw new Error('Invalid user');
+        user = info.user;
+        gameTypes = info.gameTypes ?? ['Custom'];
+        if (user.mustChangePassword && path !== '/change-password') {
+          location.replace('/change-password');
+          return;
+        }
+        if (path === '/change-password') {
+          status = 'rotation';
+          return;
+        }
+        if (path === '/login') {
+          location.replace('/dashboard');
+          return;
+        }
+        if (path === '/admin') {
+          if (!user.isAdmin) throw new Error('Unavailable');
+          const data = await get('/api/admin/users', signal);
+          if (signal.aborted) return;
+          people = data.users;
+          status = 'accounts';
+          return;
+        }
+      } else if (session.status !== 404 || manage || ['/login','/change-password','/admin'].includes(path)) {
+        throw new Error('Unavailable');
+      }
       const found = search && query.trim()
         ? await get('/api/search?' + new URLSearchParams({ q: query.trim(), campaignId: id, mode: 'player' }), signal)
         : null;
       const list = await get('/api/campaigns', signal);
       if (id && !list.campaigns.some(c => String(c.id) === id)) throw new Error('Unavailable');
+      if (manage) {
+        const selected = list.campaigns.find(c => String(c.id) === id);
+        if (!['owner','gm'].includes(selected.role)) throw new Error('Unavailable');
+        const data = await get(api + '/admin/members', signal);
+        if (signal.aborted) return;
+        campaigns = list.campaigns;
+        people = data.members;
+        status = 'members';
+        return;
+      }
       const detail = slug ? await get(api + '/pages/' + slug + '?mode=player', signal) : null;
       const investigation = id ? await get(api + '/investigation', signal) : null;
       if (signal.aborted) return;
@@ -125,32 +201,50 @@
   <nav>
     <button data-language aria-label={t('Switch to Russian', 'Перейти на английский')} onclick={() => ru = !ru}>{t('RU','EN')}</button>
     <button data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')} onclick={() => dark = !dark}>{dark ? '☀' : '☾'}</button>
+    {#if user}<button data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
   </nav>
 </header>
 <main>
   <div class="trail">
+    {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
     {#if id}
       <a class="back" href={slug ? boardPath : '/dashboard'}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
     {/if}
-    <small>{t('Read only','Только чтение')}</small>
+    {#if user && !id && status !== 'rotation'}
+      {#if path === '/admin'}
+        <a href="/dashboard">← {t('Campaigns','Кампании')}</a>
+      {:else}
+        <a href="/change-password">{t('Change password','Сменить пароль')}</a>
+        {#if user.isAdmin}<a data-accounts href="/admin">{t('Accounts','Аккаунты')}</a>{/if}
+      {/if}
+    {/if}
+    {#if status === 'ready' && (id || !user)}<small>{t('Read only','Только чтение')}</small>{/if}
   </div>
   {#if status === 'error'}
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading'}
     <p role="status">{t('Loading…','Загрузка…')}</p>
+  {:else if status !== 'ready'}
+    <Access {t} view={status} {campaign} list={people} signal={active.signal} {denied} />
   {:else if !id}
     <h1>{t('Campaigns','Кампании')}</h1>
     <div class="cards">
       {#each campaigns as c}
+        <div>
         <a class="campaign" href={'/campaigns/' + c.id + '/investigation'}>
           <small>{c.gameType}</small><h2>{c.name} ↗</h2>
           {c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}
         </a>
+        {#if user && ['owner','gm'].includes(c.role)}
+          <a class="manage" data-members href={'/campaigns/' + c.id + '/admin'}>{t('Members','Участники')} →</a>
+        {/if}
+        </div>
       {:else}
         <p>{t('No campaigns available.','Нет доступных кампаний.')}</p>
       {/each}
     </div>
+    {#if user}<Access {t} view="create" {gameTypes} signal={active.signal} {denied} />{/if}
   {:else}
     <div class="tools">
       <strong>{campaign.name}</strong>

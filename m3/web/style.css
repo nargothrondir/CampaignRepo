@@ -64,3 +64,23 @@ footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
   .dossier .portrait {width:6rem; margin-bottom:1rem}
   form {width:100%}
 }
+
+.access {max-width:30rem;margin:5vh auto}
+.access form,.setup,.member {padding:1.25rem;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.access form,label {display:grid;gap:.5rem;min-width:0}
+.access form {gap:1rem}
+.access p {margin:0}
+label {font-size:.9rem;font-weight:600}
+label input,select {font:400 1rem system-ui,sans-serif;min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.setup,.member {display:flex;gap:.9rem;flex-wrap:wrap;align-items:end;margin-bottom:.6rem}
+.setup label {flex:1 1 15rem}
+.member {align-items:center}
+.member>div {flex:1 1 12rem}
+.member footer {margin-top:.3rem}
+.manage {display:inline-block;padding:.8rem}
+[role=alert] {color:var(--accent);font-weight:600}
+button:disabled {opacity:.65;cursor:wait}
+@media(max-width:480px){
+  nav {margin-left:auto}
+  .setup button {width:100%}
+}
