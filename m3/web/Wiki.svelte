@@ -61,6 +61,12 @@
       problem = 'invalid';
       return;
     }
+    // On edits the server merges these fields under the expected revision.
+    // Avoid a JSON number round trip for unrelated, potentially large metadata.
+    const fields = create ? frontmatter : {
+      name:frontmatter.name, category:frontmatter.category, summary:frontmatter.summary,
+      playerName:frontmatter.playerName
+    };
     saving = true;
     problem = '';
     let committed = false;
@@ -68,7 +74,7 @@
       const response = await fetch(api + '/pages' + (create ? '' : '/' + encodeURIComponent(key)), {
         method:create ? 'POST' : 'PUT', signal, redirect:'error', cache:'no-store',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({...(create ? {slug:key} : {sha}), frontmatter, body})
+        body:JSON.stringify({...(create ? {slug:key} : {sha}), frontmatter:fields, body})
       });
       if (signal.aborted) return;
       if ([401,403,404].includes(response.status)) return denied();
