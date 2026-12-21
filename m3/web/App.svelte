@@ -1,10 +1,11 @@
 <script>
   import { onMount, tick } from 'svelte';
 
+  import Wiki from './Wiki.svelte';
   import Access from './Access.svelte';
 
   const path = location.pathname.replace(/\/$/, '');
-  const match = /^\/campaigns\/([1-9]\d*)\/(?:admin|investigation|graph|pages\/([^/]+))\/?$/.exec(location.pathname);
+  const match = /^\/campaigns\/([1-9]\d*)(?:\/(?:admin|investigation|graph|pages\/([^/]+)))?\/?$/.exec(location.pathname);
   const id = match?.[1];
   const slug = match?.[2];
   const api = '/api/campaigns/' + id;
@@ -32,6 +33,10 @@
   const token = /^\/invite\/([a-zA-Z0-9_-]+)$/.exec(path)?.[1];
   let invitation = $state.raw(null);
   let invites = $state.raw([]);
+  const portal = writable && id && path === '/campaigns/' + id;
+  let wiki = $state.raw(null);
+  let editing = $state(false);
+  const discard = () => !editing || confirm(t('Discard your unsaved changes?', 'Отменить несохранённые изменения?'));
   const manage = id && path.endsWith('/admin');
   let user = $state.raw(null);
   let people = $state.raw([]);
@@ -45,6 +50,7 @@
   }
 
   async function logout() {
+    if (!discard()) return;
     sessionError = false;
     try {
       const response = await fetch('/api/auth/logout', {
@@ -85,7 +91,8 @@
     people = [];
     sessionError = false;
     campaigns = [];
-    board = page = results = null;
+    editing = false;
+    wiki = board = page = results = null;
     status = 'loading';
   }
   async function load(search = false) {
@@ -143,6 +150,14 @@
         : null;
       const list = await get('/api/campaigns', signal);
       if (id && !list.campaigns.some(c => String(c.id) === id)) throw new Error('Unavailable');
+      if (portal) {
+        const snapshot = await get(api + '/wiki', signal);
+        if (signal.aborted) return;
+        campaigns = list.campaigns;
+        wiki = snapshot;
+        status = 'portal';
+        return;
+      }
       if (manage) {
         const selected = list.campaigns.find(c => String(c.id) === id);
         if (!['owner','gm'].includes(selected.role)) throw new Error('Unavailable');
@@ -238,6 +253,9 @@
         {#if user.isAdmin}<a data-accounts href="/admin">{t('Accounts','Аккаунты')}</a>{/if}
       {/if}
     {/if}
+    {#if id && !portal && user && campaign?.storageBackend === 'local'}
+      <a data-portal href={'/campaigns/' + id}>{t('Campaign portal','Портал кампании')}</a>
+    {/if}
     {#if status === 'ready' && (id || !user)}<small>{t('Read only','Только чтение')}</small>{/if}
   </div>
   {#if status === 'error'}
@@ -245,6 +263,8 @@
     <button onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading'}
     <p role="status">{t('Loading…','Загрузка…')}</p>
+  {:else if status === 'portal'}
+    <Wiki {t} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing />
   {:else if status !== 'ready'}
     <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
@@ -256,6 +276,9 @@
           <small>{c.gameType}</small><h2>{c.name} ↗</h2>
           {c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}
         </a>
+        {#if user && c.storageBackend === 'local'}
+          <a class="manage" data-portal href={'/campaigns/' + c.id}>{t('Campaign portal','Портал кампании')} →</a>
+        {/if}
         {#if user && ['owner','gm'].includes(c.role)}
           <a class="manage" data-members href={'/campaigns/' + c.id + '/admin'}>{t('Members','Участники')} →</a>
         {/if}

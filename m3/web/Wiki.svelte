@@ -1,0 +1,208 @@
+<script>
+  import {tick} from 'svelte';
+  import {slugify} from '../../lib/slug.ts';
+
+  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable()} = $props();
+  const manager = $derived(['owner','gm'].includes(campaign.role));
+  let snapshot = $state.raw(null);
+  const pages = $derived((snapshot ?? wiki).pages);
+  const templates = $derived(manager ? (snapshot ?? wiki).templates : []);
+  const categories = $derived([...new Set(pages.map(p => p.frontmatter.category).filter(Boolean))].sort());
+  let query = $state('');
+  let category = $state('');
+  const matches = $derived.by(() => {
+    const term = query.trim().toLowerCase();
+    return pages.filter(({frontmatter:f, body}) =>
+      (!category || category === f.category) &&
+      (!term || [f.name, f.summary, f.tags, f.aliases, body].some(v => String(v ?? '').toLowerCase().includes(term))));
+  });
+
+  let draft = $state(null);
+  let saving = $state(false);
+  let problem = $state('');
+  let saved = $state('');
+  let nameInput = $state(), searchInput = $state();
+
+  async function open(page, create = true) {
+    if (!manager || saving) return;
+    saved = problem = '';
+    const fields = page?.frontmatter ?? {category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
+    draft = {
+      create, slug:create ? '' : page.slug, sha:create ? null : page.sha,
+      frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
+      body:page?.body ?? ''
+    };
+    editing = true;
+    await tick();
+    nameInput?.focus();
+  }
+
+  async function close() {
+    draft = null;
+    editing = false;
+    problem = '';
+    await tick();
+    searchInput?.focus();
+  }
+
+  function guard(event) {
+    if (editing) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (!manager || !draft || saving || signal.aborted) return;
+    const {create, slug, sha, frontmatter, body} = draft;
+    const key = create ? slug.trim() || slugify(frontmatter.name) : slug;
+    if (!key || !frontmatter.name.trim() || !frontmatter.category.trim() || (!create && !sha)) {
+      problem = 'invalid';
+      return;
+    }
+    saving = true;
+    problem = '';
+    let committed = false;
+    try {
+      const response = await fetch(api + '/pages' + (create ? '' : '/' + encodeURIComponent(key)), {
+        method:create ? 'POST' : 'PUT', signal, redirect:'error', cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...(create ? {slug:key} : {sha}), frontmatter, body})
+      });
+      if (signal.aborted) return;
+      if ([401,403,404].includes(response.status)) return denied();
+      if (!response.ok) {
+        problem = response.status === 409 ? 'conflict' : [400,413,422].includes(response.status) ? 'invalid' : 'uncertain';
+        return;
+      }
+      if ((await response.json()).ok !== true) throw Error();
+      committed = true;
+      const fresh = await fetch(api + '/wiki', {signal, cache:'no-store', redirect:'error'});
+      if ([401,403,404].includes(fresh.status)) return denied();
+      if (!fresh.ok) throw Error();
+      const data = await fresh.json();
+      if (signal.aborted) return;
+      snapshot = data;
+      query = category = '';
+      saved = frontmatter.name;
+      await close();
+    } catch {
+      if (!signal.aborted) problem = committed ? 'refresh' : 'uncertain';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<svelte:window onbeforeunload={guard} />
+
+<small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
+<h1>{campaign.name}</h1>
+<div class="tools">
+  <a href={boardPath}>{t('Investigation','Расследование')} ↗</a>
+  {#if manager && !draft}
+    <button data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
+  {/if}
+</div>
+
+{#if manager && draft}
+  <h2>{draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
+  <form id="wiki-editor" class="setup" method="post" onsubmit={save}>
+    <label>{t('Name','Название')}
+      <input required name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
+    </label>
+    <label>{t('Page ID','Идентификатор страницы')}
+      <input name="slug" placeholder={slugify(draft.frontmatter.name || '') || t('From name','Из названия')} bind:value={draft.slug} readonly={!draft.create} disabled={saving}>
+    </label>
+    <label>{t('Category','Категория')}
+      <input name="category" required list="categories" bind:value={draft.frontmatter.category} disabled={saving}>
+      <datalist id="categories">
+        {#each new Set(['npc','character','location','faction','item','lore','event',...categories]) as option}
+          <option value={option}></option>
+        {/each}
+      </datalist>
+    </label>
+    <label class="wide">{t('Summary','Краткое описание')}
+      <input name="summary" bind:value={draft.frontmatter.summary} disabled={saving}>
+    </label>
+    <label class="wide">Markdown
+      <textarea name="body" rows="14" bind:value={draft.body} disabled={saving}></textarea>
+    </label>
+    <div class="wide">
+      {draft.frontmatter.visibility === 'players' ? t('Player visibility is enabled.','Включён показ игрокам.') : t('GM only','Только для мастера')}
+      {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
+      {#if problem}
+        <p role="alert">
+          {#if problem === 'conflict'}
+            {t('This ID exists or the page changed. Copy your draft before reloading.', 'Идентификатор занят или страница изменилась. Скопируйте черновик перед обновлением.')}
+          {:else if problem === 'invalid'}
+            {t('Check the page ID, fields and content size.', 'Проверьте идентификатор, поля и размер страницы.')}
+          {:else if problem === 'refresh'}
+            {t('Saved. Reload to see the latest version.', 'Сохранено. Обновите страницу, чтобы увидеть новую версию.')}
+          {:else}
+            {t('Save not confirmed. Copy the draft and check the latest revision before retrying.', 'Сохранение не подтверждено. Скопируйте черновик и проверьте последнюю версию перед повтором.')}
+          {/if}
+        </p>
+      {/if}
+    </div>
+    <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
+    <button type="button" data-cancel disabled={saving} onclick={() => {
+      if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
+    }}>{t('Cancel','Отмена')}</button>
+  </form>
+{:else}
+  {#if saved}<p role="status">{t('Saved','Сохранено')} · {saved}</p>{/if}
+  {#if templates.length}
+    <details>
+      <summary>{t('Create from template','Создать по шаблону')} · {templates.length}</summary>
+      <div class="tags">
+        {#each templates as template}
+          <button data-template={template.slug} onclick={() => open(template)}>{template.frontmatter.name || template.slug}</button>
+        {/each}
+      </div>
+    </details>
+  {/if}
+  <h2>{t('Pages','Страницы')} · {matches.length}</h2>
+  <div class="setup">
+    <label>{t('Search','Поиск')}
+      <input type="search" data-wiki-search bind:this={searchInput} bind:value={query} maxlength="120">
+    </label>
+    <label>{t('Category','Категория')}
+      <select data-category-filter bind:value={category}>
+        <option value="">{t('All categories','Все категории')}</option>
+        {#each categories as value}<option {value}>{value}</option>{/each}
+      </select>
+    </label>
+  </div>
+  <div class="cards">
+    {#each matches as page}
+      {#if manager}
+        <article class="campaign" data-page={page.slug}>
+          {@render heading(page)}
+          <button data-edit onclick={() => open(page,false)}>{t('Edit','Изменить')}</button>
+        </article>
+      {:else}
+        <a class="campaign" data-page={page.slug} href={dossier(page.slug)}>{@render heading(page)}</a>
+      {/if}
+    {:else}
+      <p>{t('No matching pages.','Страницы не найдены.')}</p>
+    {/each}
+  </div>
+{/if}
+
+{#snippet heading(page)}
+  <small>{page.frontmatter.category}</small>
+  <h3>{page.frontmatter.name}</h3>
+  {#if page.frontmatter.summary}<p>{page.frontmatter.summary}</p>{/if}
+  {#if page.frontmatter.tags?.length}
+    <div class="tags">{#each page.frontmatter.tags as tag}<span>#{tag}</span>{/each}</div>
+  {/if}
+{/snippet}
+
+<style>
+  .wide {flex:1 1 100%;min-width:0}
+  textarea {width:100%;min-width:0;resize:vertical;color:inherit;background:var(--paper);font:1rem/1.6 monospace;padding:.75rem;border:1px solid var(--line);border-radius:6px}
+  summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
+  article button {margin-top:1rem}
+</style>
