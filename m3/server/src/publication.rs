@@ -142,7 +142,8 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
             .context("header")?
             .split_once("\n---\n")
             .context("body")?;
-        let fm: Value = serde_json::from_str(fields)?;
+        // The pinned Next.js editor emits block YAML after a JSON seed.
+        let fm: Value = serde_yaml_ng::from_str(fields)?;
         ensure!(
             fm.is_object()
                 && !body.contains("![")

@@ -1,47 +1,15 @@
 // Isolated M3 reader. No migrations, outbound clients, mutation handlers or session issuance.
-mod board;
-mod publication;
+use campaignrepo_reader::{Reply, board, deny, json_response, publication, reply};
 
 use anyhow::{Result, ensure};
-use http_body_util::Full;
-use hyper::{
-    Request, Response,
-    body::{Bytes, Incoming},
-    server::conn::http1,
-    service::service_fn,
-};
+
+use hyper::{Request, body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{convert::Infallible, env, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
-type Reply = Response<Full<Bytes>>;
-fn reply(code: u16, mime: &str, data: impl Into<Bytes>) -> Reply {
-    const CSP: &str = concat!(
-        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; ",
-        "form-action 'self'; object-src 'none'"
-    );
-    Response::builder()
-        .status(code)
-        .header("content-type", mime)
-        .header("cache-control", "private, no-store")
-        .header("x-campaignrepo-read-only", "1")
-        .header("x-content-type-options", "nosniff")
-        .header("referrer-policy", "no-referrer")
-        .header("content-security-policy", CSP)
-        .body(Full::new(data.into()))
-        .unwrap()
-}
-fn json_response(status: u16, value: Value) -> Reply {
-    reply(status, "application/json", value.to_string())
-}
-fn deny(code: u16) -> Reply {
-    json_response(
-        code,
-        json!({"error":match code{404=>"Not found",503=>"Content unavailable",_=>"Request denied"}}),
-    )
-}
 fn positive(s: &str) -> Option<i64> {
     let n = s.parse::<i64>().ok()?;
     (n > 0 && n <= 9007199254740991 && n.to_string() == s).then_some(n)

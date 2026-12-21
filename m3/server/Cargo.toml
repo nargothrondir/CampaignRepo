@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
+default-run = "campaignrepo-reader"
 
 [dependencies]
 anyhow = "1"
@@ -17,3 +18,15 @@ regex = "1"
 sha1 = "0.10"
 percent-encoding = "2"
 form_urlencoded = "1"
+uuid = {version="1", features=["v4"]}
+unicode-normalization = "0.1"
+sha2 = "0.10"
+serde_yaml_ng = "0.10"
+
+[features]
+m4 = []
+
+[[bin]]
+name = "m4_local"
+path = "src/bin/m4_local.rs"
+required-features = ["m4"]
