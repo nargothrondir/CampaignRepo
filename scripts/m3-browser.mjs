@@ -54,6 +54,9 @@ export async function browserChecks({ origin, token, id, slug, alias, hidden }) 
         }
         assert.fail("Keyboard could not reach " + target);
       }
+      await page.goto(origin + "/campaigns/" + id + "/graph?board=1&focus=" + encodeURIComponent(slug));
+      await expect(page.locator(`.pin[href="${dossier}"]`)).toBeFocused();
+      await checkScreen();
       await page.goto(origin + "/dashboard");
       const campaign = page.locator(`.campaign[href="${board}"]`);
       await expect(campaign).toBeVisible();

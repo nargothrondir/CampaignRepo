@@ -1,7 +1,7 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
-  const match = /^\/campaigns\/([1-9]\d*)\/(?:investigation|pages\/([^/]+))\/?$/.exec(location.pathname);
+  const match = /^\/campaigns\/([1-9]\d*)\/(?:investigation|graph|pages\/([^/]+))\/?$/.exec(location.pathname);
   const id = match?.[1];
   const slug = match?.[2];
   const api = '/api/campaigns/' + id;
@@ -69,6 +69,13 @@
       board = investigation;
       results = found?.results ?? null;
       status = 'ready';
+      if (!search && !slug && board) {
+        const focus = new URLSearchParams(location.search).get('focus');
+        if (focus && board.nodes.some(n => n.slug === focus)) {
+          await tick();
+          if (!signal.aborted) document.querySelector('.pin[href="' + dossier(focus) + '"]')?.focus();
+        }
+      }
     } catch {
       if (!signal.aborted) {
         clear();
@@ -169,6 +176,9 @@
           {#if fm.summary}<p>{fm.summary}</p>{/if}
           {@render tags(fm.tags)}
           {#if page.content}<p class="text">{page.content}</p>{/if}
+          {#each page.outgoingLinks ?? [] as link}
+            {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
+          {/each}
           {#each fm.relationships ?? [] as link}
             {#if nodes.has(link.target)}<p>{link.label || link.type} → {@render person(link.target)}</p>{/if}
           {/each}
