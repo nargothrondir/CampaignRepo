@@ -142,6 +142,13 @@ pub fn handle(
                 "The new owner must already be a member of the campaign.",
             ));
         }
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND disabled=0)",
+            [target],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(error(400, "The new owner must be active."));
+        }
         transfer(db, id, target)?;
     } else {
         if current.as_deref() == Some("owner")
@@ -158,10 +165,13 @@ pub fn handle(
                 else {
                     return Ok(invalid);
                 };
-                db.execute(
-                    "UPDATE campaign_memberships SET groups=? WHERE campaignId=? AND userId=?",
-                    (serde_json::to_string(groups)?, id, target),
-                )?;
+                let Some(expected) = body["expectedGroups"].as_str() else {
+                    return Ok(invalid);
+                };
+                if db.execute(
+                    "UPDATE campaign_memberships SET groups=? WHERE campaignId=? AND userId=? AND groups=?",
+                    (serde_json::to_string(groups)?, id, target,expected),
+                )?!=1 {return Ok(error(409,"Membership changed. Reload and retry."))}
             }
             "POST" | "PATCH" => {
                 let Some(new_role @ ("gm" | "player")) = next else {

@@ -1,0 +1,288 @@
+// Opt-in M5 rehearsal. Never open the instance database or create a database.
+use super::*;
+use anyhow::Context;
+use http_body_util::{BodyExt, Limited};
+use rusqlite::{Transaction, TransactionBehavior};
+use serde_json::Value;
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    path::Path,
+    sync::OnceLock,
+};
+use uuid::Uuid;
+
+static PACKS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
+pub fn enabled() -> bool {
+    PACKS.get().is_some()
+}
+pub fn start() -> Result<()> {
+    if env::var_os("M5_SYNTHETIC").is_none() {
+        return Ok(());
+    }
+    let _ = fixture()?;
+    let packs: serde_json::Map<String, Value> = serde_json::from_slice(&publication::file(
+        &PathBuf::from(env::var("M5_PACKS")?),
+        4 << 20,
+    )?)?;
+    ensure!(packs.contains_key("Custom"));
+    ensure!(PACKS.set(packs).is_ok());
+    Ok(())
+}
+fn fixture() -> Result<(Connection, PathBuf)> {
+    let path = PathBuf::from(env::var("CAMPAIGNREPO_DB")?);
+    let dir = path.parent().context("fixture")?;
+    let root = dir.join("campaigns");
+    let nonce = env::var("M5_SYNTHETIC")?;
+    ensure!(
+        dir.parent() == Some(Path::new("/tmp"))
+            && dir
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("campaignrepo-m5-")
+            && path == dir.join("clone.sqlite")
+            && path.canonicalize()? == path
+            && path.metadata()?.nlink() == 1
+            && root == Path::new(&env::var("CAMPAIGNREPO_ROOT")?)
+            && root.canonicalize()? == root
+            && root.is_dir()
+            && Uuid::parse_str(&nonce)?.get_version_num() == 4
+            && publication::file(&dir.join(".disposable"), 36)? == nonce.as_bytes()
+            && env::var_os("CAMPAIGNREPO_READ_ONLY").is_none()
+            && !dir.join("clone.sqlite.maintenance").try_exists()?
+    );
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.execute_batch(
+        "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
+    )?;
+    ensure!(db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 2);
+    ensure!(db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))? == "delete");
+    Ok((db, root))
+}
+fn create(tx: &Transaction<'_>, root: &Path, user: i64, input: &Value) -> Result<(u16, Value)> {
+    let name = input["name"].as_str().unwrap_or_default().trim();
+    let game = input["gameType"].as_str().unwrap_or_default();
+    let files = PACKS.get().unwrap().get(game).and_then(Value::as_object);
+    if input["mode"] != "local"
+        || input.as_object().map(|v| v.len()) != Some(3)
+        || !(1..=200).contains(&name.encode_utf16().count())
+        || files.is_none()
+    {
+        return Ok((400, json!({"error":"Invalid campaign settings."})));
+    }
+    let repo = Uuid::new_v4().to_string();
+    let dir = root.join(&repo);
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let mut dirs = std::collections::BTreeSet::new();
+    for (key, data) in files.unwrap() {
+        ensure!(
+            key.split('/')
+                .all(|p| !matches!(p, "" | "." | "..") && !p.contains('\\'))
+        );
+        let path = dir.join(key);
+        let parent = path.parent().unwrap();
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+        dirs.extend(
+            parent
+                .ancestors()
+                .take_while(|p| p.starts_with(root))
+                .map(Path::to_owned),
+        );
+        let text = data.as_str().context("catalog")?;
+        let rendered = match key.as_str() {
+            "wiki/campaign.yaml" => {
+                text.replace("\"CAMPAIGNREPO_M5_NAME\"", &serde_json::to_string(name)?)
+            }
+            "wiki/pages/getting-started.md" => text.replace(
+                "name: Welcome to CAMPAIGNREPO_M5_NAME",
+                &format!(
+                    "name: {}",
+                    serde_json::to_string(&format!("Welcome to {name}"))?
+                ),
+            ),
+            "README.md" => text.replace("CAMPAIGNREPO_M5_NAME", name),
+            _ => text.to_owned(),
+        };
+        let mut f = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(rendered.as_bytes())?;
+        f.sync_all()?;
+    }
+    for d in dirs.iter().rev() {
+        fs::File::open(d)?.sync_all()?
+    }
+    tx.execute("INSERT INTO campaigns(userId,name,owner,repo,branch,gameType,storageBackend,localPath) VALUES(?,?,'local',?,'local',?,'local',?)",(user,name,&repo,game,dir.to_str().context("directory")?))?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO campaign_memberships(campaignId,userId,role) VALUES(?,?,'owner')",
+        (id, user),
+    )?;
+    let created: String =
+        tx.query_row("SELECT createdAt FROM campaigns WHERE id=?", [id], |r| {
+            r.get(0)
+        })?;
+    Ok((
+        200,
+        json!({"campaign":{"id":id,"name":name,"userId":user,"owner":"local","repo":repo,"branch":"local","gameType":game,"storageBackend":"local","forkOf":null,"createdAt":created,"role":"owner"}}),
+    ))
+}
+
+pub async fn serve(
+    mut req: Request<Incoming>,
+    host: std::net::SocketAddr,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Reply {
+    if req.headers().get("host").and_then(|v| v.to_str().ok()) != Some(host.to_string().as_str()) {
+        return deny(403);
+    }
+    let body = if matches!(req.method().as_str(), "GET" | "HEAD") {
+        Value::Null
+    } else {
+        let h = req.headers();
+        if h.get("origin").and_then(|v| v.to_str().ok()) != Some(format!("http://{host}").as_str())
+        {
+            return deny(403);
+        }
+        if !h
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|s| s.split(';').next() == Some("application/json"))
+        {
+            return deny(415);
+        }
+        let Ok(data) = Limited::new(req.body_mut(), 65536).collect().await else {
+            return deny(413);
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(&data.to_bytes()) else {
+            return deny(400);
+        };
+        if !v.is_object() {
+            return deny(400);
+        }
+        v
+    };
+    let mut response = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        dispatch(req, body)
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_else(|| deny(503));
+    response.headers_mut().remove("x-campaignrepo-read-only");
+    response
+}
+
+fn dispatch(req: Request<Incoming>, body: Value) -> Result<Reply> {
+    let path = req.uri().path();
+    let parts = path.split('/').collect::<Vec<_>>();
+    let method = req.method().as_str();
+    let get = matches!(method, "GET" | "HEAD");
+    if get
+        && matches!(
+            parts.as_slice(),
+            ["", "login" | "admin" | "change-password"]
+                | ["", "invite", _]
+                | ["", "campaigns", _, "admin"]
+        )
+    {
+        return asset("index.html");
+    }
+    let account = matches!(
+        path,
+        "/api/admin/users" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/change-password"
+    );
+    if !account
+        && !matches!(
+            parts.as_slice(),
+            ["", "api", "campaigns", _, "admin", "members" | "invites"]
+                | ["", "api", "invites", _]
+                | ["", "api", "m5", "session"]
+        )
+        && !(path == "/api/campaigns" && method == "POST")
+    {
+        return read(req);
+    }
+    let token = req
+        .headers()
+        .get("cookie")
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or_default()
+        .split(';')
+        .find_map(|s| s.trim().strip_prefix("campaignrepo_session="))
+        .unwrap_or_default();
+    let (mut db, root) = fixture()?;
+    if get {
+        db.pragma_update(None, "query_only", true)?
+    }
+    let tx = db.transaction_with_behavior(if get {
+        TransactionBehavior::Deferred
+    } else {
+        TransactionBehavior::Immediate
+    })?;
+    let (status, result, cookie) = if account {
+        accounts::handle(&tx, path, method, token, &body)?
+    } else {
+        let Some((id,name,admin,forced))=tx.query_row("SELECT u.id,u.name,u.isAdmin,u.mustChangePassword FROM users u JOIN sessions s ON s.userId=u.id WHERE s.token=? AND s.expiresAt>CURRENT_TIMESTAMP AND u.disabled=0",[token],
+            |r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,bool>(2)?,r.get::<_,bool>(3)?))).optional()? else{return Ok(deny(401))};
+        let (status, result) = match parts.as_slice() {
+            ["", "api", "m5", "session"] if get => (
+                200,
+                json!({"user":{"id":id,"name":name,"isAdmin":admin,"mustChangePassword":forced},"gameTypes":PACKS.get().unwrap().keys().collect::<Vec<_>>()}),
+            ),
+            _ if forced => return Ok(deny(403)),
+            ["", "api", "campaigns"] => create(&tx, &root, id, &body)?,
+            ["", "api", "campaigns", raw, "admin", "members"] => {
+                let Some(cid) = positive(raw) else {
+                    return Ok(deny(404));
+                };
+                members::handle(&tx, cid, method, id, &body)?
+            }
+            _ => invites::handle(&tx, path, method, id, &body)?,
+        };
+        (status, result, None)
+    };
+    if (200..300).contains(&status) {
+        ensure!(
+            get || !root
+                .parent()
+                .unwrap()
+                .join("clone.sqlite.maintenance")
+                .try_exists()?
+        );
+        tx.commit()?;
+    }
+    let mut response = json_response(status, result);
+    if let Some(value) = cookie {
+        let age = if value.is_empty() {
+            response
+                .headers_mut()
+                .insert("clear-site-data", "\"cache\"".parse()?);
+            0
+        } else {
+            2592000
+        };
+        response.headers_mut().insert(
+            "set-cookie",
+            format!("campaignrepo_session={value}; HttpOnly; Path=/; SameSite=Lax; Max-Age={age}")
+                .parse()?,
+        );
+    }
+    if status == 429 {
+        response
+            .headers_mut()
+            .insert("retry-after", accounts::retry_after().into());
+    }
+    Ok(response)
+}

@@ -133,6 +133,9 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
     };
     for entry in files {
         let filename = entry.file_name().into_string().ok().context("filename")?;
+        if filename == ".gitkeep" && file(&entry.path(), 0)?.is_empty() {
+            continue;
+        }
         let source = filename.strip_suffix(".md").context("page")?;
         ensure!(safe(source));
         let raw = String::from_utf8(file(&entry.path(), budget.min(256 << 10))?)?;

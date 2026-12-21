@@ -1,4 +1,12 @@
-// Isolated M3 reader. No migrations, outbound clients, mutation handlers or session issuance.
+// The default M3 reader never issues sessions or writes.
+#[cfg(feature = "m5")]
+mod access;
+#[cfg(feature = "m5")]
+mod accounts;
+#[cfg(feature = "m5")]
+mod invites;
+#[cfg(feature = "m5")]
+mod members;
 use campaignrepo_reader::{Reply, board, deny, json_response, publication, reply};
 
 use anyhow::{Result, ensure};
@@ -25,6 +33,18 @@ fn asset(file: &str) -> Result<Reply> {
         return Ok(deny(404));
     };
     let bytes = publication::file(&PathBuf::from(env::var("M3_DIST")?).join(file), 4 << 20)?;
+    #[cfg(feature = "m5")]
+    if file == "index.html" && access::enabled() {
+        return Ok(reply(
+            200,
+            mime,
+            String::from_utf8(bytes)?.replacen(
+                "<title>",
+                r#"<meta name="campaignrepo-mode" content="m5"><title>"#,
+                1,
+            ),
+        ));
+    }
     Ok(reply(200, mime, bytes))
 }
 
@@ -222,7 +242,11 @@ fn read(req: Request<Incoming>) -> Result<Reply> {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     ensure!(env::var("M3_SYNTHETIC")? == "1");
+    #[cfg(feature = "m5")]
+    access::start()?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    #[cfg(feature = "m5")]
+    let host = listener.local_addr()?;
     println!("{}", listener.local_addr()?);
     let workers = Arc::new(Semaphore::new(4));
     let sockets = Arc::new(Semaphore::new(32));
@@ -236,6 +260,10 @@ async fn main() -> Result<()> {
                 let workers = workers.clone();
                 async move {
                     let permit = workers.acquire_owned().await.unwrap();
+                    #[cfg(feature = "m5")]
+                    if access::enabled() {
+                        return Ok::<_, Infallible>(access::serve(req, host, permit).await);
+                    }
                     let result = tokio::task::spawn_blocking(move || {
                         let _permit = permit;
                         read(req)

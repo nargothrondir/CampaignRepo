@@ -7,6 +7,7 @@ publish = false
 default-run = "campaignrepo-reader"
 
 [dependencies]
+bcrypt = {version="0.17",optional=true}
 anyhow = "1"
 http-body-util = "0.1"
 hyper = {version="1",features=["http1","server"]}
@@ -24,6 +25,7 @@ sha2 = {version="0.10", optional=true}
 serde_yaml_ng = "0.10"
 
 [features]
+m5 = ["dep:bcrypt","dep:uuid"]
 m4 = ["dep:uuid", "dep:unicode-normalization", "dep:sha2"]
 
 [[bin]]

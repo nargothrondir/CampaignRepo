@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {createHash,randomUUID} from "node:crypto";
 import {once} from "node:events";
-import {copyFileSync,cpSync,readdirSync,mkdirSync,mkdtempSync,readFileSync,unlinkSync,rmSync,writeFileSync} from "node:fs";
+import {renameSync,copyFileSync,cpSync,readdirSync,mkdirSync,mkdtempSync,readFileSync,unlinkSync,rmSync,writeFileSync} from "node:fs";
 import {registerHooks} from "node:module";
 import {createServer} from "node:net";
 import {join,resolve} from "node:path";
@@ -99,6 +99,14 @@ function checkpoint(name){
     assert.equal(db.pragma("integrity_check",{simple:true}),"ok");
     assert.equal(db.pragma("user_version",{simple:true}),2);
   }finally{db.close()}
+  assert.deepEqual(manifest(root),manifest(join(dir,name)));
+  // Keep the stopped files. Start each successor from the verified latest backup
+  // at identical localPath values. No seed replay or WAL sidecars from the old writer.
+  renameSync(dbPath,join(dir,name+"-stopped.sqlite"));
+  renameSync(root,join(dir,name+"-stopped"));
+  copyFileSync(destination,dbPath);
+  cpSync(join(dir,name),root,{recursive:true});
+  assert.deepEqual(manifest(root),manifest(join(dir,name+"-stopped")));
   unlinkSync(dbPath+".maintenance");
 }
 function manifest(path,semantic=false){
@@ -138,6 +146,10 @@ try{
   await request({},"/api/auth/login","POST",{login,password:randomUUID()},401);
   await signIn(admin,login,password);
   await request(admin,accounts,"POST",{email:memberEmail,name:"Player"},403,"https://example.invalid");
+  writeFileSync(dbPath+".maintenance","test",{flag:"wx"});
+  await request(admin,accounts,"POST",{email:memberEmail,name:"Player"},503);
+  unlinkSync(dbPath+".maintenance");
+  await request(admin,accounts,"POST",{email:memberEmail,name:"x".repeat(66000)},413);
   const provision=await request(admin,accounts,"POST",{email:memberEmail,name:"Player"});
   const userId=provision.users.find(u=>u.email===memberEmail).id;
   assert.ok((await signIn(member,memberEmail,provision.temporaryPassword)).mustChangePassword);
@@ -162,7 +174,17 @@ try{
   assert.equal((await request(member,link,"POST",{})).campaignId,campaign.id);
   await request(member,link,"POST",{},400);
   await request(member,members,"GET",undefined,403);
-  await request(admin,members,"PATCH",{userId,groups:["Ночь"]});
+  const board=await request(member,campaigns+"/"+campaign.id+"/investigation");
+  assert.deepEqual(board.nodes,[]);
+  await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
+  await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["Ночь"]});
+  await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["День"]},409);
+  await request(admin,accounts,"PATCH",{action:"set-disabled",userId,disabled:true});
+  await request(member,campaigns,"GET",undefined,401);
+  await request(admin,members,"PATCH",{userId,role:"owner"},400);
+  await request(admin,accounts,"PATCH",{action:"set-disabled",userId,disabled:false});
+  await request(member,campaigns,"GET",undefined,401);
+  await signIn(member,memberEmail,memberPassword);
   await request(admin,members,"PATCH",{userId,role:"gm"});
   await request(member,invites,"POST",{role:"gm"},400);
   await request(member,members,"PATCH",{userId,role:"owner"},403);
