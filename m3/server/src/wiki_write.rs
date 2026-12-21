@@ -393,3 +393,43 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+
+    #[test]
+    fn reveal_keeps_public_address_and_rejects_unsafe_files() -> Result<()> {
+        let base = std::env::temp_dir().join(format!("m52-test-{}", Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        let pages = base.join("wiki/pages");
+        fs::create_dir_all(&pages)?;
+        fs::create_dir(base.join("wiki/media"))?;
+        fs::write(base.join("wiki/media/media.json"), "{}")?;
+        let id = format!("person-{}", Uuid::new_v4());
+        let target = pages.join("secret-slug.md");
+        fs::write(
+            &target,
+            format!(
+                "---\nname: Revealed\ncategory: npc\nvisibility: players\napprovalStatus: approved\nplayerId: {id}\n---\n"
+            ),
+        )?;
+        fs::write(
+            pages.join(format!(".campaignrepo-tmp-{}", Uuid::new_v4())),
+            "uncommitted",
+        )?;
+        let source = "---\nname: Witness\ncategory: location\nvisibility: players\napprovalStatus: approved\n---\n[[secret-slug|Old label]]";
+        let snapshot = publication::load_candidate(&base, 1, Some(("witness", source)))?;
+        let view = serde_json::to_string(&snapshot.pages)?;
+        assert!(view.contains(&format!("[[{id}|Revealed]]")));
+        assert!(
+            !view.contains("secret-slug")
+                && !view.contains("Old label")
+                && !view.contains("uncommitted")
+        );
+        fs::hard_link(&target, base.join("outside"))?;
+        assert!(publication::load_candidate(&base, 1, None).is_err());
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+}

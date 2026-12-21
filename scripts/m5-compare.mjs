@@ -189,6 +189,10 @@ try{
   await request(member,campaigns,"GET",undefined,401);
   await signIn(member,memberEmail,memberPassword);
   await request(admin,members,"PATCH",{userId,role:"gm"});
+  const gmWiki=await request(member,campaigns+"/"+campaign.id+"/wiki");
+  assert.ok(gmWiki.templates.length && gmWiki.pages.some(p=>p.slug===state.slug));
+  await request(member,campaigns+"/"+campaign.id+"/pages/"+state.slug,"PUT",
+    {sha:"stale",frontmatter:{name:"Stale GM"},body:"stale"},409);
   await request(member,invites,"POST",{role:"gm"},400);
   await request(member,members,"PATCH",{userId,role:"owner"},403);
   await request(admin,members,"PATCH",{userId,role:"owner"});
