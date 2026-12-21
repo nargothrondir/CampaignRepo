@@ -28,6 +28,10 @@
     } catch { /* Preferences still work without browser storage. */ }
   });
 
+  const writable = !!document.querySelector('meta[name="campaignrepo-mode"][content="m5"]');
+  const token = /^\/invite\/([a-zA-Z0-9_-]+)$/.exec(path)?.[1];
+  let invitation = $state.raw(null);
+  let invites = $state.raw([]);
   const manage = id && path.endsWith('/admin');
   let user = $state.raw(null);
   let people = $state.raw([]);
@@ -75,6 +79,8 @@
   let active = $state.raw(null);
   function clear() {
     active?.abort();
+    invitation = null;
+    invites = [];
     user = null;
     people = [];
     sessionError = false;
@@ -87,28 +93,38 @@
     active = new AbortController();
     const { signal } = active;
     try {
-      const session = await fetch('/api/m5/session', { cache:'no-store', redirect:'error', signal });
-      if (session.status === 401) {
-        if (path !== '/login') location.replace('/login');
-        else status = 'login';
-        return;
-      }
-      if (session.ok) {
+      if (writable) {
+        const session = await fetch('/api/m5/session', { cache:'no-store', redirect:'error', signal });
+        if (signal.aborted) return;
+        if (session.status === 401) {
+          if (path === '/login' || token) status = 'login';
+          else location.replace('/login');
+          return;
+        }
+        if (!session.ok) throw new Error('Unavailable');
         const info = await session.json();
         if (signal.aborted) return;
         if (!info.user?.id) throw new Error('Invalid user');
         user = info.user;
         gameTypes = info.gameTypes ?? ['Custom'];
-        if (user.mustChangePassword && path !== '/change-password') {
+        if (user.mustChangePassword && path !== '/change-password' && !token) {
           location.replace('/change-password');
           return;
         }
-        if (path === '/change-password') {
+        if (path === '/change-password' || user.mustChangePassword) {
           status = 'rotation';
           return;
         }
         if (path === '/login') {
           location.replace('/dashboard');
+          return;
+        }
+        if (token) {
+          const data = await get('/api/invites/' + token, signal);
+          if (signal.aborted) return;
+          if (!['player','gm'].includes(data.invite?.role)) throw new Error('Unavailable');
+          invitation = data.invite;
+          status = 'invite';
           return;
         }
         if (path === '/admin') {
@@ -119,7 +135,7 @@
           status = 'accounts';
           return;
         }
-      } else if (session.status !== 404 || manage || ['/login','/change-password','/admin'].includes(path)) {
+      } else if (token || manage || ['/login','/change-password','/admin'].includes(path)) {
         throw new Error('Unavailable');
       }
       const found = search && query.trim()
@@ -130,10 +146,14 @@
       if (manage) {
         const selected = list.campaigns.find(c => String(c.id) === id);
         if (!['owner','gm'].includes(selected.role)) throw new Error('Unavailable');
-        const data = await get(api + '/admin/members', signal);
+        const [data, links] = await Promise.all([
+          get(api + '/admin/members', signal),
+          get(api + '/admin/invites', signal)
+        ]);
         if (signal.aborted) return;
         campaigns = list.campaigns;
         people = data.members;
+        invites = links.invites;
         status = 'members';
         return;
       }
@@ -226,7 +246,7 @@
   {:else if status === 'loading'}
     <p role="status">{t('Loading…','Загрузка…')}</p>
   {:else if status !== 'ready'}
-    <Access {t} view={status} {campaign} list={people} signal={active.signal} {denied} />
+    <Access {t} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
     <h1>{t('Campaigns','Кампании')}</h1>
     <div class="cards">

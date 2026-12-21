@@ -1,6 +1,8 @@
 <script>
-  let {t, view, campaign, list = [], gameTypes = [], signal, denied} = $props();
+  let {t, view, campaign, invites = [], token, invitation, list = [], gameTypes = [], signal, denied} = $props();
   let people = $state.raw([]);
+  let links = $state.raw([]);
+  $effect(() => { links = invites; });
   let busy = $state(false);
   let error = $state('');
   let temporary = $state('');
@@ -50,7 +52,7 @@
     }
     send(view === 'login' ? 'auth/login' : 'auth/change-password', 'POST', fields, data => {
       if (data.ok !== true) return false;
-      location.replace(data.mustChangePassword ? '/change-password' : '/dashboard');
+      location.replace(token ? '/invite/' + token : data.mustChangePassword ? '/change-password' : '/dashboard');
       return true;
     });
   }
@@ -69,8 +71,43 @@
   function updateMembers(method, values, form) {
     send(members, method, values, data => {
       if (data.ok !== true || !Array.isArray(data.members)) return false;
+      if (values.role === 'owner' || method === 'DELETE') {
+        // The current role or the set of active links may have changed.
+        location.reload();
+        return true;
+      }
       people = data.members;
       form?.reset();
+      return true;
+    });
+  }
+
+  function groupsOf(person) {
+    try {
+      const groups = JSON.parse(person.groups ?? '[]');
+      if (Array.isArray(groups) && groups.every(item => typeof item === 'string')) return groups;
+    } catch { /* Preserve unsupported legacy values. */ }
+    return null;
+  }
+
+  function addGroup(event, userId, groups) {
+    const group = formValues(event).group.trim();
+    if (group && !groups.includes(group))
+      updateMembers('PATCH', {userId, groups:[...groups, group]}, event.currentTarget);
+  }
+
+  function invite(method, body) {
+    send('campaigns/' + campaign.id + '/admin/invites', method, body, data => {
+      if (!Array.isArray(data.invites)) return false;
+      links = data.invites;
+      return true;
+    });
+  }
+
+  function acceptInvite() {
+    send('invites/' + token, 'POST', {}, data => {
+      if (!Number.isSafeInteger(data.campaignId)) return false;
+      location.replace('/dashboard');
       return true;
     });
   }
@@ -130,6 +167,14 @@
     <button disabled={busy}>{t('Create campaign','Создать кампанию')}</button>
   </form>
   {@render warning()}
+{:else if view === 'invite'}
+  <section class="access">
+    <h1>{invitation.campaignName}</h1>
+    <p>{t('Invited as','Ваша роль')} · {invitation.role === 'gm' ? t('GM','Мастер') : t('Player','Игрок')}</p>
+    {@render warning()}
+    <button disabled={busy} onclick={acceptInvite}>{t('Accept invitation','Принять приглашение')}</button>
+    <a href="/dashboard">{t('Cancel','Отмена')}</a>
+  </section>
 {:else if view === 'members'}
   <strong>{campaign.name}</strong>
   <h1>{t('Members','Участники')}</h1>
@@ -152,14 +197,60 @@
         <button disabled={busy} data-role={nextRole(person)} onclick={() => updateMembers('PATCH', {userId:person.userId, role:nextRole(person)})}>
           {nextRole(person) === 'gm' ? t('Make GM','Назначить мастером') : t('Make player','Назначить игроком')}
         </button>
+        <button disabled={busy} data-transfer onclick={() => {
+          if (confirm(t('Transfer ownership and become a GM?','Передать кампанию и стать мастером?') + ' ' + person.email))
+            updateMembers('PATCH', {userId:person.userId, role:'owner'});
+        }}>{t('Transfer ownership','Передать владение')}</button>
       {/if}
       {#if person.role === 'player' || (owner && person.role === 'gm')}
+        {const groups = $derived(groupsOf(person))}
         <button disabled={busy} data-remove onclick={() => {
           if (confirm(t('Remove member from this campaign?','Исключить участника из кампании?') + ' ' + person.email))
             updateMembers('DELETE', {userId:person.userId});
         }}>{t('Remove','Исключить')}</button>
+        {#if groups}
+          <details>
+            <summary>{t('Groups','Группы')} · {groups.length}</summary>
+            {#each groups as group, index}
+              <button disabled={busy} onclick={() => updateMembers('PATCH', {
+                userId: person.userId, groups: groups.filter((_, i) => i !== index)
+              })}>{t('Remove from','Исключить из')} «{group}» ×</button>
+            {/each}
+            <form method="post" onsubmit={e => addGroup(e, person.userId, groups)}>
+              <label>{t('Group name','Название группы')}<input name="group" required /></label>
+              <button disabled={busy}>{t('Add to group','Добавить в группу')}</button>
+            </form>
+          </details>
+        {/if}
       {/if}
     </article>
+  {/each}
+  <h2>{t('Invitations','Приглашения')}</h2>
+  <form id="create-invite" method="post" class="setup" onsubmit={e => invite('POST', formValues(e))}>
+    <label>{t('Role','Роль')}
+      <select name="role">
+        <option value="player">{t('Player','Игрок')}</option>
+        {#if owner}<option value="gm">{t('GM','Мастер')}</option>{/if}
+      </select>
+    </label>
+    <button disabled={busy}>{t('Create one-time link','Создать одноразовую ссылку')}</button>
+  </form>
+  {#each links as link (link.id)}
+    <div class="member">
+      <div>{link.role === 'gm' ? t('GM','Мастер') : t('Player','Игрок')}
+        <footer>{link.createdByName} · {link.createdAt} UTC</footer>
+      </div>
+      {#if link.acceptedAt}
+        {t('Accepted','Принято')}
+      {:else if link.revokedAt}
+        {t('Revoked','Отозвано')}
+      {:else}
+        <label>{t('Invitation link','Ссылка для приглашения')}
+          <input readonly value={location.origin + '/invite/' + link.token} onfocus={e => e.currentTarget.select()} />
+        </label>
+        <button disabled={busy} onclick={() => invite('DELETE', {inviteId:link.id})}>{t('Revoke','Отозвать')}</button>
+      {/if}
+    </div>
   {/each}
 {:else if view === 'accounts'}
   <h1>{t('Accounts','Аккаунты')}</h1>
