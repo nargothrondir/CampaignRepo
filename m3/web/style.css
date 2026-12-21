@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light;
+  --paper:#f6f2ea; --card:#fffcf5; --ink:#23252b; --muted:#685f58;
+  --line:#d9d0c4; --accent:#8e2d39; --wash:#f1e6dc;
+  font: 16px/1.55 system-ui,sans-serif;
+  color:var(--ink); background:var(--paper);
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --paper:#141519; --card:#202126; --ink:#f6efe4; --muted:#c0b8ae;
+  --line:#414046; --accent:#ffad9d; --wash:#342931;
+}
+* {box-sizing:border-box}
+body {margin:0; overflow-wrap:anywhere}
+header, main {width:min(1120px,92%); margin:auto}
+header, nav, form, .tools, .trail {display:flex; align-items:center; gap:.6rem}
+header, .tools, .trail {justify-content:space-between; flex-wrap:wrap; padding:1rem 0}
+header {border-bottom:1px solid var(--line)}
+main {padding-bottom:4rem}
+a {color:var(--accent); text-underline-offset:.22em}
+button, input {min-height:44px; padding:.65rem .9rem; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; font:inherit}
+button {cursor:pointer; min-width:44px}
+input, form, .tools>*, .pin>*, .dossier>* {min-width:0}
+input {flex:1}
+form button {background:var(--accent); color:var(--paper); border:0; font-weight:600}
+nav button {padding:.35rem; font-size:1rem}
+button:hover, .cards a:hover {border-color:var(--accent)}
+:focus-visible {outline:3px solid var(--accent); outline-offset:3px}
+h1,h2,h3,.brand,.tools strong {font-family:Georgia,serif; font-weight:normal; line-height:1.15; margin:0}
+.brand {text-decoration:none; color:inherit; font-size:clamp(1.1rem,4vw,1.5rem)}
+.brand span {color:var(--accent)}
+h1 {font-size:clamp(2rem,6vw,4.4rem); letter-spacing:-.035em; margin:.45em 0}
+h2 {font-size:1.65rem; margin:1.5em 0 .7em}
+h3 {font-size:1.25rem; margin:.25em 0}
+.tools strong {font-size:1.5rem}
+small {font-size:.72rem; text-transform:uppercase; letter-spacing:.11em; color:var(--muted); font-weight:650}
+.trail small {margin-left:auto; color:var(--accent)}
+.cards {display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.campaign,.pin,.entry,.dossier,.results {
+  display:block; background:var(--card); border:1px solid var(--line);
+  border-radius:8px; padding:1.25rem; text-decoration:none; color:inherit;
+}
+.campaign {border-top:3px solid var(--accent)}
+.campaign h2 {color:var(--accent)}
+.pin,.dossier {display:grid; align-items:start; gap:1rem; grid-template-columns:4rem 1fr}
+.dossier {grid-template-columns:minmax(120px,26%) 1fr; padding:clamp(1rem,4vw,3rem); gap:2rem; margin-top:1rem}
+.portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem Georgia,serif}
+.portrait img {width:100%; height:100%; object-fit:cover}
+.dossier .portrait {font-size:4rem}
+.tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.7rem}
+.tags span {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
+.entry {border-left:4px solid var(--line)}
+.entry[data-color=blue] {border-left-color:#487caa}
+.entry[data-color=red] {border-left-color:#c74e5a}
+.entry[data-color=amber] {border-left-color:#cb9234}
+.entry[data-color=green] {border-left-color:#488462}
+.entry[data-color=violet] {border-left-color:#9362bf}
+.text {white-space:pre-wrap}
+footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
+.results h2 {margin-top:0}
+.results a {display:block; padding:.65rem 0; border-top:1px solid var(--line)}
+@media(max-width:640px){
+  .dossier {display:block}
+  .dossier .portrait {width:6rem; margin-bottom:1rem}
+  form {width:100%}
+}

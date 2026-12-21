@@ -1,0 +1,11 @@
+{
+  "name": "campaignrepo-m3-reader",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "vite build"},
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte": "5.62.0",
+    "vite": "8.4.4"
+  }
+}
