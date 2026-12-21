@@ -2,9 +2,10 @@
 // Never connect to an existing instance or inherit deployment configuration.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import Database from "better-sqlite3";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, readdir, readFile, stat, unlink, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,13 +57,18 @@ async function stop() {
 
 function client() {
   let cookie = "";
-  return async (path, { body, method = body ? "POST" : "GET", status = 200, source = origin } = {}) => {
+  const request = async (path, { body, method = body ? "POST" : "GET", status = 200, source = origin } = {}) => {
     const response = await fetch(origin + path, {
       method, redirect: "manual", signal: AbortSignal.timeout(15000),
       headers: { origin: source, cookie, "content-type": "application/json" },
       body: body && JSON.stringify(body)
     });
     assert.equal(response.status, status, `${method} ${path} returned ${response.status}, expected ${status}`);
+    if (env.CAMPAIGNREPO_READ_ONLY) {
+      assert.equal(response.headers.get("x-campaignrepo-read-only"), "1");
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      assert.ok(!response.headers.has("set-cookie"));
+    }
     const session = response.headers.get("set-cookie");
     if (session) {
       assert.ok(/httponly/i.test(session) && /samesite=lax/i.test(session), "Missing cookie protections");
@@ -71,6 +77,8 @@ function client() {
     if (response.headers.get("content-type")?.includes("application/json")) return response.json();
     return Buffer.from(await response.arrayBuffer());
   };
+  request.cookie = () => cookie;
+  return request;
 }
 
 async function browserChecks(id, emptyId) {
@@ -261,6 +269,136 @@ async function browserChecks(id, emptyId) {
   }
 }
 
+async function maintenanceChecks({owner, reader, base, second, id, maskedSlug, projection, portrait}) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const source = env.CAMPAIGNREPO_DB;
+  const directory = join(scratch, "reader");
+  const mounted = [];
+  const command = (cmd, args) => {
+    const result = spawnSync(cmd, args, {env, timeout: 15000});
+    assert.equal(result.status, 0, cmd + " failed: " + result.stderr);
+  };
+  async function digest(dir) {
+    const hash = createHash("sha256");
+    for (const file of (await readdir(dir, {recursive:true})).sort()) {
+      const path = join(dir, file);
+      if ((await stat(path)).isFile()) hash.update(file).update(await readFile(path));
+    }
+    return hash.digest("hex");
+  }
+  try {
+    const page = await browser.newPage({locale:"en-US"});
+    page.setDefaultTimeout(10000);
+    await page.context().addCookies([{url:origin, name:"campaignrepo_session", value:reader.cookie().split("=")[1]}]);
+    await page.goto(origin + "/campaigns/" + id + "/player");
+    await page.getByRole("link", {name:"Board", exact:true}).click();
+    await page.locator(".case-create").waitFor();
+    await page.locator('select[name="source"]').selectOption(maskedSlug);
+    await page.locator(".case-create").click();
+    const draft = "UnsentMaintenanceDraft";
+    await page.locator(".case-form textarea").fill(draft);
+    const begin = performance.now();
+    await stop();
+    const db = new Database(source, {fileMustExist:true});
+    db.prepare("INSERT OR REPLACE INTO pending_jobs(campaignId,kind,dueAt,revision) VALUES (?,'rebuild',0,721)").run(id);
+    db.close();
+    await mkdir(directory);
+    const snapshot = join(directory, "reader.sqlite");
+    command(process.execPath, ["scripts/maintenance.mjs", snapshot]);
+    // A bad destination must not fence an unrelated database. A pending edit
+    // must stay fenced, even if the operator accidentally retries the command.
+    const pending = join(scratch,"pending.sqlite");
+    await copyFile(snapshot,pending);
+    const pendingDb = new Database(pending);
+    pendingDb.prepare("INSERT INTO write_operations(campaignId,operationId,requestHash,state,payload) VALUES (?,'test','test','pending','only copy')").run(id);
+    pendingDb.close();
+    const rejected = dest => spawnSync(process.execPath, ["scripts/maintenance.mjs",dest],
+      {env:{...env,CAMPAIGNREPO_DB:pending},timeout:10000});
+    assert.equal(rejected(pending).status,1);
+    await assert.rejects(stat(pending+".maintenance"),{code:"ENOENT"});
+    const rejectedCopy = rejected(join(scratch,"rejected.sqlite"));
+    assert.equal(rejectedCopy.status,1);
+    assert.match(rejectedCopy.stderr.toString(),/Drain and reconcile/);
+    assert.ok((await stat(pending+".maintenance")).isFile());
+    const fenced = spawnSync(process.execPath, [".next/standalone/server.js"], {env,timeout:10000});
+    assert.ok(fenced.status === 1 && fenced.stderr.toString().includes("startup.writer_fenced"), "Writer restart was not fenced");
+    env.CAMPAIGNREPO_DB = snapshot;
+    env.CAMPAIGNREPO_READ_ONLY = "1";
+    env.CAMPAIGNREPO_MCP = "1";
+    env.CAMPAIGNREPO_IMPORTS = "1";
+    const roots = [directory, env.CAMPAIGNREPO_ROOT];
+    if (process.env.M2_BIND_RO === "1") for (const dir of roots) {
+      command("mount", ["--bind",dir,dir]);
+      mounted.push(dir);
+      command("mount", ["-o","remount,bind,ro",dir]);
+    }
+    const hashes = await Promise.all(roots.map(digest));
+    await start();
+    const ready = performance.now();
+    const attempt = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/investigation"));
+    await page.locator('.case-form button[type="submit"]').click();
+    assert.equal((await attempt).status(),503);
+    await page.locator(".case-form [role=alert]").waitFor();
+    assert.equal(await page.locator(".case-form textarea").inputValue(), draft);
+    await page.reload();
+    await page.locator(".maintenance-banner").waitFor();
+    await page.locator(".case-pin").getByText("Фигура в тени", {exact:true}).first().waitFor();
+    const hidden = [visible, portrait.name, "GMOnlyMotive", secret, draft];
+    const safe = text => hidden.forEach(value => assert.ok(!text.includes(value), "Private marker exposed"));
+    safe(await page.content());
+    for (const path of [base+"/pages", base+"/graph",base+"/investigation",base+"/pages/"+maskedSlug,
+      "/api/search?q="+encodeURIComponent(visible),"/api/search?q="+encodeURIComponent("Фигура")]) {
+      safe(JSON.stringify(await reader(path)));
+    }
+    await reader(second+"/pages",{status:404});
+    await reader(base+"/pages/"+maskedSlug+"/history",{status:403});
+    await reader(base+"/export",{status:403});
+    for (const file of [portrait.name, "~portrait/"+maskedSlug+".jpg"]) {
+      await reader("/campaign-media/"+id+"/"+file,{status:404});
+      await reader(base+"/media/"+file,{status:404});
+    }
+    assert.ok((await owner(base+"/pages?refresh=wait")).pages.length);
+    for (const path of [base+"/investigation",base+"/imports/foundry","/api/mcp","/api/auth/login",base+"/pages"]) {
+      assert.deepEqual(await owner(path,{body:{},status:503}),{error:"Read-only maintenance",code:"READ_ONLY"});
+    }
+    const logout = await page.request.post(origin+"/api/auth/logout",{
+      headers:{accept:"text/html",origin},form:{},maxRedirects:0
+    });
+    assert.equal(logout.status(),303);
+    assert.equal(new URL(logout.headers().location, origin).href,origin+"/login");
+    assert.ok(!(await page.context().cookies()).some(c => c.name === "campaignrepo_session"));
+    await stop();
+    await start();
+    assert.deepEqual(await reader(base+"/investigation"),projection);
+    await stop();
+    safe(logs);
+    assert.deepEqual(await Promise.all(roots.map(digest)), hashes);
+    const end = performance.now();
+    while (mounted.length) command("umount",["-l",mounted.pop()]);
+    env.CAMPAIGNREPO_DB = source;
+    delete env.CAMPAIGNREPO_READ_ONLY;
+    delete env.CAMPAIGNREPO_MCP;
+    delete env.CAMPAIGNREPO_IMPORTS;
+    await unlink(source+".maintenance");
+    await start();
+    // Wait for the deliberately overdue rebuild. Publication reads fail closed
+    // if a local commit changes their snapshot while it is being projected.
+    const check = new Database(source,{readonly:true});
+    try {
+      for (let i=0;i<50;i++) {
+        if (!check.prepare("SELECT 1 FROM pending_jobs WHERE campaignId=? AND kind='rebuild'").get(id)) break;
+        await delay(100);
+      }
+      assert.ok(!check.prepare("SELECT 1 FROM pending_jobs WHERE campaignId=? AND kind='rebuild'").get(id));
+    } finally { check.close(); }
+    assert.deepEqual(await reader(base+"/investigation"),projection);
+    console.log("Maintenance timings (ms)", {enter:Math.round(ready-begin), reader:Math.round(end-ready), return:Math.round(performance.now()-end)});
+  } finally {
+    await browser.close();
+    while (mounted.length) command("umount",["-l",mounted.pop()]);
+  }
+}
+
 async function exercise() {
   await mkdir(env.CAMPAIGNREPO_ROOT);
   await start();
@@ -356,7 +494,9 @@ async function exercise() {
   await browserChecks(campaign.id, empty.id);
   // A manager can change the name without changing the record the players linked.
   const latest = (await owner(base + detail)).page;
-  const masked = {...latest.frontmatter, playerName:"Фигура в тени", playerDescription:"Встречена на мосту"};
+  const {media:portrait} = await owner(base+"/media",{body:{fileName:"hidden-face.png",
+    base64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}});
+  const masked = {...latest.frontmatter,cover:portrait.path,hidePortraitFromPlayers:true, playerName:"Фигура в тени", playerDescription:"Встречена на мосту"};
   const hiddenBody = "GMOnlyMotive";
   await owner(base + detail,{method:"PUT",body:{sha:latest.sha, frontmatter:masked, content:hiddenBody}});
   const projection = await reader(base + "/investigation");
@@ -372,6 +512,11 @@ async function exercise() {
     await reader(base+"/pages/"+maskedSlug), await reader("/api/search?q="+encodeURIComponent(visible))]) {
     assert.ok(!JSON.stringify(payload).includes(visible), "Canonical identity exposed");
     assert.ok(!JSON.stringify(payload).includes(hiddenBody), "GM-only motive exposed");
+  }
+  assert.equal((await owner(base+"/export?format=json")).format,"campaignrepo.backup.v2");
+  assert.equal((await owner(base+"/export")).subarray(0,2).toString(),"PK");
+  if (process.env.M2_SMOKE === "1") {
+    await maintenanceChecks({owner, reader, base, second, id:campaign.id, maskedSlug, projection, portrait});
   }
   const maskedPage = (await owner(base + detail)).page;
   await owner(base+detail,{method:"PUT",body:{sha:maskedPage.sha,frontmatter:{...maskedPage.frontmatter,playerName:""},content:latest.content}});
@@ -405,5 +550,5 @@ try {
   console.log("Private group HTTP, restart and mobile checks passed.");
 } finally {
   await stop();
-  await rm(scratch, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true }).catch(error => { console.error(error.code); process.exitCode = 1; });
 }
