@@ -1,5 +1,7 @@
 # M5 · Functional parity
 
+See [M5.2 local portal and wiki evidence](knowledge.md) for subsequent changes to the combined rehearsal.
+
 Plan · [Ownership and remaining cases](matrix.md) · [Surface inventory](matrix.tsv) · [Rollback baseline](../m0/README.md)
 
 **In progress.** The first rehearsal covers parts of U01–U03 at 70ce39f, based on M4 at 24c6038. The legacy application remains the release path. Keep 253e3e465148e5fdc6500ef1ce312f216674a36b available until stability is accepted. The foundation branch uses an incompatible schema.
