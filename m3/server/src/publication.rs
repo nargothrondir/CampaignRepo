@@ -1,0 +1,362 @@
+// M3 accepts a narrow, explicit fixture dialect. Reject unsupported markup before serving it.
+use super::{Reply, deny, reply};
+use anyhow::{Context, Result, ensure};
+use regex::Regex;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::Path,
+    sync::LazyLock,
+};
+
+pub fn safe(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('.')
+        && s.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c))
+}
+pub fn file(p: &Path, max: u64) -> Result<Vec<u8>> {
+    ensure!(p.canonicalize()? == p);
+    let m = p.symlink_metadata()?;
+    ensure!(m.is_file() && m.len() <= max);
+    Ok(fs::read(p)?)
+}
+pub struct Snapshot {
+    pub ids: HashMap<String, String>,
+    pub sources: HashMap<String, String>,
+    pub pages: Vec<Value>,
+    pub nodes: Vec<Value>,
+    media: HashMap<String, (Vec<u8>, bool)>,
+    virtuals: HashMap<String, String>,
+}
+
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]").unwrap());
+static PERSON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^person-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$").unwrap());
+fn plain(s: &str) -> Result<&str> {
+    let lower = s.to_lowercase();
+    ensure!(
+        !lower.contains(":::")
+            && !lower.contains("wiki/media")
+            && !lower.contains("campaign-media")
+            && !s.contains(['[', ']', '<', '>'])
+    );
+    Ok(s)
+}
+fn clean(
+    text: &str,
+    targets: &HashMap<String, (String, String, bool)>,
+) -> Result<(String, Vec<Value>)> {
+    // Never let a nested close end its parent. Unclosed blocks hide the tail.
+    static BLOCK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("(?i):::(gm|secret|gallery|include)?").unwrap());
+    let mut visible = String::new();
+    let mut depth = 0;
+    let mut pos = 0;
+    for cap in BLOCK.captures_iter(text) {
+        let marker = cap.get(0).unwrap();
+        if depth == 0 {
+            visible.push_str(&text[pos..marker.start()]);
+        }
+        match cap.get(1) {
+            Some(kind) => {
+                ensure!(depth > 0 || kind.as_str().eq_ignore_ascii_case("gm"));
+                depth += 1;
+            }
+            None => {
+                ensure!(depth > 0);
+                depth -= 1;
+            }
+        }
+        pos = marker.end();
+    }
+    if depth == 0 {
+        visible.push_str(&text[pos..]);
+    }
+    let mut links = vec![];
+    let mut output = String::new();
+    let mut start = 0;
+    for cap in LINK.captures_iter(&visible) {
+        let m = cap.get(0).unwrap();
+        output.push_str(plain(&visible[start..m.start()])?);
+        let key = cap[1].trim();
+        if let Some((id, name, masked)) = targets.get(&key.to_lowercase()) {
+            if *masked {
+                output.push_str(&format!("[[{id}|{name}]]"));
+                links.push(json!({"target":id,"label":name}));
+            } else {
+                let label = plain(cap.get(2).map_or(key, |v| v.as_str().trim()))?;
+                output.push_str(m.as_str());
+                links.push(json!({"target":key,"label":label}));
+            }
+        }
+        start = m.end();
+    }
+    output.push_str(plain(&visible[start..])?);
+    Ok((output, links))
+}
+fn strings(v: &Value) -> Result<Vec<&str>> {
+    if v.is_null() {
+        return Ok(vec![]);
+    }
+    v.as_array()
+        .context("list")?
+        .iter()
+        .map(|s| plain(s.as_str().context("string")?))
+        .collect()
+}
+pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
+    ensure!(safe(repo));
+    let wiki = root.join(repo).join("wiki");
+    let dir = wiki.join("pages");
+    ensure!(dir.canonicalize()? == dir);
+    let mut files = fs::read_dir(&dir)?
+        .take(257)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    ensure!(files.len() <= 256);
+    files.sort_by_key(|e| e.file_name());
+    let mut blocked = HashSet::new();
+    let mut targets = HashMap::new();
+    let mut visible = vec![];
+    let mut public_ids = HashSet::new();
+    let mut budget = 8 << 20;
+    let mut s = Snapshot {
+        ids: HashMap::new(),
+        sources: HashMap::new(),
+        pages: vec![],
+        nodes: vec![],
+        media: HashMap::new(),
+        virtuals: HashMap::new(),
+    };
+    for entry in files {
+        let filename = entry.file_name().into_string().ok().context("filename")?;
+        let source = filename.strip_suffix(".md").context("page")?;
+        ensure!(safe(source));
+        let raw = String::from_utf8(file(&entry.path(), budget.min(256 << 10))?)?;
+        budget -= raw.len() as u64;
+        let (fields, body) = raw
+            .strip_prefix("---\n")
+            .context("header")?
+            .split_once("\n---\n")
+            .context("body")?;
+        let fm: Value = serde_json::from_str(fields)?;
+        ensure!(
+            fm.is_object()
+                && !body.contains("![")
+                && fm["portrait"].is_null()
+                && fm["image"].is_null()
+                && fm["logo"].is_null()
+        );
+        ensure!(
+            fm.get("hidePortraitFromPlayers")
+                .is_none_or(Value::is_boolean)
+        );
+        if fm["hidePortraitFromPlayers"] == true {
+            let cover = fm["cover"]
+                .as_str()
+                .context("hidden portrait")?
+                .strip_prefix("wiki/media/")
+                .context("media path")?;
+            ensure!(safe(cover));
+            blocked.insert(cover.to_owned());
+        }
+        if fm["visibility"] != "players" || fm["approvalStatus"] != "approved" {
+            continue;
+        }
+        ensure!(fm.get("playerName").is_none_or(Value::is_string));
+        let alias = fm["playerName"].as_str().unwrap_or("").trim();
+        let masked = !alias.is_empty();
+        let id = fm["playerId"].as_str().unwrap_or(source);
+        ensure!((!masked && id == source) || (masked && PERSON.is_match(id)));
+        ensure!(public_ids.insert(id.to_lowercase()));
+        let name = plain(if masked {
+            alias
+        } else {
+            fm["name"].as_str().context("name")?
+        })?
+        .to_owned();
+        let key = fm["entityId"]
+            .as_str()
+            .map_or_else(|| format!("slug:{source}"), |v| format!("entity:{v}"));
+        ensure!(s.ids.insert(key, id.to_owned()).is_none());
+        s.sources.insert(source.to_owned(), id.to_owned());
+        let mut names = vec![
+            source,
+            id,
+            name.as_str(),
+            fm["name"].as_str().context("name")?,
+        ];
+        names.extend(strings(&fm["aliases"])?);
+        for key in names {
+            let value = (id.to_owned(), name.clone(), masked);
+            ensure!(
+                targets
+                    .insert(key.to_lowercase(), value.clone())
+                    .is_none_or(|old| old == value)
+            );
+        }
+        visible.push((
+            id.to_owned(),
+            name,
+            masked,
+            fm,
+            body.trim_start().to_owned(),
+        ));
+    }
+    let media = wiki.join("media");
+    let grants: Value = serde_json::from_slice(&file(&media.join("media.json"), 65536)?)?;
+    for (path, grant) in grants.as_object().context("media grants")? {
+        let name = path.strip_prefix("wiki/media/").context("media grant")?;
+        ensure!(safe(name) && name.ends_with(".png"));
+        let bytes = file(&media.join(name), budget.min(2 << 20))?;
+        budget -= bytes.len() as u64;
+        let allowed = grant["playerVisible"] == true
+            && !blocked.contains(name)
+            && grant["publishedSha"] == format!("{:x}", Sha1::digest(&bytes));
+        s.media.insert(name.to_owned(), (bytes, allowed));
+    }
+    for (slug, name, masked, fm, body) in visible {
+        let category = plain(fm["category"].as_str().context("category")?)?.to_lowercase();
+        let (content, links) = if masked {
+            (String::new(), vec![])
+        } else {
+            clean(&body, &targets)?
+        };
+        let summary = if masked {
+            plain(fm["playerDescription"].as_str().unwrap_or(""))?.to_string()
+        } else {
+            clean(fm["summary"].as_str().unwrap_or(""), &targets)?.0
+        };
+        let tags = if masked {
+            vec![]
+        } else {
+            strings(&fm["tags"])?
+        };
+        let aliases = if masked {
+            vec![]
+        } else {
+            strings(&fm["aliases"])?
+        };
+        let mut front = json!({"name":name,"category":category,"type":category,"visibility":"players","approvalStatus":"approved","knownToPlayers":true,"summary":summary,"aliases":aliases,"tags":tags,"keyLinks":[],"relationships":[]});
+        let mut node = json!({"name":name,"category":category,"slug":slug,"summary":summary,"tags":tags,"visibility":"players","approvalStatus":"approved","keyLinks":[],"outgoingLinks":[],"backlinks":[]});
+        if fm["hidePortraitFromPlayers"] == true {
+            front["coverDisplay"] = json!("none")
+        } else if let Some(display) = fm["coverDisplay"].as_str() {
+            ensure!(matches!(display, "none" | "portrait" | "banner" | "auto"));
+            front["coverDisplay"] = json!(display)
+        }
+        if let Some(cover) = fm["cover"].as_str() {
+            let path = cover.strip_prefix("wiki/media/").context("cover")?;
+            if s.media.get(path).is_some_and(|(_, ok)| *ok) {
+                let public = if masked {
+                    s.virtuals.insert(format!("{slug}.jpg"), path.to_owned());
+                    format!("~portrait/{slug}.jpg")
+                } else {
+                    path.to_owned()
+                };
+                front["cover"] = json!(if masked { public.as_str() } else { cover });
+                if front["coverDisplay"] != "none" {
+                    node["image"] = json!(format!("/campaign-media/{campaign}/{public}"))
+                }
+            }
+        }
+        s.nodes.push(node);
+        s.pages.push(json!({"slug":slug,"frontmatter":front,"content":content,"raw":"","outgoingLinks":links,"backlinks":[]}));
+    }
+    Ok(s)
+}
+
+impl Snapshot {
+    pub fn media(&self, path: &[&str], player: bool) -> Reply {
+        let (key, restricted) = match path {
+            [name] => (*name, player),
+            ["~portrait", id] => match self.virtuals.get(*id) {
+                Some(key) => (key.as_str(), true),
+                None => return deny(404),
+            },
+            _ => return deny(404),
+        };
+        match self.media.get(key) {
+            Some((bytes, ok)) if !restricted || *ok => reply(200, "image/png", bytes.clone()),
+            _ => deny(404),
+        }
+    }
+    pub fn search(&self, id: i64, name: &str, q: &str) -> Result<Value> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE VIRTUAL TABLE visible USING fts5(id UNINDEXED,campaignId UNINDEXED,campaignName,slug UNINDEXED,title,category,summary,tags,aliases,body)")?;
+        for p in &self.pages {
+            let slug = p["slug"].as_str().unwrap();
+            let fm = &p["frontmatter"];
+            db.execute(
+                "INSERT INTO visible VALUES (?,?,?,?,?,?,?,?,?,?)",
+                params![
+                    format!("{id}:{slug}"),
+                    id,
+                    name,
+                    slug,
+                    fm["name"].as_str(),
+                    fm["category"].as_str(),
+                    fm["summary"].as_str(),
+                    strings(&fm["tags"])?.join(" "),
+                    strings(&fm["aliases"])?.join(" "),
+                    p["content"].as_str()
+                ],
+            )?;
+        }
+        let query = q
+            .chars()
+            .take(512)
+            .collect::<String>()
+            .split_whitespace()
+            .take(32)
+            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut stmt = db.prepare(
+            "SELECT id,slug,title,category,summary,tags,aliases FROM visible
+             WHERE (?1='' OR rowid IN (SELECT rowid FROM visible(?1)))
+             ORDER BY title,slug LIMIT 50",
+        )?;
+        let rows = stmt
+            .query_map([query], |r| {
+                Ok(json!({
+                    "id":r.get::<_,String>(0)?, "campaignId":id, "campaignName":name,
+                    "slug":r.get::<_,String>(1)?, "title":r.get::<_,String>(2)?,
+                    "category":r.get::<_,String>(3)?, "summary":r.get::<_,String>(4)?,
+                    "tags":r.get::<_,String>(5)?, "aliases":r.get::<_,String>(6)?,
+                    "visibility":"players", "approvalStatus":"approved"
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(json!({"results":rows,"mutedHidden":0}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn secret_closures_do_not_reopen_an_outer_block() {
+        let targets = HashMap::new();
+        for text in [
+            "ok:::gmhidden:::secret payload:::still hidden:::",
+            "ok:::GMouter:::gallery hidden:::more",
+            "ok:::gmno close",
+        ] {
+            assert_eq!(clean(text, &targets).unwrap().0, "ok");
+        }
+        assert!(clean(":::secret group=unknown", &targets).is_err());
+        assert!(clean("<img src=x>", &targets).is_err());
+    }
+
+    #[test]
+    fn replace_custom_labels_and_drop_unknown_targets() {
+        let targets = HashMap::from([("real".into(), ("public".into(), "Alias".into(), true))]);
+        let (text, links) = clean("[[real|Real Name]][[hidden]]", &targets).unwrap();
+        assert_eq!(text, "[[public|Alias]]");
+        assert_eq!(links, vec![json!({"target":"public","label":"Alias"})]);
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "campaignrepo-reader"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+http-body-util = "0.1"
+hyper = {version="1",features=["http1","server"]}
+hyper-util = {version="0.1",features=["tokio"]}
+tokio = {version="1",features=["rt-multi-thread","net","time","sync","macros"]}
+rusqlite = {version="0.44",features=["bundled"]}
+serde_json = "1"
+regex = "1"
+sha1 = "0.10"
+percent-encoding = "2"
+form_urlencoded = "1"
