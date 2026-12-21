@@ -65,7 +65,7 @@ export async function browserChecks({ origin, token, id, slug, alias, hidden }) 
       const pin = page.locator(`.pin[href="${dossier}"]`);
       await expect(pin).toContainText(alias);
       await expect(html).toHaveAttribute("data-theme", "light");
-      const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      const background = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
       const light = await background();
       await checkScreen();
       await tabTo(page.locator("[data-language]"));
