@@ -11,10 +11,13 @@ assert(destination && process.argv.length === 3, "Usage: maintenance.mjs NEW_DAT
 assert(["0", undefined].includes(process.env.CAMPAIGNREPO_READ_ONLY), "Run from the stopped writer environment");
 assert(fs.lstatSync(source).isFile(), "Expected a local database");
 const fence = file => fs.writeFileSync(file + ".maintenance", "Writer disabled during maintenance\n", { flag: "wx" });
+for (const suffix of ["", "-journal", "-wal", "-shm", ".maintenance"]) {
+  assert(!fs.lstatSync(destination + suffix, { throwIfNoEntry: false }), "Choose a fresh destination");
+}
 fence(source);
 // Failure deliberately leaves the fence in place for operator inspection.
-fence(destination);
 fs.closeSync(fs.openSync(destination, "wx"));
+fence(destination);
 const db = new Database(source, { fileMustExist: true, readonly: true });
 try {
   for (const query of [

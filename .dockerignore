@@ -19,6 +19,7 @@
 scripts/**
 !scripts/operator.mjs
 !scripts/backup.mjs
+!scripts/maintenance.mjs
 **/.env*
 **/*.pem
 **/*.key
