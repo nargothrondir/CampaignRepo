@@ -1,11 +1,12 @@
 <script>
-  let {t, view, campaign, invites = [], token, invitation, list = [], gameTypes = [], signal, denied} = $props();
+  let {t, user, view, campaign, invites = [], token, invitation, list = [], gameTypes = [], signal, denied} = $props();
   let people = $state.raw([]);
   let links = $state.raw([]);
   $effect(() => { links = invites; });
   let busy = $state(false);
   let error = $state('');
-  let temporary = $state('');
+  let temporary = $state(null);
+  const locked = $derived(busy || !!temporary);
   const members = $derived('campaigns/' + campaign?.id + '/admin/members');
   const owner = $derived(campaign?.role === 'owner');
 
@@ -22,7 +23,8 @@
       });
       if (signal.aborted) return;
       if (!response.ok) {
-        if (response.status === 429) error = 'throttled';
+        if (response.status === 409) error = 'stale';
+        else if (response.status === 429) error = 'throttled';
         else if (view === 'login' && response.status === 401) error = 'login';
         else if (view === 'rotation' && response.status === 401) error = 'current';
         else if ([401,403,404].includes(response.status)) denied();
@@ -90,10 +92,10 @@
     return null;
   }
 
-  function addGroup(event, userId, groups) {
+  function addGroup(event, person, groups) {
     const group = formValues(event).group.trim();
     if (group && !groups.includes(group))
-      updateMembers('PATCH', {userId, groups:[...groups, group]}, event.currentTarget);
+      updateMembers('PATCH', {userId:person.userId, expectedGroups:person.groups, groups:[...groups, group]}, event.currentTarget);
   }
 
   function invite(method, body) {
@@ -114,11 +116,26 @@
 
   function createAccount(e) {
     const form = e.currentTarget;
-    send('admin/users', 'POST', formValues(e), data => {
+    const values = formValues(e);
+    if (locked) return;
+    send('admin/users', 'POST', values, data => {
       if (!Array.isArray(data.users) || !data.temporaryPassword) return false;
       people = data.users;
-      temporary = data.temporaryPassword;
+      temporary = {email:values.email, password:data.temporaryPassword};
       form.reset();
+      return true;
+    });
+  }
+
+  function patchAccount(person, action, values, message) {
+    if (locked || !confirm(message + ' ' + person.email)) return;
+    send('admin/users', 'PATCH', {action, userId:person.id, ...values}, data => {
+      if (!Array.isArray(data.users)) return false;
+      if (action === 'reset-password') {
+        if (!data.temporaryPassword) return false;
+        temporary = {email:person.email, password:data.temporaryPassword};
+      }
+      people = data.users;
       return true;
     });
   }
@@ -130,6 +147,9 @@
       {#if error === 'login'}{t('Incorrect email or password.', 'Неверный адрес или пароль.')}
       {:else if error === 'current'}{t('Current password is incorrect.', 'Текущий пароль неверен.')}
       {:else if error === 'password'}{t('Choose a different password of at most 72 UTF-8 bytes.', 'Выберите другой пароль длиной до 72 байт в UTF-8.')}
+      {:else if error === 'stale'}
+        {t('The data changed. Reload and check before retrying.', 'Данные изменились. Обновите страницу и проверьте данные перед повторной попыткой.')}
+        <button type="button" onclick={() => location.reload()}>{t('Reload','Обновить')}</button>
       {:else if error === 'throttled'}{t('Too many attempts. Try again later.', 'Слишком много попыток. Попробуйте позже.')}
       {:else}{t('Could not confirm the change. Check your data before retrying.', 'Не удалось подтвердить изменение. Проверьте данные перед повторной попыткой.')}{/if}
     </p>
@@ -213,10 +233,10 @@
             <summary>{t('Groups','Группы')} · {groups.length}</summary>
             {#each groups as group, index}
               <button disabled={busy} onclick={() => updateMembers('PATCH', {
-                userId: person.userId, groups: groups.filter((_, i) => i !== index)
+                userId: person.userId, expectedGroups:person.groups, groups: groups.filter((_, i) => i !== index)
               })}>{t('Remove from','Исключить из')} «{group}» ×</button>
             {/each}
-            <form method="post" onsubmit={e => addGroup(e, person.userId, groups)}>
+            <form method="post" onsubmit={e => addGroup(e, person, groups)}>
               <label>{t('Group name','Название группы')}<input name="group" required /></label>
               <button disabled={busy}>{t('Add to group','Добавить в группу')}</button>
             </form>
@@ -257,20 +277,50 @@
   <form id="create-account" class="setup" method="post" onsubmit={createAccount}>
     <label>{t('Name','Имя')}<input name="name" required /></label>
     <label>{t('Email','Почта')}<input type="email" name="email" required /></label>
-    <button disabled={busy || !!temporary}>{t('Create account','Создать аккаунт')}</button>
+    <button disabled={locked}>{t('Create account','Создать аккаунт')}</button>
   </form>
   {@render warning()}
   {#if temporary}
     <div class="member" role="status">
-      <div>{t('Temporary password','Временный пароль')} <code data-password>{temporary}</code></div>
-      <button onclick={() => temporary = ''}>{t('Dismiss','Скрыть')}</button>
+      <div>{t('Temporary password','Временный пароль')} {temporary.email} <code data-password>{temporary.password}</code></div>
+      <button onclick={() => temporary = null}>{t('Dismiss','Скрыть')}</button>
     </div>
   {/if}
   {#each people as person (person.id)}
-    <article class="member">
+    <article class="member" data-account={person.id}>
       <div><strong>{person.name}</strong><footer>{person.email}</footer></div>
       {#if person.isAdmin}<small>{t('Administrator','Администратор')}</small>{/if}
       {#if person.disabled}<small>{t('Disabled','Заблокирован')}</small>{/if}
+      {#if person.mustChangePassword}<small>{t('Password change required','Требуется смена пароля')}</small>{/if}
+      <details>
+        <summary>{t('Manage account','Управление аккаунтом')}</summary>
+        <form method="post" onsubmit={e => patchAccount(person, 'update-identity', formValues(e),
+          t('Save name and email changes?', 'Сохранить изменения имени и почты?'))}>
+          <label>{t('Name','Имя')}<input name="name" value={person.name} required /></label>
+          <label>{t('Email','Почта')}<input type="email" name="email" value={person.email} required /></label>
+          <button disabled={locked}>{t('Save','Сохранить')}</button>
+        </form>
+        {#if person.id === user.id}
+          <a href="/change-password">{t('Change my password','Сменить мой пароль')}</a>
+        {:else}
+          <div class="account-actions">
+            <button disabled={locked} data-reset onclick={() => patchAccount(person, 'reset-password', {},
+              t('Reset password and revoke sessions and API tokens?', 'Сбросить пароль, завершить сеансы и отозвать API-токены?'))}>
+              {t('Reset password','Сбросить пароль')}
+            </button>
+            <button disabled={locked} data-disabled onclick={() => patchAccount(person, 'set-disabled', {disabled:!person.disabled},
+              person.disabled ? t('Enable account?', 'Разблокировать аккаунт?') :
+                t('Disable account and revoke sessions and API tokens?', 'Заблокировать аккаунт, завершить сеансы и отозвать API-токены?'))}>
+              {person.disabled ? t('Enable','Разблокировать') : t('Disable','Заблокировать')}
+            </button>
+            <button disabled={locked} data-admin onclick={() => patchAccount(person, 'set-admin', {isAdmin:!person.isAdmin},
+              person.isAdmin ? t('Remove global administrator access?', 'Отозвать права администратора сервера?') :
+                t('Grant global administrator access?', 'Предоставить права администратора сервера?'))}>
+              {person.isAdmin ? t('Remove administrator','Отозвать права администратора') : t('Make administrator','Назначить администратором')}
+            </button>
+          </div>
+        {/if}
+      </details>
     </article>
   {/each}
 {/if}

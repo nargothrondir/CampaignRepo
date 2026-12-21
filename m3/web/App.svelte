@@ -246,7 +246,7 @@
   {:else if status === 'loading'}
     <p role="status">{t('Loading…','Загрузка…')}</p>
   {:else if status !== 'ready'}
-    <Access {t} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
+    <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
     <h1>{t('Campaigns','Кампании')}</h1>
     <div class="cards">

@@ -87,3 +87,4 @@ button:disabled {opacity:.65;cursor:wait}
 .member details {width:100%}
 .member summary {cursor:pointer;padding:.5rem 0}
 .member form {flex-wrap:wrap;align-items:end;margin-top:.5rem}
+.account-actions {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}
