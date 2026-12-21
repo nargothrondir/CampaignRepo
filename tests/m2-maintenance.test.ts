@@ -6,6 +6,7 @@ import { executePendingJob } from "@/lib/pending-jobs";
 import { scheduleSearchIndexRebuild } from "@/lib/search";
 import { scheduleCampaignSync } from "@/lib/sync-queue";
 import { startRecovery } from "@/lib/recovery";
+import { POST as logout } from "@/app/api/auth/logout/route";
 import { middleware } from "@/middleware";
 
 const probes = vi.hoisted(() => {
@@ -91,14 +92,16 @@ it("validates the snapshot at startup without creating recovery work", async () 
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("only expires the browser cookie for a same-origin HTML logout", () => {
+it("only expires the browser cookie for a same-origin HTML logout", async () => {
   const req = request("/api/auth/logout", "POST");
   req.headers.set("accept", "text/html");
   req.headers.set("origin", "https://other.invalid");
-  expect(middleware(req).status).toBe(503);
+  expect(middleware(req).status).toBe(403);
   req.headers.set("origin", "http://localhost");
-  const response = middleware(req);
+  expect(middleware(req).headers.get("x-middleware-next")).toBe("1");
+  const response = await logout(req);
   expect(response.status).toBe(303);
+  expect(response.headers.get("location")).toBe("/login");
   expect(response.headers.get("set-cookie")).toContain("campaignrepo_session=;");
   expect(probes.getDb).not.toHaveBeenCalled();
 });
