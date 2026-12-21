@@ -215,6 +215,34 @@ pub fn handle(
             }
             body["body"] = content.clone();
         }
+        if create && !body["template"].is_null() {
+            let Some(template) = templates(&dir, &game, &mut (8 << 20))?
+                .into_iter()
+                .find(|v| {
+                    v["path"] == body["template"]["path"] && v["sha"] == body["template"]["sha"]
+                })
+            else {
+                return Ok(deny(409));
+            };
+            let mut fields = template["frontmatter"]
+                .as_object()
+                .context("template")?
+                .clone();
+            fields.extend(body["frontmatter"].as_object().context("input")?.clone());
+            for key in [
+                "entityId",
+                "sourceImport",
+                "playerId",
+                "playerName",
+                "playerDescription",
+            ] {
+                fields.remove(key);
+            }
+            body["frontmatter"] = Value::Object(fields);
+            body["frontmatter"]["visibility"] = json!("gm");
+            body["frontmatter"]["approvalStatus"] = json!("approved");
+            body["frontmatter"]["type"] = body["frontmatter"]["category"].clone();
+        }
         if body["ai"] == true {
             return Ok(deny(400));
         }

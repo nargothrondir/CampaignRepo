@@ -28,6 +28,9 @@
     saved = problem = '';
     const fields = page?.frontmatter ?? {category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
     draft = {
+      template:create && page ? {path:page.path,sha:page.sha} : null,
+      originalBody:page?.body,
+      previous:create ? {} : fields,
       create, slug:create ? '' : page.slug, sha:create ? null : page.sha,
       frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
       body:page?.body ?? ''
@@ -63,10 +66,23 @@
     }
     // On edits the server merges these fields under the expected revision.
     // Avoid a JSON number round trip for unrelated, potentially large metadata.
-    const fields = create ? frontmatter : {
-      name:frontmatter.name, category:frontmatter.category, summary:frontmatter.summary,
-      playerName:frontmatter.playerName
+    const fields = {
+      name:frontmatter.name.trim(), category:frontmatter.category.trim(), summary:frontmatter.summary
     };
+    if (!create) {
+      const prev = draft.previous;
+      const reveal = prev.playerName?.trim() && !frontmatter.playerName?.trim();
+      const publish = prev.visibility !== 'players' && frontmatter.visibility === 'players';
+      if (frontmatter.visibility === 'players' && (publish || reveal) &&
+          !confirm(frontmatter.playerName?.trim()
+            ? t('Share the player alias and description?', 'Открыть игрокам псевдоним и описание?')
+            : t('Share the real name and player-visible text?', 'Открыть игрокам настоящее имя и доступный им текст?'))) return;
+      fields.playerName = frontmatter.playerName;
+      for (const key of ['playerDescription','hidePortraitFromPlayers','visibility']) {
+        if (frontmatter[key] !== prev[key]) fields[key] = frontmatter[key];
+      }
+    }
+    const content = draft.template && body === draft.originalBody ? body.replace(/^# .*/m, () => '# ' + fields.name) : body;
     saving = true;
     problem = '';
     let committed = false;
@@ -74,7 +90,7 @@
       const response = await fetch(api + '/pages' + (create ? '' : '/' + encodeURIComponent(key)), {
         method:create ? 'POST' : 'PUT', signal, redirect:'error', cache:'no-store',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({...(create ? {slug:key} : {sha}), frontmatter:fields, body})
+        body:JSON.stringify({...(create ? {slug:key,template:draft.template} : {sha}), frontmatter:fields, body:content})
       });
       if (signal.aborted) return;
       if ([401,403,404].includes(response.status)) return denied();
@@ -132,11 +148,30 @@
     <label class="wide">{t('Summary','Краткое описание')}
       <input name="summary" bind:value={draft.frontmatter.summary} disabled={saving}>
     </label>
+    {#if !draft.create}
+      <label>{t('Audience','Видимость')}
+        <select name="visibility" bind:value={draft.frontmatter.visibility} disabled={saving}>
+          <option value="gm">{t('GM only','Только мастер')}</option>
+          <option value="players">{t('Players after approval','Игроки после одобрения')}</option>
+        </select>
+      </label>
+      <label>{t('Player alias','Псевдоним для игроков')}
+        <input name="playerName" maxlength="180" bind:value={draft.frontmatter.playerName} disabled={saving}>
+      </label>
+      {#if draft.frontmatter.playerName?.trim()}
+        <label class="wide">{t('Description for players','Описание для игроков')}
+          <textarea name="playerDescription" rows="3" maxlength="2000" bind:value={draft.frontmatter.playerDescription} disabled={saving}></textarea>
+        </label>
+      {/if}
+      <label><input type="checkbox" name="hidePortrait" bind:checked={draft.frontmatter.hidePortraitFromPlayers} disabled={saving}>
+        {t('Hide portrait from players','Скрыть портрет от игроков')}
+      </label>
+    {/if}
     <label class="wide">Markdown
       <textarea name="body" rows="14" bind:value={draft.body} disabled={saving}></textarea>
     </label>
     <div class="wide">
-      {draft.frontmatter.visibility === 'players' ? t('Player visibility is enabled.','Включён показ игрокам.') : t('GM only','Только для мастера')}
+      {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
       {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
       {#if problem}
         <p role="alert">
@@ -209,6 +244,7 @@
 <style>
   .wide {flex:1 1 100%;min-width:0}
   textarea {width:100%;min-width:0;resize:vertical;color:inherit;background:var(--paper);font:1rem/1.6 monospace;padding:.75rem;border:1px solid var(--line);border-radius:6px}
+  input[type="checkbox"] {width:auto}
   summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
   article button {margin-top:1rem}
 </style>

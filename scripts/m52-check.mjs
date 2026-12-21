@@ -30,7 +30,9 @@ export async function nativeChecks(args){
   await request(member,pages,"POST",create,403);
   await request(admin,pages,"POST",{...create,slug:"bad..slug"},400);
   await request(admin,pages,"POST",{...create,frontmatter:{...frontmatter,visibility:"players"},body:":::secret restricted"},422);
-  const first=await request(admin,pages,"POST",create);
+  await request(admin,pages,"POST",{...create,template:{path:catalog.templates[0].path,sha:"stale"}},409);
+  const npcTemplate=catalog.templates.find(t=>t.slug==="npc");
+  const first=await request(admin,pages,"POST",{...create,template:{path:npcTemplate.path,sha:npcTemplate.sha}});
   assert.ok(first.ok && first.slug===slug && first.sha);
   await request(admin,pages,"POST",create,409);
   const edit={sha:first.sha,frontmatter:{...frontmatter},body:edited};
@@ -42,6 +44,7 @@ export async function nativeChecks(args){
   const current=(await request(admin,wiki)).pages.find(p=>p.slug===slug);
   compare(current,second.sha,edited,"body");
   verifyShadow(current);
+  assert.deepEqual(current.frontmatter.tags,["npc"]);
   const browser=await portalChecks({...args,browserSlug});
   const projection=await request(member,wiki);
   assert.deepEqual(projection.pages,[]);
