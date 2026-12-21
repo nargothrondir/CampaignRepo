@@ -10,6 +10,7 @@ import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import Database from "better-sqlite3";
 import {parse} from "yaml";
+import {nativeChecks,fallbackChecks,restoredChecks} from "./m52-check.mjs";
 import {browserChecks} from "./m5-browser.mjs";
 
 const pin="253e3e465148e5fdc6500ef1ce312f216674a36b";
@@ -47,10 +48,10 @@ function setup(){
   assert.match(bootstrap().stderr,/Operator already provisioned/);
   copyFileSync(seed,dbPath);
 }
-async function native(){
+async function native(options={}){
   assert.ok(!server);
   server=spawn(resolve("m3/server/target/debug/campaignrepo-reader"),[],{cwd:dir,env:{
-    ...env,M3_SYNTHETIC:"1",M5_SYNTHETIC:fixture,M5_PACKS:packs,M3_DIST:resolve("m3/web/dist")
+    ...env,...options,M3_SYNTHETIC:"1",M5_SYNTHETIC:fixture,M5_PACKS:packs,M3_DIST:resolve("m3/web/dist")
   }});
   const [address]=await once(server.stdout,"data",{signal:AbortSignal.timeout(5000)});
   origin="http://"+address.toString().trim();
@@ -177,6 +178,8 @@ try{
   const board=await request(member,campaigns+"/"+campaign.id+"/investigation");
   assert.deepEqual(board.nodes,[]);
   await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
+  const starter=manifest(join(root,campaign.repo),true);
+  const state=await nativeChecks({origin,admin,member,request,campaign,login,password,memberEmail,memberPassword});
   await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["Ночь"]});
   await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["День"]},409);
   await request(admin,accounts,"PATCH",{action:"set-disabled",userId,disabled:true});
@@ -202,6 +205,7 @@ try{
   assert.deepEqual(await request(member,campaigns),view);
   assert.equal((await request(member,invites)).invites.find(i=>i.acceptedBy)?.acceptedBy,userId);
   await signIn(member,memberEmail,memberPassword);
+  await fallbackChecks({admin,member,request,campaign,state});
   await request(member,members,"PATCH",{userId:campaign.userId,role:"owner"});
   await request(admin,members,"DELETE",{userId});
   await request(member,members,"GET",undefined,404);
@@ -212,10 +216,16 @@ try{
   await stop();
   checkpoint("fallback");
   const files=manifest(root);
-  for(const [name,hash] of Object.entries(original))assert.equal(files[name],hash,name);
-  assert.deepEqual(manifest(join(root,campaign.repo),true),manifest(join(root,legacy.repo),true));
+  const editedPath="/"+campaign.repo+"/wiki/pages/"+state.slug+".md";
+  for(const [name,hash] of Object.entries(original)){
+    if(name===editedPath || name==="/"+campaign.repo+"/wiki/search/index.json")continue;
+    assert.equal(files[name],hash,name);
+  }
+  assert.notEqual(files[editedPath],original[editedPath]);
+  assert.deepEqual(starter,manifest(join(root,legacy.repo),true));
 
   await native();
+  await restoredChecks({admin,member,request,campaign,state});
   assert.deepEqual(await request(admin,members),after);
   await request(member,members,"GET",undefined,404);
   assert.deepEqual(await request(member,campaigns),updated);
@@ -225,6 +235,41 @@ try{
   checkpoint("returned");
   const returned=manifest(root);
   for(const [name,hash] of Object.entries(files))assert.equal(returned[name],hash,name);
+  // A page rename alone must never be mistaken for a committed multi-file save.
+  const interrupted="m52-interrupted";
+  const endpoint=campaigns+"/"+campaign.id+"/pages";
+  await native({M52_INTERRUPT_AFTER_PAGE:interrupted});
+  const exit=once(server,"exit",{signal:AbortSignal.timeout(15000)});
+  await assert.rejects(request(admin,endpoint,"POST",{name:interrupted,category:"npc",content:"Recovered text"}),/fetch failed/);
+  assert.equal((await exit)[0],86);
+  server=null;
+  function pending(){
+    const db=new Database(dbPath,{readonly:true,fileMustExist:true});
+    try{return db.prepare("SELECT count(*) n FROM write_operations WHERE state!='applied'").get().n}
+    finally{db.close()}
+  }
+  assert.equal(pending(),1);
+  const manifestPath=join(root,campaign.repo,".campaignrepo/index.json");
+  const manifestCount=()=>JSON.parse(readFileSync(manifestPath,"utf8")).pages.filter(p=>p.path==="wiki/pages/"+interrupted+".md").length;
+  assert.equal(manifestCount(),0);
+  await native();
+  await request(admin,endpoint,"GET",undefined,503);
+  await request(admin,endpoint,"POST",{name:"refused",category:"npc"},503);
+  await stop();
+  // Recover the pending intent with the pinned writer before taking an M2 checkpoint.
+  await fallback();
+  assert.equal((await request(admin,endpoint+"/"+interrupted)).page.content.trim(),"Recovered text");
+  await stop();
+  assert.equal(pending(),0);
+  assert.equal(manifestCount(),1);
+  checkpoint("recovered");
+  await native();
+  const recovered=(await request(admin,endpoint+"/"+interrupted)).page;
+  assert.equal(recovered.content.trim(),"Recovered text");
+  await request(admin,endpoint,"POST",{name:interrupted,category:"npc"},409);
+  await stop();
+  assert.equal(manifestCount(),1);
+  console.log("M5.2 interrupted create recovered exactly once through the pinned writer");
   console.log("M5 local auth, browser, membership, invites and Rust → M0 → Rust passed");
 }finally{
   await stop();

@@ -29,6 +29,8 @@ for(const game of templates.gameTypes) {
     files["wiki/templates/"+templates.templateDirName(game)+"/"+def.slug+".md"]=serialize(def);
   }
   for(const p of templates.starterPages(marker))files["wiki/pages/"+p.slug+".md"]=serialize(p);
+  files.$starters=Object.fromEntries(["default","npc","character","location","organization","species","item","lore","spell","religion","vehicle"]
+    .map(kind=>[kind,templates.starterBody(marker,kind,game)]));
   packs[game]=files;
 }
 process.stdout.write(JSON.stringify(packs));

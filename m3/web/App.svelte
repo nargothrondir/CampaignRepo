@@ -5,7 +5,7 @@
   import Access from './Access.svelte';
 
   const path = location.pathname.replace(/\/$/, '');
-  const match = /^\/campaigns\/([1-9]\d*)(?:\/(?:admin|investigation|graph|pages\/([^/]+)))?\/?$/.exec(location.pathname);
+  const match = /^\/campaigns\/([1-9]\d*)(?:\/(?:admin|investigation|graph|pages(?:\/([^/]+))?))?\/?$/.exec(location.pathname);
   const id = match?.[1];
   const slug = match?.[2];
   const api = '/api/campaigns/' + id;
@@ -33,7 +33,7 @@
   const token = /^\/invite\/([a-zA-Z0-9_-]+)$/.exec(path)?.[1];
   let invitation = $state.raw(null);
   let invites = $state.raw([]);
-  const portal = writable && id && path === '/campaigns/' + id;
+  const portal = writable && id && ['/campaigns/' + id, '/campaigns/' + id + '/pages'].includes(path);
   let wiki = $state.raw(null);
   let editing = $state(false);
   const discard = () => !editing || confirm(t('Discard your unsaved changes?', 'Отменить несохранённые изменения?'));

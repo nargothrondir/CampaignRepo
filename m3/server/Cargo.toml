@@ -25,7 +25,7 @@ sha2 = {version="0.10", optional=true}
 serde_yaml_ng = "0.10"
 
 [features]
-m5 = ["dep:bcrypt","dep:uuid"]
+m5 = ["dep:bcrypt","dep:uuid","dep:sha2","dep:unicode-normalization"]
 m4 = ["dep:uuid", "dep:unicode-normalization", "dep:sha2"]
 
 [[bin]]

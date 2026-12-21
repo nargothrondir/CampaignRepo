@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-static PACKS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
+pub(super) static PACKS: OnceLock<serde_json::Map<String, Value>> = OnceLock::new();
 pub fn enabled() -> bool {
     PACKS.get().is_some()
 }
@@ -80,6 +80,9 @@ fn create(tx: &Transaction<'_>, root: &Path, user: i64, input: &Value) -> Result
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     let mut dirs = std::collections::BTreeSet::new();
     for (key, data) in files.unwrap() {
+        if key == "$starters" {
+            continue;
+        }
         ensure!(
             key.split('/')
                 .all(|p| !matches!(p, "" | "." | "..") && !p.contains('\\'))
@@ -161,7 +164,12 @@ pub async fn serve(
         {
             return deny(415);
         }
-        let Ok(data) = Limited::new(req.body_mut(), 65536).collect().await else {
+        let limit = if wiki::route(req.uri().path(), req.method().as_str()) {
+            512 << 10
+        } else {
+            65536
+        };
+        let Ok(data) = Limited::new(req.body_mut(), limit).collect().await else {
             return deny(413);
         };
         let Ok(v) = serde_json::from_slice::<Value>(&data.to_bytes()) else {
@@ -195,6 +203,8 @@ fn dispatch(req: Request<Incoming>, body: Value) -> Result<Reply> {
             ["", "login" | "admin" | "change-password"]
                 | ["", "invite", _]
                 | ["", "campaigns", _, "admin"]
+                | ["", "campaigns", _]
+                | ["", "campaigns", _, "pages"]
         )
     {
         return asset("index.html");
@@ -203,7 +213,9 @@ fn dispatch(req: Request<Incoming>, body: Value) -> Result<Reply> {
         path,
         "/api/admin/users" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/change-password"
     );
+    let knowledge = wiki::route(path, method);
     if !account
+        && !knowledge
         && !matches!(
             parts.as_slice(),
             ["", "api", "campaigns", _, "admin", "members" | "invites"]
@@ -222,15 +234,18 @@ fn dispatch(req: Request<Incoming>, body: Value) -> Result<Reply> {
         .split(';')
         .find_map(|s| s.trim().strip_prefix("campaignrepo_session="))
         .unwrap_or_default();
-    let (mut db, root) = fixture()?;
+    let (db, root) = fixture()?;
     if get {
         db.pragma_update(None, "query_only", true)?
     }
-    let tx = db.transaction_with_behavior(if get {
-        TransactionBehavior::Deferred
-    } else {
-        TransactionBehavior::Immediate
-    })?;
+    let tx = Transaction::new_unchecked(
+        &db,
+        if get {
+            TransactionBehavior::Deferred
+        } else {
+            TransactionBehavior::Immediate
+        },
+    )?;
     let (status, result, cookie) = if account {
         accounts::handle(&tx, path, method, token, &body)?
     } else {
@@ -242,6 +257,7 @@ fn dispatch(req: Request<Incoming>, body: Value) -> Result<Reply> {
                 json!({"user":{"id":id,"name":name,"isAdmin":admin,"mustChangePassword":forced},"gameTypes":PACKS.get().unwrap().keys().collect::<Vec<_>>()}),
             ),
             _ if forced => return Ok(deny(403)),
+            _ if knowledge => return wiki::handle(&db, tx, &root, &req, id, &name, body),
             ["", "api", "campaigns"] => create(&tx, &root, id, &body)?,
             ["", "api", "campaigns", raw, "admin", "members"] => {
                 let Some(cid) = positive(raw) else {

@@ -7,6 +7,10 @@ mod accounts;
 mod invites;
 #[cfg(feature = "m5")]
 mod members;
+#[cfg(feature = "m5")]
+mod wiki;
+#[cfg(feature = "m5")]
+mod wiki_write;
 use campaignrepo_reader::{Reply, board, deny, json_response, publication, reply};
 
 use anyhow::{Result, ensure};

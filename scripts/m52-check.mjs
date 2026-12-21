@@ -28,6 +28,8 @@ export async function nativeChecks(args){
   const frontmatter={name:"Тень",category:"npc",visibility:"gm",approvalStatus:"approved",m52Extension:extension};
   const create={slug,frontmatter,body:original};
   await request(member,pages,"POST",create,403);
+  await request(admin,pages,"POST",{...create,slug:"bad..slug"},400);
+  await request(admin,pages,"POST",{...create,frontmatter:{...frontmatter,visibility:"players"},body:":::secret restricted"},422);
   const first=await request(admin,pages,"POST",create);
   assert.ok(first.ok && first.slug===slug && first.sha);
   await request(admin,pages,"POST",create,409);
@@ -46,11 +48,39 @@ export async function nativeChecks(args){
   assert.deepEqual(projection.templates,[]);
   assert.doesNotMatch(JSON.stringify(projection),/m52-shadow|m52-browser|Секрет|Первый след/u);
   await request(member,url,"GET",undefined,404);
-  return {slug,browserSlug,browser,sha:second.sha};
+  // Exercise the legacy template request shape, including a Unicode source slug.
+  const source="Тайный-источник";
+  const sourceUrl=pages+"/"+encodeURIComponent(source);
+  const npc=await request(admin,pages,"POST",{name:"Тайный источник",category:"npc",templatePath:"wiki/templates/Custom/npc.md"});
+  assert.equal(npc.slug,source);
+  const template=(await request(admin,sourceUrl)).page;
+  assert.match(template.content,/^# Тайный источник/);
+  const alias="Сущность во Тьме";
+  const visible=await request(admin,sourceUrl,"PUT",{
+    sha:npc.sha,content:"Hidden motive",frontmatter:{...template.frontmatter,visibility:"players",playerName:alias,playerDescription:"A voice",hidePortraitFromPlayers:true}
+  });
+  await request(admin,sourceUrl,"PUT",{sha:visible.sha,frontmatter:{name:"Forgot alias"},content:"Unsafe"},409);
+  const witness=await request(admin,pages,"POST",{name:"Witness",category:"location",visibility:"players",
+    content:"A lead [[Тайный-источник|Identifying label]] [[m52-shadow]] :::gmGM clue:::"});
+  const playerView=await request(member,wiki);
+  const mask=playerView.pages.find(p=>p.frontmatter.name===alias);
+  assert.match(mask.slug,/^person-[0-9a-f-]{36}$/);
+  assert.equal(mask.body,"");
+  assert.equal(mask.frontmatter.summary,"A voice");
+  assert.equal(mask.frontmatter.coverDisplay,"none");
+  assert.equal(playerView.pages.length,2);
+  assert.ok(playerView.pages.find(p=>p.slug===witness.slug).body.includes(mask.slug));
+  assert.doesNotMatch(JSON.stringify(playerView),/Тайный|Hidden motive|Identifying label|m52-shadow|GM clue|entityId|lastEditedBy|sha"/);
+  await request(member,sourceUrl,"GET",undefined,404);
+  assert.deepEqual(await request(admin,wiki+"?mode=player"),playerView);
+  return {slug,browserSlug,browser,sha:second.sha,publicId:mask.slug,sourceUrl,alias};
 }
 
 export async function fallbackChecks({member,request,campaign,state}){
   const pages=base(campaign.id)+"/pages/";
+  const mask=(await request(member,pages+state.publicId+"?mode=player")).page;
+  assert.equal(mask.frontmatter.name,state.alias);
+  assert.equal(mask.content,"");
   const {page}=await request(member,pages+state.slug);
   compare(page,state.sha,edited,"content");
   verifyShadow(page);
@@ -65,7 +95,9 @@ export async function restoredChecks({admin,member,request,campaign,state}){
   const wiki=base(campaign.id)+"/wiki";
   await request(member,wiki,"GET",undefined,404);
   const {pages}=await request(admin,wiki);
-  assert.equal(pages.length,3);
+  assert.equal(pages.length,5);
+  const masked=pages.find(p=>p.frontmatter.playerName===state.alias);
+  assert.equal(masked.frontmatter.playerId,state.publicId);
   const page=pages.find(p=>p.slug===state.slug);
   compare(page,state.fallbackSha,legacy,"body");
   verifyShadow(page);

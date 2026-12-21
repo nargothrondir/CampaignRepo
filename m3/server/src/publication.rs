@@ -8,6 +8,7 @@ use sha1::{Digest, Sha1};
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    os::unix::fs::MetadataExt,
     path::Path,
     sync::LazyLock,
 };
@@ -20,7 +21,7 @@ pub fn safe(s: &str) -> bool {
 pub fn file(p: &Path, max: u64) -> Result<Vec<u8>> {
     ensure!(p.canonicalize()? == p);
     let m = p.symlink_metadata()?;
-    ensure!(m.is_file() && m.len() <= max);
+    ensure!(m.is_file() && m.nlink() == 1 && m.len() <= max);
     Ok(fs::read(p)?)
 }
 pub struct Snapshot {
@@ -110,14 +111,39 @@ fn strings(v: &Value) -> Result<Vec<&str>> {
 }
 pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
     ensure!(safe(repo));
-    let wiki = root.join(repo).join("wiki");
+    load_candidate(&root.join(repo), campaign, None)
+}
+
+// Ignore only temporary names from the pinned writer. Never serve or remove them.
+pub fn temporary(name: &str) -> bool {
+    static TEMP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\.campaignrepo-tmp-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$").unwrap()
+    });
+    TEMP.is_match(name)
+}
+
+// Evaluate the same limits and projection before recording a durable write.
+pub fn load_candidate(
+    base: &Path,
+    campaign: i64,
+    change: Option<(&str, &str)>,
+) -> Result<Snapshot> {
+    let wiki = base.join("wiki");
     let dir = wiki.join("pages");
     ensure!(dir.canonicalize()? == dir);
-    let mut files = fs::read_dir(&dir)?
-        .take(257)
-        .collect::<std::io::Result<Vec<_>>>()?;
+    let mut files = std::collections::BTreeSet::new();
+    for (i, entry) in fs::read_dir(&dir)?.enumerate() {
+        ensure!(i < 272);
+        let name = entry?.file_name().into_string().ok().context("filename")?;
+        if !temporary(&name) {
+            files.insert(name);
+        }
+    }
+    if let Some((slug, _)) = change {
+        ensure!(safe(slug));
+        files.insert(format!("{slug}.md"));
+    }
     ensure!(files.len() <= 256);
-    files.sort_by_key(|e| e.file_name());
     let mut blocked = HashSet::new();
     let mut targets = HashMap::new();
     let mut visible = vec![];
@@ -131,14 +157,20 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
         media: HashMap::new(),
         virtuals: HashMap::new(),
     };
-    for entry in files {
-        let filename = entry.file_name().into_string().ok().context("filename")?;
-        if filename == ".gitkeep" && file(&entry.path(), 0)?.is_empty() {
+    for filename in files {
+        let path = dir.join(&filename);
+        if filename == ".gitkeep" && file(&path, 0)?.is_empty() {
             continue;
         }
         let source = filename.strip_suffix(".md").context("page")?;
         ensure!(safe(source));
-        let raw = String::from_utf8(file(&entry.path(), budget.min(256 << 10))?)?;
+        let raw = match change {
+            Some((slug, text)) if source == slug => {
+                ensure!(text.len() as u64 <= budget.min(256 << 10));
+                text.to_owned()
+            }
+            _ => String::from_utf8(file(&path, budget.min(256 << 10))?)?,
+        };
         budget -= raw.len() as u64;
         let (fields, body) = raw
             .strip_prefix("---\n")
@@ -149,7 +181,6 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
         let fm: Value = serde_yaml_ng::from_str(fields)?;
         ensure!(
             fm.is_object()
-                && !body.contains("![")
                 && fm["portrait"].is_null()
                 && fm["image"].is_null()
                 && fm["logo"].is_null()
@@ -158,7 +189,7 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
             fm.get("hidePortraitFromPlayers")
                 .is_none_or(Value::is_boolean)
         );
-        if fm["hidePortraitFromPlayers"] == true {
+        if fm["hidePortraitFromPlayers"] == true && !fm["cover"].is_null() {
             let cover = fm["cover"]
                 .as_str()
                 .context("hidden portrait")?
@@ -170,11 +201,12 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
         if fm["visibility"] != "players" || fm["approvalStatus"] != "approved" {
             continue;
         }
+        ensure!(!body.contains("!["));
         ensure!(fm.get("playerName").is_none_or(Value::is_string));
         let alias = fm["playerName"].as_str().unwrap_or("").trim();
         let masked = !alias.is_empty();
         let id = fm["playerId"].as_str().unwrap_or(source);
-        ensure!((!masked && id == source) || (masked && PERSON.is_match(id)));
+        ensure!((!masked && id == source) || PERSON.is_match(id));
         ensure!(public_ids.insert(id.to_lowercase()));
         let name = plain(if masked {
             alias
@@ -195,7 +227,11 @@ pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
         ];
         names.extend(strings(&fm["aliases"])?);
         for key in names {
-            let value = (id.to_owned(), name.clone(), masked);
+            let value = (
+                id.to_owned(),
+                name.clone(),
+                masked || (source != id && key.to_lowercase() == source.to_lowercase()),
+            );
             ensure!(
                 targets
                     .insert(key.to_lowercase(), value.clone())

@@ -186,7 +186,7 @@ pub fn save(
     db: &Connection,
 ) -> Result<(u16, Value)> {
     ensure!(!tx.is_autocommit() && dir.canonicalize()? == dir);
-    if !publication::safe(slug) || slug.len() > 240 {
+    if !publication::safe(slug) || slug.contains("..") || slug.len() > 240 {
         return Ok(error(400, "Invalid slug"));
     }
     if tx.query_row(
@@ -211,6 +211,15 @@ pub fn save(
     };
     if !create && body["sha"].as_str().is_none() {
         return Ok(error(400, "Revision required"));
+    }
+    if create {
+        for entry in fs::read_dir(&parent)?.take(273) {
+            if entry?.file_name().to_string_lossy().to_lowercase()
+                == format!("{slug}.md").to_lowercase()
+            {
+                return Ok(error(409, "A page with this ID already exists"));
+            }
+        }
     }
     if create != current.is_none() || expected.as_deref() != body["sha"].as_str() {
         return Ok(error(
@@ -278,7 +287,7 @@ pub fn save(
         }
         fm["playerName"] = json!(alias);
     }
-    if create {
+    if create || input.contains_key("visibility") {
         fm["knownToPlayers"] = json!(fm["visibility"] == "players")
     }
     let header = serde_json::to_string(&fm)?;
@@ -286,6 +295,12 @@ pub fn save(
     let content = format!("---\n{header}\n---\n\n{}", text.trim_start());
     if content.len() > 256 << 10 {
         return Ok(error(413, "Page too large"));
+    }
+    if publication::load_candidate(dir, campaign, Some((slug, &content))).is_err() {
+        return Ok(error(
+            422,
+            "Cannot project this campaign safely. Check markup and size.",
+        ));
     }
     let revision = sha(content.as_bytes());
     let mut changes = vec![Change {
@@ -299,6 +314,15 @@ pub fn save(
         })?;
         changes.push(manifest(dir, &changes[0].path, slug, &fm, text, now)?);
     }
+    let total: usize = changes.iter().map(|c| c.content.len()).sum();
+    if let Some(limit) = std::env::var_os("CAMPAIGNREPO_MAX_WRITE_BYTES") {
+        let max = limit.to_str().context("limit")?.parse::<usize>()?;
+        if max > 0 && total > max {
+            return Ok(error(413, "Write exceeds configured limit"));
+        }
+    }
+    // The disposable writer has no free-space probe. Refuse a configured reserve.
+    ensure!(std::env::var_os("CAMPAIGNREPO_MIN_FREE_BYTES").is_none());
     let payload = format!(
         "[{}]",
         changes
@@ -320,7 +344,15 @@ pub fn save(
     tx.commit()?;
     // The durable pending row blocks all other page writers and readers until ack.
     for change in changes {
-        change.apply(dir, &key)?
+        change.apply(dir, &key)?;
+        #[cfg(debug_assertions)]
+        if create
+            && std::env::var("M52_INTERRUPT_AFTER_PAGE").as_deref() == Ok(slug)
+            && change.path.starts_with("wiki/pages/")
+        {
+            // Debug-only fixture checkpoint between page rename and manifest replacement.
+            std::process::exit(86);
+        }
     }
     let ack = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     ensure!(ack.execute("UPDATE write_operations SET state='applied',payload=NULL WHERE campaignId=? AND operationId=? AND state='pending'",(campaign,key))?==1);
