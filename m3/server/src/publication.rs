@@ -47,42 +47,125 @@ fn plain(s: &str) -> Result<&str> {
     );
     Ok(s)
 }
-fn clean(
-    text: &str,
-    targets: &HashMap<String, (String, String, bool)>,
-) -> Result<(String, Vec<Value>)> {
-    // Never let a nested close end its parent. Unclosed blocks hide the tail.
-    static BLOCK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new("(?i):::(gm|secret|gallery|include)?").unwrap());
-    let mut visible = String::new();
-    let mut depth = 0;
+type Targets = HashMap<String, (String, String, bool)>;
+type Media = HashMap<String, (Vec<u8>, bool)>;
+
+// A nested group never grants access through a denied ancestor. Discard even
+// authorized text inside an unterminated block, matching stripGmBlocks.
+fn audience(text: &str, groups: &HashSet<&str>, media: &Media) -> Result<String> {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i):::(gm|secret(?:[ \t]+group="([^"\r\n]+)")?|gallery|include)?"#).unwrap()
+    });
+    let mut out = String::new();
+    let mut stack = Vec::new();
+    let mut allowed = true;
     let mut pos = 0;
     for cap in BLOCK.captures_iter(text) {
-        let marker = cap.get(0).unwrap();
-        if depth == 0 {
-            visible.push_str(&text[pos..marker.start()]);
+        let token = cap.get(0).context("marker")?;
+        if allowed {
+            out.push_str(&text[pos..token.start()]);
         }
-        match cap.get(1) {
-            Some(kind) => {
-                ensure!(depth > 0 || kind.as_str().eq_ignore_ascii_case("gm"));
-                depth += 1;
+        if let Some(kind) = cap.get(1) {
+            ensure!(stack.len() < 32);
+            let group = cap.get(2).map(|v| v.as_str());
+            ensure!(!allowed || group.is_some() || !kind.as_str().eq_ignore_ascii_case("secret"));
+            let include = kind.as_str().eq_ignore_ascii_case("include");
+            let gallery = kind.as_str().eq_ignore_ascii_case("gallery");
+            stack.push((allowed, out.len(), include, gallery));
+            allowed &= group.is_some_and(|name| groups.contains(name))
+                || ((include || gallery) && stack.len() == 1);
+        } else {
+            let (parent, offset, include, gallery) = stack.pop().context("unmatched close")?;
+            if allowed && (include || gallery) {
+                let inner = out.split_off(offset);
+                if include {
+                    let item = inner.trim();
+                    ensure!(
+                        item.starts_with("[[")
+                            && LINK.find(item).is_some_and(|m| m.as_str() == item)
+                    );
+                    out.push('!');
+                    out.push_str(item);
+                } else {
+                    for line in inner.lines() {
+                        let path = line.split('|').next().unwrap_or_default().trim();
+                        if approved(path, media).is_some() {
+                            out.push_str(&format!("![]({path})\n"));
+                        }
+                    }
+                }
             }
-            None => {
-                ensure!(depth > 0);
-                depth -= 1;
-            }
+            allowed = parent;
         }
-        pos = marker.end();
+        pos = token.end();
     }
-    if depth == 0 {
-        visible.push_str(&text[pos..]);
+    if stack.is_empty() {
+        out.push_str(&text[pos..]);
+    } else {
+        out.truncate(stack[0].1);
     }
+    Ok(out)
+}
+
+fn approved<'a>(target: &'a str, media: &Media) -> Option<std::borrow::Cow<'a, str>> {
+    let key = target
+        .strip_prefix("/wiki/media/")
+        .or_else(|| target.strip_prefix("wiki/media/"))
+        .unwrap_or(target);
+    percent_encoding::percent_decode_str(key)
+        .decode_utf8()
+        .ok()
+        .filter(|k| media.get(k.as_ref()).is_some_and(|(_, allowed)| *allowed))
+}
+
+// Only verified local images or ordinary web links survive. Reject ambiguous
+// markup instead of interpreting pieces of it in a more permissive renderer.
+fn markdown(text: &str, media: &Media) -> Result<String> {
+    static URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(!?)\[([^\[\]\r\n]*)\]\(([^()\s\[\]]+)\)").unwrap());
+    let mut out = String::new();
+    let mut pos = 0;
+    for cap in URL.captures_iter(text) {
+        let m = cap.get(0).context("link")?;
+        out.push_str(plain(&text[pos..m.start()])?);
+        let target = &cap[3];
+        if let Some(key) = approved(target, media) {
+            out.push_str(&format!(
+                "{}[{}](wiki/media/{key})",
+                &cap[1],
+                plain(&cap[2])?
+            ));
+        } else if cap[1].is_empty()
+            && (target.starts_with("http://") || target.starts_with("https://"))
+        {
+            plain(target)?;
+            plain(&cap[2])?;
+            out.push_str(m.as_str());
+        }
+        pos = m.end();
+    }
+    out.push_str(plain(&text[pos..])?);
+    Ok(out)
+}
+
+#[cfg(test)]
+fn clean(text: &str, targets: &Targets) -> Result<(String, Vec<Value>)> {
+    project(text, targets, &HashSet::new(), &Media::new())
+}
+fn project(
+    text: &str,
+    targets: &Targets,
+    groups: &HashSet<&str>,
+    media: &Media,
+) -> Result<(String, Vec<Value>)> {
+    let visible = audience(text, groups, media)?;
     let mut links = vec![];
     let mut output = String::new();
     let mut start = 0;
     for cap in LINK.captures_iter(&visible) {
-        let m = cap.get(0).unwrap();
-        output.push_str(plain(&visible[start..m.start()])?);
+        ensure!(links.len() < 4096 && output.len() <= 2 << 20);
+        let m = cap.get(0).context("wiki link")?;
+        output.push_str(&markdown(&visible[start..m.start()], media)?);
         let key = cap[1].trim();
         if let Some((id, name, masked)) = targets.get(&key.to_lowercase()) {
             if *masked {
@@ -96,7 +179,7 @@ fn clean(
         }
         start = m.end();
     }
-    output.push_str(plain(&visible[start..])?);
+    output.push_str(&markdown(&visible[start..], media)?);
     Ok((output, links))
 }
 fn strings(v: &Value) -> Result<Vec<&str>> {
@@ -110,8 +193,11 @@ fn strings(v: &Value) -> Result<Vec<&str>> {
         .collect()
 }
 pub fn load(root: &Path, repo: &str, campaign: i64) -> Result<Snapshot> {
+    load_for(root, repo, campaign, &[])
+}
+pub fn load_for(root: &Path, repo: &str, campaign: i64, groups: &[String]) -> Result<Snapshot> {
     ensure!(safe(repo));
-    load_candidate(&root.join(repo), campaign, None)
+    snapshot(&root.join(repo), campaign, None, groups)
 }
 
 // Ignore only temporary names from the pinned writer. Never serve or remove them.
@@ -128,6 +214,15 @@ pub fn load_candidate(
     campaign: i64,
     change: Option<(&str, &str)>,
 ) -> Result<Snapshot> {
+    snapshot(base, campaign, change, &[])
+}
+fn snapshot(
+    base: &Path,
+    campaign: i64,
+    change: Option<(&str, &str)>,
+    groups: &[String],
+) -> Result<Snapshot> {
+    let groups = groups.iter().map(String::as_str).collect::<HashSet<_>>();
     let wiki = base.join("wiki");
     let dir = wiki.join("pages");
     ensure!(dir.canonicalize()? == dir);
@@ -201,7 +296,6 @@ pub fn load_candidate(
         if fm["visibility"] != "players" || fm["approvalStatus"] != "approved" {
             continue;
         }
-        ensure!(!body.contains("!["));
         ensure!(fm.get("playerName").is_none_or(Value::is_string));
         let alias = fm["playerName"].as_str().unwrap_or("").trim();
         let masked = !alias.is_empty();
@@ -214,6 +308,7 @@ pub fn load_candidate(
             fm["name"].as_str().context("name")?
         })?
         .to_owned();
+        ensure!(name.len() <= 1024 && !name.contains(['|', '\n', '\r']));
         let key = fm["entityId"]
             .as_str()
             .map_or_else(|| format!("slug:{source}"), |v| format!("entity:{v}"));
@@ -263,12 +358,18 @@ pub fn load_candidate(
         let (content, links) = if masked {
             (String::new(), vec![])
         } else {
-            clean(&body, &targets)?
+            project(&body, &targets, &groups, &s.media)?
         };
         let summary = if masked {
             plain(fm["playerDescription"].as_str().unwrap_or(""))?.to_string()
         } else {
-            clean(fm["summary"].as_str().unwrap_or(""), &targets)?.0
+            project(
+                fm["summary"].as_str().unwrap_or(""),
+                &targets,
+                &groups,
+                &s.media,
+            )?
+            .0
         };
         let tags = if masked {
             vec![]
@@ -282,6 +383,49 @@ pub fn load_candidate(
         };
         let mut front = json!({"name":name,"category":category,"type":category,"visibility":"players","approvalStatus":"approved","knownToPlayers":true,"summary":summary,"aliases":aliases,"tags":tags,"keyLinks":[],"relationships":[]});
         let mut node = json!({"name":name,"category":category,"slug":slug,"summary":summary,"tags":tags,"visibility":"players","approvalStatus":"approved","keyLinks":[],"outgoingLinks":[],"backlinks":[]});
+        if !masked {
+            let resolve = |v: &Value| {
+                v.as_str()
+                    .and_then(|s| targets.get(&s.trim().to_lowercase()))
+            };
+            if let Some(keys) = fm["keyLinks"].as_array() {
+                front["keyLinks"] = json!(
+                    keys.iter()
+                        .filter_map(resolve)
+                        .map(|v| &v.0)
+                        .collect::<Vec<_>>()
+                );
+                node["keyLinks"] = front["keyLinks"].clone();
+            }
+            if let Some((target, _, _)) = resolve(&fm["parent"]) {
+                front["parent"] = json!(target);
+            }
+            for key in ["eventDate", "timelineDate", "era", "track"] {
+                if let Some(value) = fm[key].as_str().filter(|v| !v.is_empty()) {
+                    front[key] = json!(plain(value)?);
+                }
+            }
+            let mut relations = vec![];
+            if let Some(rows) = fm["relationships"].as_array() {
+                for row in rows {
+                    if !row.get("hidden").is_none_or(|v| v == false) {
+                        continue;
+                    }
+                    let Some((target, _, false)) = resolve(&row["target"]) else {
+                        continue;
+                    };
+                    let Some(kind) = row["type"].as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    let mut relation = json!({"target":target,"type":plain(kind)?});
+                    if let Some(label) = row["label"].as_str().filter(|s| !s.is_empty()) {
+                        relation["label"] = json!(plain(label)?);
+                    }
+                    relations.push(relation);
+                }
+            }
+            front["relationships"] = json!(relations);
+        }
         if fm["hidePortraitFromPlayers"] == true {
             front["coverDisplay"] = json!("none")
         } else if let Some(display) = fm["coverDisplay"].as_str() {
@@ -398,5 +542,64 @@ mod tests {
         let (text, links) = clean("[[real|Real Name]][[hidden]]", &targets).unwrap();
         assert_eq!(text, "[[public|Alias]]");
         assert_eq!(links, vec![json!({"target":"public","label":"Alias"})]);
+    }
+
+    #[test]
+    fn groups_never_override_other_boundaries() -> Result<()> {
+        let night = HashSet::from(["Ночь"]);
+        let text =
+            r#"start:::secret group="Ночь"yes:::gmno:::more:::secret group="day"no:::ok:::end"#;
+        assert_eq!(audience(text, &night, &Media::new())?, "startyesmoreokend");
+        assert_eq!(audience(text, &HashSet::new(), &Media::new())?, "startend");
+        assert_eq!(
+            audience(
+                r#"x:::gm:::secret group="Ночь"hidden::::::"#,
+                &night,
+                &Media::new()
+            )?,
+            "x"
+        );
+        assert_eq!(
+            audience(
+                r#"x:::secret group="Ночь"unfinished"#,
+                &night,
+                &Media::new()
+            )?,
+            "x"
+        );
+        Ok(())
+    }
+    #[test]
+    fn embeds_and_images_follow_publication() -> Result<()> {
+        let targets = HashMap::from([
+            ("real".into(), ("public".into(), "Alias".into(), true)),
+            ("known".into(), ("known".into(), "Known".into(), false)),
+        ]);
+        let media = HashMap::from([
+            ("a.png".into(), (vec![], true)),
+            ("b.png".into(), (vec![], false)),
+        ]);
+        let (view, links) = project(
+            "![[missing]]:::include [[Known]]:::![[real|Do not show]]![alt](wiki/media/a.png)![blocked](b.png)![remote](https://example.test/a.png)[site](https://example.test)",
+            &targets,
+            &HashSet::new(),
+            &media,
+        )?;
+        assert_eq!(
+            view,
+            "![[Known]][[public|Alias]]![alt](wiki/media/a.png)[site](https://example.test)"
+        );
+        assert_eq!(links.len(), 2);
+        assert_eq!(
+            project(
+                ":::gallery\na.png|caption\nb.png|private\n:::",
+                &targets,
+                &HashSet::new(),
+                &media
+            )?
+            .0,
+            "![](wiki/media/a.png)\n"
+        );
+        Ok(())
     }
 }
