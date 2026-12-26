@@ -358,7 +358,7 @@ pub fn save(
         db,
         campaign,
         dir,
-        slug,
+        Some(slug),
         changes,
         edit,
         json!({"ok":true,"slug":slug,"sha":revision}),
@@ -537,7 +537,7 @@ pub fn delete(
         db,
         campaign,
         dir,
-        slug,
+        Some(slug),
         changes,
         None,
         json!({"ok":true}),
@@ -616,13 +616,72 @@ fn notify(
     Ok(())
 }
 
+// The route selects a fixed configuration file or a validated template path.
+// None is an insert precondition, never permission to overwrite an existing file.
+pub fn settings(
+    tx: Transaction<'_>,
+    db: &Connection,
+    cid: i64,
+    dir: &Path,
+    relative: &str,
+    content: String,
+    expected: Option<String>,
+) -> Result<(u16, Value)> {
+    ensure!(!tx.is_autocommit() && dir.canonicalize()? == dir);
+    ensure!(relative.split('/').all(|p| !matches!(p, "" | "." | "..")
+        && !p.starts_with(".campaignrepo-tmp-")
+        && !p.contains(['\\', '\0'])));
+    ensure!(!relative.starts_with("wiki/pages/"));
+    let limit = if relative.starts_with("wiki/templates/") {
+        256 << 10
+    } else {
+        4 << 20
+    };
+    if content.len() > limit {
+        return Ok(error(413, "File too large"));
+    }
+    let path = dir.join(relative);
+    let mut current = dir.to_path_buf();
+    for part in Path::new(relative).parent().context("folder")?.iter() {
+        let child = current.join(part);
+        if !child.try_exists()? {
+            if expected.is_some() {
+                return Ok(error(409, "Revision changed"));
+            }
+            fs::DirBuilder::new().mode(0o700).create(&child)?;
+            File::open(&current)?.sync_all()?;
+        }
+        ensure!(child.canonicalize()? == child && child.is_dir());
+        current = child;
+    }
+    if read(&path, limit as u64)?.map(|data| sha(&data)) != expected {
+        return Ok(error(409, "Revision changed"));
+    }
+    let revision = sha(content.as_bytes());
+    let change = Change {
+        path: relative.to_owned(),
+        content: Some(content),
+        expected,
+    };
+    persist(
+        tx,
+        db,
+        cid,
+        dir,
+        None,
+        vec![change],
+        None,
+        json!({"ok":true,"sha":revision}),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn persist(
     tx: Transaction<'_>,
     db: &Connection,
     campaign: i64,
     dir: &Path,
-    slug: &str,
+    page: Option<&str>,
     changes: Vec<Change>,
     edit: Option<(i64, &Value, &str)>,
     response: Value,
@@ -663,7 +722,8 @@ fn persist(
     for change in changes {
         change.apply(dir, &key)?;
         #[cfg(debug_assertions)]
-        if edit.is_none()
+        if let Some(slug) = page
+            && edit.is_none()
             && std::env::var("M52_INTERRUPT_AFTER_PAGE").as_deref() == Ok(slug)
             && change.path.starts_with("wiki/pages/")
         {
@@ -673,18 +733,20 @@ fn persist(
     }
     let ack = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     ensure!(ack.execute("UPDATE write_operations SET state='applied',payload=NULL WHERE campaignId=? AND operationId=? AND state='pending'",(campaign,key))?==1);
-    ack.execute(
-        "DELETE FROM campaign_page_cache WHERE campaignId=? AND slug=? AND dirty=0",
-        (campaign, slug),
-    )?;
-    ack.execute(
-        "UPDATE campaign_page_cache_state SET refreshedAt=NULL WHERE campaignId=?",
-        [campaign],
-    )?;
-    ack.execute("INSERT INTO pending_jobs(campaignId,kind,dueAt,revision) VALUES (?,'rebuild',CAST(unixepoch('subsec')*1000 AS INTEGER)+15000,1)
+    if let Some(slug) = page {
+        ack.execute(
+            "DELETE FROM campaign_page_cache WHERE campaignId=? AND slug=? AND dirty=0",
+            (campaign, slug),
+        )?;
+        ack.execute(
+            "UPDATE campaign_page_cache_state SET refreshedAt=NULL WHERE campaignId=?",
+            [campaign],
+        )?;
+        ack.execute("INSERT INTO pending_jobs(campaignId,kind,dueAt,revision) VALUES (?,'rebuild',CAST(unixepoch('subsec')*1000 AS INTEGER)+15000,1)
                 ON CONFLICT(campaignId,kind) DO UPDATE SET revision=revision+1,dueAt=excluded.dueAt",[campaign])?;
-    if let Some((actor, fm, text)) = edit {
-        notify(&ack, campaign, slug, actor, fm, text)?;
+        if let Some((actor, fm, text)) = edit {
+            notify(&ack, campaign, slug, actor, fm, text)?;
+        }
     }
     ack.commit()?;
     Ok((200, response))
@@ -757,6 +819,47 @@ mod projection_tests {
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+    #[test]
+    fn settings_preserve_revision_and_leave_page_cache_alone() -> Result<()> {
+        let base = std::env::temp_dir().join(format!("m52-settings-{}", Uuid::new_v4()));
+        let dir = base.join("campaigns/test");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)?;
+        let db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE write_operations(campaignId INTEGER,operationId TEXT,requestHash TEXT,state TEXT,payload TEXT)")?;
+        let write = |content: &str, expected: Option<String>| {
+            settings(
+                Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?,
+                &db,
+                1,
+                &dir,
+                "wiki/campaign.yaml",
+                content.into(),
+                expected,
+            )
+        };
+        let (code, response) = write("old", None)?;
+        assert_eq!(code, 200);
+        assert_eq!(response["sha"], sha(b"old"));
+        assert_eq!(write("duplicate", None)?.0, 409);
+        assert_eq!(write("stale", Some(sha(b"other")))?.0, 409);
+        assert_eq!(fs::read(dir.join("wiki/campaign.yaml"))?, b"old");
+        assert_eq!(write("new", Some(sha(b"old")))?.0, 200);
+        assert_eq!(fs::read(dir.join("wiki/campaign.yaml"))?, b"new");
+        assert_eq!(
+            db.query_row(
+                "SELECT COUNT(*) FROM write_operations WHERE state='applied' AND payload IS NULL",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            2
+        );
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
     #[test]
     fn delete_order_and_link_integrity() -> Result<()> {
         let change = Change {
