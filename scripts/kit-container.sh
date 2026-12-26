@@ -18,12 +18,14 @@ mkdir "$context"
 install -m755 "$binary" "$context/campaignrepo-reader"
 install -m644 LICENSE "$context/"
 dist=m3/web/dist
-for file in index.html _app/boot.js _app/announcer.css; do test -s "$dist/$file"; done
+for file in index.html _app/boot.js; do test -s "$dist/$file"; done
 if [[ -L $dist || -L $dist/_app || -L $dist/index.html ]] ||
    [[ -n $(find "$dist/_app" ! -type f ! -type d -print -quit) ]]; then
   echo "Unexpected link or special file in static output" >&2
   exit 1
 fi
+styles=("$dist"/_app/immutable/assets/*.css)
+test -s "${styles[0]}"
 mkdir "$context/dist"
 cp -r "$dist"/{index.html,_app} "$context/dist/"
 chmod -R a+rX "$context/dist"
@@ -60,7 +62,7 @@ port=${BASH_REMATCH[1]}
 # A separate client shares only the isolated network namespace. No host port.
 client=debian@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 docker run -i "${limits[@]}" --user 65532:65532 --network="container:$server" \
-  "$client" timeout 15 bash -s -- "$port" <<'PROBE'
+  "$client" timeout 15 bash -s -- "$port" "${styles[0]#"$dist"}" <<'PROBE'
 set -euo pipefail
 port=$1
 request() {
@@ -88,6 +90,6 @@ request /dashboard 307
 request /api/campaigns 401
 request /dashboard 200 kit-test text/html
 request /_app/boot.js 200 '' application/javascript
-request /_app/announcer.css 200 '' text/css
+request "$2" 200 '' text/css
 request /_app/missing.js 404
 PROBE
