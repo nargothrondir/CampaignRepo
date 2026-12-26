@@ -1,4 +1,5 @@
 <script>
+  import Article from './Article.svelte';
   import {tick} from 'svelte';
   import {slugify} from '../../lib/slug.ts';
 
@@ -23,9 +24,74 @@
   let saved = $state('');
   let nameInput = $state(), searchInput = $state();
 
+  let reading = $state.raw(null);
+  let watching = $state(null);
+  let preview = $state(false);
+  let watchError = $state(false);
+  let watchRequest = 0;
+
+  async function read(page) {
+    if (saving || !manager) return;
+    reading = page;
+    watching = null;
+    watchError = false;
+    problem = '';
+    await tick();
+    document.querySelector('[data-reading]')?.focus();
+    await watch('GET');
+  }
+
+  async function watch(method) {
+    const item = reading;
+    if (!item || saving) return;
+    const token = ++watchRequest;
+    watchError = false;
+    if (method !== 'GET') saving = true;
+    try {
+      const response = await fetch(api+'/pages/'+encodeURIComponent(item.slug)+'/watch',{
+        method, signal, cache:'no-store', redirect:'error',
+        ...(method === 'GET' ? {} : {headers:{'Content-Type':'application/json'},body:'{}'})
+      });
+      if (item !== reading || token !== watchRequest || signal.aborted) return;
+      if ([401,403,404].includes(response.status)) return denied();
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (item === reading && token === watchRequest && !signal.aborted) watching = data.watching;
+    } catch {
+      if (item === reading && token === watchRequest && !signal.aborted) watchError = true;
+    } finally {if (method !== 'GET') saving = false;}
+  }
+
+  async function remove() {
+    const item = reading;
+    if (saving || !manager || !item?.sha || !confirm(t('Delete this page?', 'Удалить страницу?')+' «'+item.frontmatter.name+'»')) return;
+    saving = true;
+    problem = '';
+    try {
+      const res = await fetch(api+'/pages/'+encodeURIComponent(item.slug),{
+        method:'DELETE', signal, redirect:'error', headers:{'Content-Type':'application/json','If-Match':'"'+item.sha+'"'},body:JSON.stringify({sha:item.sha})
+      });
+      if (signal.aborted) return;
+      if ([401,403,404].includes(res.status)) return denied();
+      if (!res.ok || !(await res.json()).ok) throw Error();
+      const fresh = await fetch(api+'/wiki',{signal,cache:'no-store',redirect:'error'});
+      if (signal.aborted) return;
+      if ([401,403,404].includes(fresh.status)) return denied();
+      if (!fresh.ok) throw Error();
+      snapshot = await fresh.json();
+      reading = null;
+      saved = '';
+      await close();
+    } catch {
+      problem = 'delete';
+    } finally {saving = false;}
+  }
+
   async function open(page, create = true) {
     if (!manager || saving) return;
     saved = problem = '';
+    reading = null;
+    preview = false;
     const fields = page?.frontmatter ?? {category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
     draft = {
       template:create && page ? {path:page.path,sha:page.sha} : null,
@@ -123,12 +189,28 @@
 <h1>{campaign.name}</h1>
 <div class="tools">
   <a href={boardPath}>{t('Investigation','Расследование')} ↗</a>
-  {#if manager && !draft}
+  {#if manager && !draft && !reading}
     <button data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
   {/if}
 </div>
 
-{#if manager && draft}
+{#if manager && reading}
+  <article class="campaign" data-reading tabindex="-1">
+    <small>{reading.frontmatter.category}</small>
+    <h2>{reading.frontmatter.name}</h2>
+    <div class="tools">
+      <button disabled={saving} onclick={() => {reading = null;close();}}>{t('All pages','Все страницы')}</button>
+      <button disabled={saving} data-edit onclick={() => open(reading,false)}>{t('Edit','Изменить')}</button>
+      <button data-watch disabled={saving || watching===null} onclick={() => watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
+      <button disabled={saving || problem==='delete'} data-delete onclick={remove}>{t('Delete','Удалить')}</button>
+    </div>
+    {#if watchError}<p role="alert">{t('Watch unavailable.','Подписка недоступна.')}</p>{/if}
+    {#if problem==='delete'}<p role="alert">{t('Check the current revision before retrying deletion.','Проверьте актуальную версию страницы перед повторным удалением.')}</p>{/if}
+    {#key reading.slug}
+      <Article {t} page={reading} {pages} {dossier} gm navigate={read}/>
+    {/key}
+  </article>
+{:else if manager && draft}
   <h2>{draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
   <form id="wiki-editor" class="setup" method="post" onsubmit={save}>
     <label>{t('Name','Название')}
@@ -187,6 +269,8 @@
         </p>
       {/if}
     </div>
+    <button type="button" data-preview aria-expanded={preview} onclick={() => preview=!preview}>{t('GM preview','Предпросмотр мастера')}</button>
+    {#if preview}<div class="wide"><Article {t} page={draft} {pages} {dossier} gm /></div>{/if}
     <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
     <button type="button" data-cancel disabled={saving} onclick={() => {
       if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
@@ -221,6 +305,7 @@
       {#if manager}
         <article class="campaign" data-page={page.slug}>
           {@render heading(page)}
+          <button data-read onclick={() => read(page)}>{t('Read','Открыть')}</button>
           <button data-edit onclick={() => open(page,false)}>{t('Edit','Изменить')}</button>
         </article>
       {:else}
