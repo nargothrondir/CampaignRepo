@@ -1,14 +1,13 @@
 <script>
   import { onMount, tick } from 'svelte';
 
-  import Article from './Article.svelte';
-  import Wiki from './Wiki.svelte';
+  import { beforeNavigate } from '$app/navigation';
+  import { untrack } from 'svelte';
   import Access from './Access.svelte';
 
-  const path = location.pathname.replace(/\/$/, '');
-  const match = /^\/campaigns\/([1-9]\d*)(?:\/(?:admin|investigation|graph|pages(?:\/([^/]+))?))?\/?$/.exec(location.pathname);
-  const id = match?.[1];
-  const slug = match?.[2];
+  // The campaign layout remounts this view on each path or query change.
+  let { screen, params = {}, Wiki, Article } = $props();
+  const { id, slug, token } = untrack(() => params);
   const api = '/api/campaigns/' + id;
   const boardPath = '/campaigns/' + id + '/investigation';
   const dossier = key => '/campaigns/' + id + '/pages/' + encodeURIComponent(key);
@@ -38,14 +37,18 @@
     document.cookie=name+'='+value+'; Path=/; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'');
   }
   const writable = !!document.querySelector('meta[name="campaignrepo-mode"][content="m5"]');
-  const token = /^\/invite\/([a-zA-Z0-9_-]+)$/.exec(path)?.[1];
   let invitation = $state.raw(null);
   let invites = $state.raw([]);
-  const portal = writable && id && ['/campaigns/' + id, '/campaigns/' + id + '/pages'].includes(path);
+  const portal = $derived(writable && screen === 'portal');
   let wiki = $state.raw(null);
   let editing = $state(false);
   const discard = () => !editing || confirm(t('Discard your unsaved changes?', 'Отменить несохранённые изменения?'));
-  const manage = id && path.endsWith('/admin');
+  const manage = $derived(screen === 'members');
+
+  beforeNavigate(navigation => {
+    // Full document exits are handled by the editor's beforeunload guard.
+    if (!navigation.willUnload && !discard()) navigation.cancel();
+  });
   let user = $state.raw(null);
   let people = $state.raw([]);
   let gameTypes = $state.raw([]);
@@ -112,7 +115,7 @@
         const session = await fetch('/api/m5/session', { cache:'no-store', redirect:'error', signal });
         if (signal.aborted) return;
         if (session.status === 401) {
-          if (path === '/login' || token) status = 'login';
+          if (screen === 'login' || token) status = 'login';
           else location.replace('/login');
           return;
         }
@@ -122,15 +125,15 @@
         if (!info.user?.id) throw new Error('Invalid user');
         user = info.user;
         gameTypes = info.gameTypes ?? ['Custom'];
-        if (user.mustChangePassword && path !== '/change-password' && !token) {
+        if (user.mustChangePassword && screen !== 'change-password' && !token) {
           location.replace('/change-password');
           return;
         }
-        if (path === '/change-password' || user.mustChangePassword) {
+        if (screen === 'change-password' || user.mustChangePassword) {
           status = 'rotation';
           return;
         }
-        if (path === '/login') {
+        if (screen === 'login') {
           location.replace('/dashboard');
           return;
         }
@@ -142,7 +145,7 @@
           status = 'invite';
           return;
         }
-        if (path === '/admin') {
+        if (screen === 'admin') {
           if (!user.isAdmin) throw new Error('Unavailable');
           const data = await get('/api/admin/users', signal);
           if (signal.aborted) return;
@@ -150,7 +153,7 @@
           status = 'accounts';
           return;
         }
-      } else if (token || manage || ['/login','/change-password','/admin'].includes(path)) {
+      } else if (token || manage || ['login','change-password','admin','portal'].includes(screen)) {
         throw new Error('Unavailable');
       }
       const found = search && query.trim()
@@ -180,7 +183,7 @@
         status = 'members';
         return;
       }
-      const detail = slug ? await get(api + '/pages/' + slug + '?mode=player', signal) : null;
+      const detail = slug ? await get(api + '/pages/' + encodeURIComponent(slug) + '?mode=player', signal) : null;
       const projected = writable && slug ? await get(api + '/wiki?mode=player', signal) : null;
       const investigation = id ? await get(api + '/investigation', signal) : null;
       if (signal.aborted) return;
@@ -256,7 +259,7 @@
       <a class="back" href={slug ? boardPath : '/dashboard'}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
     {/if}
     {#if user && !id && status !== 'rotation'}
-      {#if path === '/admin'}
+      {#if screen === 'admin'}
         <a href="/dashboard">← {t('Campaigns','Кампании')}</a>
       {:else}
         <a href="/change-password">{t('Change password','Сменить пароль')}</a>

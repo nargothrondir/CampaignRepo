@@ -88,3 +88,16 @@ button:disabled {opacity:.65;cursor:wait}
 .member summary {cursor:pointer;padding:.5rem 0}
 .member form {flex-wrap:wrap;align-items:end;margin-top:.5rem}
 .account-actions {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}
+
+/* Keep Kit's live region available to screen readers under the Rust CSP. */
+#svelte-announcer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+  width: 1px;
+  height: 1px;
+}

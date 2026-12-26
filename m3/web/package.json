@@ -2,8 +2,12 @@
   "name": "campaignrepo-m3-reader",
   "private": true,
   "type": "module",
-  "scripts": {"build": "vite build"},
+  "scripts": {
+    "build": "vite build && node static-csp.mjs"
+  },
   "devDependencies": {
+    "@sveltejs/adapter-static": "4.0.2",
+    "@sveltejs/kit": "3.7.0",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "svelte": "5.62.0",
     "vite": "8.4.4"
