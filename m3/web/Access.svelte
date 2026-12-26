@@ -1,4 +1,5 @@
 <script>
+  import { sessionChanges } from './src/session.js';
   let {t, user, view, campaign, invites = [], token, invitation, list = [], gameTypes = [], signal, denied} = $props();
   let people = $state.raw([]);
   let links = $state.raw([]);
@@ -54,6 +55,7 @@
     }
     send(view === 'login' ? 'auth/login' : 'auth/change-password', 'POST', fields, data => {
       if (data.ok !== true) return false;
+      sessionChanges?.postMessage(null);
       location.replace(token ? '/invite/' + token : data.mustChangePassword ? '/change-password' : '/dashboard');
       return true;
     });

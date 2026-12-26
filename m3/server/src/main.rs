@@ -45,7 +45,6 @@ fn asset_at(dist: &std::path::Path, file: &str) -> Result<Reply> {
         "index.html" => "text/html; charset=utf-8",
         "_app/version.json" => "application/json",
         "_app/boot.js" => "application/javascript",
-        "_app/announcer.css" => "text/css",
         _ => {
             let allowed = file.strip_prefix("assets/").is_some_and(publication::safe)
                 || file
@@ -335,7 +334,6 @@ mod tests {
             ),
             ("_app/immutable/assets/0.a_b.css", "text/css"),
             ("_app/boot.js", "application/javascript"),
-            ("_app/announcer.css", "text/css"),
             ("_app/version.json", "application/json"),
             ("assets/index.js", "application/javascript"),
         ] {

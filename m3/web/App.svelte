@@ -1,4 +1,5 @@
 <script>
+  import { sessionChanges } from './src/session.js';
   import { onMount, tick } from 'svelte';
 
   import { beforeNavigate } from '$app/navigation';
@@ -69,6 +70,7 @@
         headers:{'Content-Type':'application/json'}
       });
       if (!response.ok || !(await response.json()).ok) throw new Error();
+      sessionChanges?.postMessage(null);
       clear();
       location.replace('/login');
     } catch { sessionError = true; }
@@ -210,7 +212,15 @@
   }
   onMount(() => {
     load();
-    return () => active?.abort();
+    function revalidate() {
+      query = '';
+      load();
+    }
+    sessionChanges?.addEventListener('message', revalidate);
+    return () => {
+      sessionChanges?.removeEventListener('message', revalidate);
+      active?.abort();
+    };
   });
 
   // Portrait URLs are server projections. Never turn user content into HTML.

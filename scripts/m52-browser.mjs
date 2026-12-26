@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {chromium,expect} from "@playwright/test";
 
-export async function portalChecks({origin,campaign,admin,member,userId,request,browserSlug}) {
+export async function portalChecks({origin,campaign,admin,member,userId,login,password,memberEmail,memberPassword,request,browserSlug}) {
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   const portal="/campaigns/"+campaign.id;
@@ -182,6 +182,31 @@ export async function portalChecks({origin,campaign,admin,member,userId,request,
     await player.getByRole("dialog").getByRole("searchbox").fill("Тень");
     await expect(player.locator("[data-choice]")).toHaveCount(0);
     await expect(player.locator("body")).not.toContainText(title);
+    // A separate session keeps the primary rollback actor authenticated.
+    const shared=await browser.newContext({locale:"en-US"});
+    const first=await shared.newPage();
+    const second=await shared.newPage();
+    async function signIn(account,secret){
+      await second.locator("#login [name=login]").fill(account);
+      await second.locator("#login [type=password]").fill(secret);
+      await second.locator("#login button").click();
+      await expect(second.locator("[data-portal]").first()).toBeVisible();
+    }
+    await second.goto(origin+"/login");
+    await signIn(login,password);
+    await first.goto(origin+portal);
+    await expect(first.locator("[data-new-page]")).toBeVisible();
+    await expect(first.locator("body")).toContainText(title);
+    await second.locator("[data-logout]").click();
+    await expect(first.locator("#login")).toBeVisible();
+    await expect(first.locator("body")).not.toContainText(title);
+    await signIn(memberEmail,memberPassword);
+    await expect(first.locator("[data-portal]").first()).toBeVisible();
+    await first.locator('[data-portal][href="'+portal+'"]').click();
+    await expect(first.locator("[data-wiki-search]")).toBeVisible();
+    await expect(first.locator("body")).not.toContainText(title);
+    await expect(first.locator("[data-new-page]")).toHaveCount(0);
+    await shared.close();
     assert.equal(unexpected,false);
     return {sha,body:winner};
   }finally{await browser.close()}

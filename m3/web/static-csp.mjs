@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 // Only transform adapter-static's generated fallback, never campaign content.
@@ -13,3 +13,11 @@ const output = html.replace(inline, '<script src="/_app/boot.js"></script>');
 assert.doesNotMatch(output, /<script(?! src=)|<style|\sstyle=/i);
 writeFileSync('dist/_app/boot.js', boot);
 writeFileSync(path, output);
+
+// Fail closed when an upgrade changes the compiler input or Kit's live region.
+const chunks = 'dist/_app/immutable/chunks';
+const markers = readdirSync(chunks).flatMap(file =>
+  readFileSync(chunks + '/' + file, 'utf8').match(/<div id="svelte-announcer"[^>]*>/g) ?? []
+);
+assert.equal(markers.length, 1);
+assert.doesNotMatch(markers[0], /\sstyle=/);
