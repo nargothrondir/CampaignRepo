@@ -191,6 +191,32 @@ fn theme(input: &Value, strict: bool) -> Result<Value> {
     Ok(out)
 }
 
+fn dashboard(input: &Value) -> Value {
+    const KNOWN: [&str; 9] = [
+        "calendar",
+        "counts",
+        "timeline",
+        "quicklinks",
+        "sessions",
+        "quests",
+        "review",
+        "health",
+        "activity",
+    ];
+    let mut widgets = vec![];
+    if let Some(entries) = input["widgets"].as_array() {
+        for id in entries.iter().filter_map(Value::as_str) {
+            if KNOWN.contains(&id) && !widgets.contains(&id) {
+                widgets.push(id)
+            }
+        }
+    }
+    if widgets.is_empty() {
+        widgets.extend(KNOWN);
+    }
+    json!({"widgets":widgets})
+}
+
 fn error(status: u16, message: &str) -> Response {
     (status, json!({"error":message}))
 }
@@ -208,6 +234,7 @@ pub fn handle(
         "category-properties" => "categoryProperties",
         "muted-tags" => "mutedTags",
         "theme" => "theme",
+        "dashboard" => "dashboard",
         _ => return Ok(error(404, "Not found")),
     };
     let path = dir.join(CONFIG);
@@ -236,6 +263,12 @@ pub fn handle(
     });
     if method == "GET" {
         let value = match key {
+            "dashboard" => {
+                return Ok((
+                    200,
+                    json!({"dashboard":dashboard(&prior),"canManage":true,"sha":expected}),
+                ));
+            }
             "categories" => categories(&prior, &defaults[key], &prior)?,
             "mutedTags" => muted(&prior)?,
             "categoryProperties" => properties(&prior, &prior)?,
@@ -267,6 +300,8 @@ pub fn handle(
         return Ok(error(409, "Settings changed. Reload and compare."));
     }
     let updated = match key {
+        "dashboard" if body[key]["widgets"].is_array() => Ok(dashboard(&body[key])),
+        "dashboard" => return Ok(error(400, "Widget list required")),
         "mutedTags" => muted(&body["tags"]),
         "categories" => categories(&body[key], &defaults[key], &prior),
         "categoryProperties" => properties(&body[key], &prior),
@@ -275,7 +310,11 @@ pub fn handle(
     let Ok(value) = updated else {
         return Ok(error(400, "Invalid settings"));
     };
-    if key == "theme" {
+    if key == "dashboard" {
+        ensure!(prior.is_object());
+        doc[key] = prior;
+        doc[key]["widgets"] = value["widgets"].clone();
+    } else if key == "theme" {
         let mut merged = prior;
         ensure!(merged.is_object());
         for field in [
@@ -314,6 +353,20 @@ pub fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dashboard_order() {
+        assert_eq!(
+            dashboard(&json!({"widgets":["timeline","bad","counts","timeline"]})),
+            json!({"widgets":["timeline","counts"]})
+        );
+        assert_eq!(
+            dashboard(&json!({"widgets":[]}))["widgets"]
+                .as_array()
+                .unwrap()
+                .len(),
+            9
+        );
+    }
     #[test]
     fn normalize_and_preserve_fields() -> Result<()> {
         let old = json!([{"id":"custom_id","label":"Old","extension":{"data":42}}]);
