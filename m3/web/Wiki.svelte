@@ -1,4 +1,6 @@
 <script>
+  import Settings from './Settings.svelte';
+  let settings=$state(false);
   import Article from './Article.svelte';
   import {tick} from 'svelte';
   import {slugify} from '../../lib/slug.ts';
@@ -87,7 +89,7 @@
     } finally {saving = false;}
   }
 
-  async function open(page, create = true) {
+  async function open(page, create = true, editTemplate = false) {
     if (!manager || saving) return;
     saved = problem = '';
     reading = null;
@@ -96,7 +98,7 @@
     draft = {
       template:create && page ? {path:page.path,sha:page.sha} : null,
       originalBody:page?.body,
-      previous:create ? {} : fields,
+      editTemplate, previous:create ? {} : fields,
       create, slug:create ? '' : page.slug, sha:create ? null : page.sha,
       frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
       body:page?.body ?? ''
@@ -135,7 +137,7 @@
     const fields = {
       name:frontmatter.name.trim(), category:frontmatter.category.trim(), summary:frontmatter.summary
     };
-    if (!create) {
+    if (!create && !draft.editTemplate) {
       const prev = draft.previous;
       const reveal = prev.playerName?.trim() && !frontmatter.playerName?.trim();
       const publish = prev.visibility !== 'players' && frontmatter.visibility === 'players';
@@ -153,7 +155,7 @@
     problem = '';
     let committed = false;
     try {
-      const response = await fetch(api + '/pages' + (create ? '' : '/' + encodeURIComponent(key)), {
+      const response = await fetch(api + (draft.editTemplate ? '/templates' : '/pages') + (create ? '' : '/' + encodeURIComponent(key)), {
         method:create ? 'POST' : 'PUT', signal, redirect:'error', cache:'no-store',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({...(create ? {slug:key,template:draft.template} : {sha}), frontmatter:fields, body:content})
@@ -189,12 +191,15 @@
 <h1>{campaign.name}</h1>
 <div class="tools">
   <a href={boardPath}>{t('Investigation','Расследование')} ↗</a>
-  {#if manager && !draft && !reading}
+  {#if manager && !draft && !reading && !settings}
+    <button data-settings onclick={()=>settings=true}>{t('Settings','Настройки')}</button>
     <button data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
   {/if}
 </div>
 
-{#if manager && reading}
+{#if manager && settings}
+  <Settings {api} {t} {signal} {denied} bind:editing done={()=>settings=false}/>
+{:else if manager && reading}
   <article class="campaign" data-reading tabindex="-1">
     <small>{reading.frontmatter.category}</small>
     <h2>{reading.frontmatter.name}</h2>
@@ -211,7 +216,7 @@
     {/key}
   </article>
 {:else if manager && draft}
-  <h2>{draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
+  <h2>{draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
   <form id="wiki-editor" class="setup" method="post" onsubmit={save}>
     <label>{t('Name','Название')}
       <input required name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
@@ -230,7 +235,7 @@
     <label class="wide">{t('Summary','Краткое описание')}
       <input name="summary" bind:value={draft.frontmatter.summary} disabled={saving}>
     </label>
-    {#if !draft.create}
+    {#if !draft.create && !draft.editTemplate}
       <label>{t('Audience','Видимость')}
         <select name="visibility" bind:value={draft.frontmatter.visibility} disabled={saving}>
           <option value="gm">{t('GM only','Только мастер')}</option>
@@ -284,6 +289,7 @@
       <div class="tags">
         {#each templates as template}
           <button data-template={template.slug} onclick={() => open(template)}>{template.frontmatter.name || template.slug}</button>
+          <button data-edit-template={template.slug} onclick={() => open(template,false,true)}>{t('Edit','Изменить')} · {template.frontmatter.name || template.slug}</button>
         {/each}
       </div>
     </details>
