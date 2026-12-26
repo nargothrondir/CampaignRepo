@@ -180,7 +180,31 @@ try{
   await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
   const starter=manifest(join(root,campaign.repo),true);
   const state=await nativeChecks({origin,admin,member,request,campaign,login,password,memberEmail,memberPassword});
+  const detail=campaigns+"/"+campaign.id+"/pages/";
+  const extra=await request(admin,detail.slice(0,-1),"POST",{
+    slug:"temporary",frontmatter:{name:"Temporary",category:"npc",visibility:"players",keyLinks:["Witness"],
+      relationships:[{target:"Witness",type:"secret",label:"GM-only link"}],parent:"Witness"},
+    body:'Public :::secret group="Ночь"NightMarker :::gmNeverDisclose::::::'
+  });
+  const temp=detail+extra.slug;
+  const publicPage=(await request(member,temp)).page;
+  assert.deepEqual(publicPage.frontmatter.keyLinks,[]);
+  assert.deepEqual(publicPage.frontmatter.relationships,[]);
+  assert.equal(publicPage.frontmatter.parent,undefined);
+  assert.doesNotMatch(JSON.stringify(publicPage),/NightMarker|NeverDisclose|GM-only link/);
+  await request(member,temp,"DELETE",{sha:extra.sha},403);
+  await request(admin,temp,"DELETE",{},428);
+  await request(admin,temp,"DELETE",{sha:"stale"},409);
   await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["Ночь"]});
+  const scoped=(await request(member,temp)).page;
+  assert.match(scoped.content,/NightMarker/);
+  assert.doesNotMatch(scoped.content,/NeverDisclose/);
+  const shared=await request(member,campaigns+"/"+campaign.id+"/investigation");
+  assert.deepEqual(shared.nodes.find(n=>n.slug===extra.slug).keyLinks,[]);
+  assert.doesNotMatch(JSON.stringify(shared),/NightMarker|NeverDisclose|GM-only link/);
+  assert.doesNotMatch(JSON.stringify(await request(admin,temp+"?mode=player")),/NightMarker/);
+  assert.equal((await request(admin,temp,"DELETE",{sha:extra.sha})).ok,true);
+  await request(admin,temp,"GET",undefined,404);
   await request(admin,members,"PATCH",{userId,expectedGroups:"[]",groups:["День"]},409);
   await request(admin,accounts,"PATCH",{action:"set-disabled",userId,disabled:true});
   await request(member,campaigns,"GET",undefined,401);
@@ -274,6 +298,27 @@ try{
   await stop();
   assert.equal(manifestCount(),1);
   console.log("M5.2 interrupted create recovered exactly once through the pinned writer");
+  await native({M52_INTERRUPT_AFTER_PAGE:interrupted});
+  const remove=endpoint+"/"+interrupted;
+  assert.equal((await request(admin,remove+"/watch","POST",{})).watching,true);
+  const stopped=once(server,"exit",{signal:AbortSignal.timeout(15000)});
+  await assert.rejects(request(admin,remove,"DELETE",{sha:recovered.sha}),/fetch failed/);
+  assert.equal((await stopped)[0],86);
+  server=null;
+  assert.equal(pending(),1);
+  assert.equal(manifestCount(),1);
+  await fallback();
+  await request(admin,remove,"GET",undefined,404);
+  assert.equal((await request(admin,remove+"/watch")).watching,false);
+  await stop();
+  assert.equal(pending(),0);
+  assert.equal(manifestCount(),0);
+  checkpoint("deleted");
+  await native();
+  await request(admin,remove,"GET",undefined,404);
+  await restoredChecks({admin,member,request,campaign,state});
+  await stop();
+  console.log("Interrupted deletion recovered without ghost page or watch");
   console.log("M5 local auth, browser, membership, invites and Rust → M0 → Rust passed");
 }finally{
   await stop();

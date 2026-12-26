@@ -42,12 +42,21 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
   try{
     const page=await open(admin,false);
     await expect(page.locator("[data-template]").first()).toBeAttached();
+    await page.locator('[data-page="m52-shadow"] [data-read]').press("Enter");
+    await expect(page.locator("[data-article] strong")).toHaveText("Первый след");
+    await page.locator("[data-watch]").click();
+    await expect(page.locator("[data-watch]")).toHaveText("Unwatch");
+    await page.locator("[data-watch]").click();
+    await expect(page.locator("[data-watch]")).toHaveText("Watch");
+    await page.getByRole("button",{name:"All pages"}).click();
     await page.locator("[data-new-page]").press("Enter");
     const form=page.locator("#wiki-editor");
     await form.locator('[name="name"]').fill(title);
     await form.locator('[name="slug"]').fill(browserSlug);
     const body=form.locator('textarea[name="body"]');
     await body.fill("## Archive\n\nFirst clue");
+    await form.locator("[data-preview]").click();
+    await expect(form.locator("[data-article] h2")).toHaveText("Archive");
     await form.locator("[data-save]").press("Enter");
     const row=page.locator("[data-page]").filter({hasText:title});
     await expect(row).toBeVisible();

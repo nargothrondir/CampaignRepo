@@ -246,8 +246,8 @@ pub fn save(
             "File revision changed. Reload and compare before saving.",
         ));
     }
-    let mut fm = if let Some(bytes) = current {
-        let (header, _) = std::str::from_utf8(&bytes)?
+    let mut fm = if let Some(bytes) = &current {
+        let (header, _) = std::str::from_utf8(bytes)?
             .strip_prefix("---\n")
             .context("header")?
             .split_once("\n---\n")
@@ -320,6 +320,25 @@ pub fn save(
             422,
             "Cannot project this campaign safely. Check markup and size.",
         ));
+    }
+    if let Some(bytes) = &current
+        && fm["hidePortraitFromPlayers"] == true
+        && releases_grant(dir, bytes, publication::hidden_portrait(&fm, text)?)?
+    {
+        return Ok(error(409, "Revoke the previous portrait grant first"));
+    }
+    if fm["visibility"] == "players" && content.contains(":::") {
+        let mut stmt=tx.prepare("SELECT DISTINCT groups FROM campaign_memberships WHERE campaignId=? AND groups!='[]' LIMIT 33")?;
+        for (index, raw) in stmt
+            .query_map([campaign], |r| r.get::<_, String>(0))?
+            .enumerate()
+        {
+            ensure!(index < 32);
+            let groups: Vec<String> = serde_json::from_str(&raw?)?;
+            if publication::validate_audience(dir, campaign, slug, &content, &groups).is_err() {
+                return Ok(error(422, "Unsupported group markup"));
+            }
+        }
     }
     let revision = sha(content.as_bytes());
     let mut changes = vec![Change {
@@ -419,6 +438,30 @@ fn prune_manifest(doc: &mut Value, path: &str, slug: &str) -> Result<bool> {
     Ok(true)
 }
 
+fn releases_grant(dir: &Path, bytes: &[u8], next: Option<String>) -> Result<bool> {
+    let (header, text) = std::str::from_utf8(bytes)?
+        .strip_prefix("---\n")
+        .context("header")?
+        .split_once("\n---\n")
+        .context("body")?;
+    let fm: Value = serde_yaml_ng::from_str(header)?;
+    ensure!(
+        fm.get("hidePortraitFromPlayers")
+            .is_none_or(Value::is_boolean)
+    );
+    let Some(old) = publication::hidden_portrait(&fm, text)? else {
+        return Ok(false);
+    };
+    if next.as_ref() == Some(&old) {
+        return Ok(false);
+    }
+    let grants: Value = serde_json::from_slice(&publication::file(
+        &dir.join("wiki/media/media.json"),
+        65536,
+    )?)?;
+    Ok(grants[format!("wiki/media/{old}")]["playerVisible"] == true)
+}
+
 pub fn delete(
     tx: Transaction<'_>,
     campaign: i64,
@@ -440,6 +483,9 @@ pub fn delete(
     };
     if sha(&bytes) != expected {
         return Ok(error(409, "Revision changed"));
+    }
+    if releases_grant(dir, &bytes, None)? {
+        return Ok(error(409, "Revoke the portrait grant before deletion"));
     }
     let mut changes = vec![Change {
         path: page.clone(),

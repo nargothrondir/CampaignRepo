@@ -216,6 +216,39 @@ pub fn load_candidate(
 ) -> Result<Snapshot> {
     snapshot(base, campaign, change, &[])
 }
+// Apply lib/portrait.ts before checking the page audience. A private page can
+// prohibit serving a media grant reused on an otherwise public page.
+pub fn hidden_portrait(fm: &Value, body: &str) -> Result<Option<String>> {
+    if fm["hidePortraitFromPlayers"] != true {
+        return Ok(None);
+    }
+    static IMAGE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)"#).unwrap());
+    static PREFIX: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^(/?wiki/media/|/campaign-media/[0-9]+/)").unwrap());
+    let inline = IMAGE.captures(body);
+    let Some(path) = fm["cover"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .or_else(|| inline.as_ref()?.get(1).map(|m| m.as_str()))
+    else {
+        return Ok(None);
+    };
+    let raw = PREFIX.replace(path.trim(), "");
+    let name = percent_encoding::percent_decode_str(&raw).decode_utf8()?;
+    ensure!(safe(&name));
+    Ok(Some(name.into_owned()))
+}
+
+pub fn validate_audience(
+    base: &Path,
+    campaign: i64,
+    slug: &str,
+    text: &str,
+    groups: &[String],
+) -> Result<()> {
+    snapshot(base, campaign, Some((slug, text)), groups).map(|_| ())
+}
 fn snapshot(
     base: &Path,
     campaign: i64,
@@ -284,14 +317,8 @@ fn snapshot(
             fm.get("hidePortraitFromPlayers")
                 .is_none_or(Value::is_boolean)
         );
-        if fm["hidePortraitFromPlayers"] == true && !fm["cover"].is_null() {
-            let cover = fm["cover"]
-                .as_str()
-                .context("hidden portrait")?
-                .strip_prefix("wiki/media/")
-                .context("media path")?;
-            ensure!(safe(cover));
-            blocked.insert(cover.to_owned());
+        if let Some(name) = hidden_portrait(&fm, body)? {
+            blocked.insert(name);
         }
         if fm["visibility"] != "players" || fm["approvalStatus"] != "approved" {
             continue;
@@ -384,47 +411,12 @@ fn snapshot(
         let mut front = json!({"name":name,"category":category,"type":category,"visibility":"players","approvalStatus":"approved","knownToPlayers":true,"summary":summary,"aliases":aliases,"tags":tags,"keyLinks":[],"relationships":[]});
         let mut node = json!({"name":name,"category":category,"slug":slug,"summary":summary,"tags":tags,"visibility":"players","approvalStatus":"approved","keyLinks":[],"outgoingLinks":[],"backlinks":[]});
         if !masked {
-            let resolve = |v: &Value| {
-                v.as_str()
-                    .and_then(|s| targets.get(&s.trim().to_lowercase()))
-            };
-            if let Some(keys) = fm["keyLinks"].as_array() {
-                front["keyLinks"] = json!(
-                    keys.iter()
-                        .filter_map(resolve)
-                        .map(|v| &v.0)
-                        .collect::<Vec<_>>()
-                );
-                node["keyLinks"] = front["keyLinks"].clone();
-            }
-            if let Some((target, _, _)) = resolve(&fm["parent"]) {
-                front["parent"] = json!(target);
-            }
+            // M0 loadPlayerPages removes all manager graph edges, even between visible nodes.
             for key in ["eventDate", "timelineDate", "era", "track"] {
                 if let Some(value) = fm[key].as_str().filter(|v| !v.is_empty()) {
                     front[key] = json!(plain(value)?);
                 }
             }
-            let mut relations = vec![];
-            if let Some(rows) = fm["relationships"].as_array() {
-                for row in rows {
-                    if !row.get("hidden").is_none_or(|v| v == false) {
-                        continue;
-                    }
-                    let Some((target, _, false)) = resolve(&row["target"]) else {
-                        continue;
-                    };
-                    let Some(kind) = row["type"].as_str().filter(|s| !s.is_empty()) else {
-                        continue;
-                    };
-                    let mut relation = json!({"target":target,"type":plain(kind)?});
-                    if let Some(label) = row["label"].as_str().filter(|s| !s.is_empty()) {
-                        relation["label"] = json!(plain(label)?);
-                    }
-                    relations.push(relation);
-                }
-            }
-            front["relationships"] = json!(relations);
         }
         if fm["hidePortraitFromPlayers"] == true {
             front["coverDisplay"] = json!("none")
