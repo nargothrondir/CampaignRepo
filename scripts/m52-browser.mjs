@@ -42,7 +42,20 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
   try{
     const page=await open(admin,false);
     await expect(page.locator("[data-template]").first()).toBeAttached();
-    await page.locator('[data-page="m52-shadow"] [data-read]').press("Enter");
+    await page.locator("[data-new-template]").click();
+    await page.locator('#wiki-editor [name="name"]').fill('Field Notes');
+    await page.locator('#wiki-editor textarea[name="body"]').fill('Observations');
+    await page.locator('#wiki-editor [data-save]').click();
+    await expect(page.locator('[data-template="Field-Notes"]')).toBeAttached();
+    await page.keyboard.press('Control+k');
+    const palette=page.getByRole('dialog');
+    await palette.getByRole('searchbox').fill(await page.locator('[data-page="m52-shadow"] h3').innerText());
+    await page.keyboard.press('Escape');
+    await expect(palette).not.toBeVisible();
+    await page.keyboard.press("Control+k");
+    await palette.getByRole("searchbox").fill(await page.locator('[data-page="m52-shadow"] h3').innerText());
+    await expect(palette.locator("[data-choice]")).toHaveText(["Тень","Welcome to Хроника: Тень"]);
+    await page.keyboard.press("Enter");
     await expect(page.locator("[data-article] strong")).toHaveText("Первый след");
     await page.locator("[data-watch]").click();
     await expect(page.locator("[data-watch]")).toHaveText("Unwatch");
@@ -99,6 +112,9 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
 
     const player=await open(member,true);
     await expect(player.locator("[data-new-page],[data-template],[data-edit]")).toHaveCount(0);
+    await player.locator("[data-palette]").tap();
+    await player.getByRole("dialog").getByRole("searchbox").fill("Тень");
+    await expect(player.locator("[data-choice]")).toHaveCount(0);
     await expect(player.locator("body")).not.toContainText(title);
     assert.equal(unexpected,false);
     return {sha,body:winner};

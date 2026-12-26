@@ -14,6 +14,10 @@
   const dossier = key => '/campaigns/' + id + '/pages/' + encodeURIComponent(key);
 
   function setting(key, fallback) {
+    const cookie = key==='language'?'cr-locale':'cr-appearance';
+    const selected = document.cookie.split('; ').find(v=>v.startsWith(cookie+'='))?.split('=')[1];
+    if ((key==='language'?['ru','en']:['light','dark']).includes(selected)) return selected;
+    if (selected==='system') return fallback;
     try { return localStorage.getItem('m3.' + key) || fallback; }
     catch { return fallback; }
   }
@@ -30,6 +34,9 @@
     } catch { /* Preferences still work without browser storage. */ }
   });
 
+  function preference(name,value){
+    document.cookie=name+'='+value+'; Path=/; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'');
+  }
   const writable = !!document.querySelector('meta[name="campaignrepo-mode"][content="m5"]');
   const token = /^\/invite\/([a-zA-Z0-9_-]+)$/.exec(path)?.[1];
   let invitation = $state.raw(null);
@@ -237,8 +244,8 @@
 <header>
   <a class="brand" href="/dashboard"><span aria-hidden="true">✧</span> CampaignRepo</a>
   <nav>
-    <button data-language aria-label={t('Switch to Russian', 'Перейти на английский')} onclick={() => ru = !ru}>{t('RU','EN')}</button>
-    <button data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')} onclick={() => dark = !dark}>{dark ? '☀' : '☾'}</button>
+    <button data-language aria-label={t('Switch to Russian', 'Перейти на английский')} onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</button>
+    <button data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')} onclick={() => {dark = !dark;if(writable)preference('cr-appearance',dark?'dark':'light')}}>{dark ? '☀' : '☾'}</button>
     {#if user}<button data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
   </nav>
 </header>

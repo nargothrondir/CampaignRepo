@@ -1,4 +1,5 @@
 <script>
+  import Palette from "./Palette.svelte";
   import Settings from './Settings.svelte';
   let settings=$state(false);
   import Article from './Article.svelte';
@@ -158,7 +159,7 @@
       const response = await fetch(api + (draft.editTemplate ? '/templates' : '/pages') + (create ? '' : '/' + encodeURIComponent(key)), {
         method:create ? 'POST' : 'PUT', signal, redirect:'error', cache:'no-store',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({...(create ? {slug:key,template:draft.template} : {sha}), frontmatter:fields, body:content})
+        body:JSON.stringify(create && draft.editTemplate ? {...fields,gameType:wiki.gameType,content} : {...(create ? {slug:key,template:draft.template} : {sha}), frontmatter:fields, body:content})
       });
       if (signal.aborted) return;
       if ([401,403,404].includes(response.status)) return denied();
@@ -191,8 +192,12 @@
 <h1>{campaign.name}</h1>
 <div class="tools">
   <a href={boardPath}>{t('Investigation','Расследование')} ↗</a>
+  {#if !draft && !settings && !saving}
+    <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
+  {/if}
   {#if manager && !draft && !reading && !settings}
     <button data-settings onclick={()=>settings=true}>{t('Settings','Настройки')}</button>
+    <button data-new-template onclick={() => open(null,true,true)}>{t('New template','Новый шаблон')}</button>
     <button data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
   {/if}
 </div>
@@ -216,14 +221,16 @@
     {/key}
   </article>
 {:else if manager && draft}
-  <h2>{draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
+  <h2>{draft.editTemplate && draft.create ? t('New template','Новый шаблон') : draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
   <form id="wiki-editor" class="setup" method="post" onsubmit={save}>
     <label>{t('Name','Название')}
       <input required name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
     </label>
+    {#if !draft.editTemplate}
     <label>{t('Page ID','Идентификатор страницы')}
       <input name="slug" placeholder={slugify(draft.frontmatter.name || '') || t('From name','Из названия')} bind:value={draft.slug} readonly={!draft.create} disabled={saving}>
     </label>
+    {/if}
     <label>{t('Category','Категория')}
       <input name="category" required list="categories" bind:value={draft.frontmatter.category} disabled={saving}>
       <datalist id="categories">

@@ -8,8 +8,21 @@
     categories:t('Categories','Категории'),
     'category-properties':t('Properties','Свойства'),
     'muted-tags':t('Muted tags','Скрытые теги'),
-    theme:t('Appearance','Оформление')
+    theme:t('Appearance','Оформление'),
+    dashboard:t('Overview','Обзор')
   });
+  const widgets=$derived({
+    calendar:t('Current date','Текущая дата'), counts:t('Page counts','Количество страниц'),
+    timeline:t('Timeline','Хронология'),quicklinks:t('Quick links','Быстрые ссылки'),
+    sessions:t('Next session','Следующая сессия'),quests:t('Active quests','Активные задания'),
+    review:t('Review queue','Проверка'),health:t('Campaign health','Состояние кампании'),
+    activity:t('Recent activity','Последние действия')
+  });
+  function move(i,delta) {
+    const list=data.dashboard.widgets;
+    [list[i],list[i+delta]]=[list[i+delta],list[i]];
+    dirty();
+  }
   const types=['text','textarea','number','select','choice','checkbox','date','counter','link','formula'];
   let section=$state('categories');
   let data=$state(null);
@@ -39,9 +52,7 @@
     status='';
     try {
       const payload=save && (key==='muted-tags'?{sha:data.sha,tags:data.mutedTags}:{...data});
-      if(save && key==='theme') {
-        payload.theme=Object.fromEntries(Object.entries(payload.theme).filter(([,v])=>v!==''));
-      }
+
       const value=await request(key,payload);
       if (key==='category-properties' && !save) {
         const catalog=await request('categories');
@@ -128,6 +139,18 @@
           </div>
         {/each}
         <button type="button" onclick={()=>{data.mutedTags.push('');dirty();}}>＋ {t('Tag','Тег')}</button>
+      {:else if section==='dashboard'}
+        {#each data.dashboard.widgets as widget,i}
+          <div class="row">
+            <strong>{widgets[widget]}</strong>
+            <button type="button" aria-label={t('Move up','Вверх')+' '+widgets[widget]} disabled={i===0} onclick={()=>move(i,-1)}>↑</button>
+            <button type="button" aria-label={t('Move down','Вниз')+' '+widgets[widget]} disabled={i===data.dashboard.widgets.length-1} onclick={()=>move(i,1)}>↓</button>
+            <button type="button" disabled={data.dashboard.widgets.length===1} onclick={()=>remove(data.dashboard.widgets,i)}>{t('Hide','Скрыть')}</button>
+          </div>
+        {/each}
+        {#each Object.keys(widgets).filter(w=>!data.dashboard.widgets.includes(w)) as w}
+          <button type="button" onclick={()=>{data.dashboard.widgets.push(w);dirty();}}>＋ {widgets[w]}</button>
+        {/each}
       {:else}
         <div class="row">
           <label>{t('Preset','Стиль')}
