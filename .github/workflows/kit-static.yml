@@ -1,0 +1,38 @@
+name: Verify static Kit reader
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Build static client
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm --prefix m3/web ci --ignore-scripts --no-audit
+          npm --prefix m3/web run check --if-present
+          npm --prefix m3/web run build
+      - name: Check both server configurations and build the isolated reader
+        working-directory: m3/server
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo test --locked --features m5
+          RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target x86_64-unknown-linux-gnu --bin campaignrepo-reader
+      - name: Verify the local image without publishing
+        run: scripts/kit-container.sh
