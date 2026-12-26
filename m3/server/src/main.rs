@@ -37,16 +37,32 @@ fn positive(s: &str) -> Option<i64> {
     (n > 0 && n <= 9007199254740991 && n.to_string() == s).then_some(n)
 }
 fn asset(file: &str) -> Result<Reply> {
-    let mime = if file == "index.html" {
-        "text/html; charset=utf-8"
-    } else if file.ends_with(".css") {
-        "text/css"
-    } else if file.ends_with(".js") {
-        "application/javascript"
-    } else {
-        return Ok(deny(404));
+    asset_at(&PathBuf::from(env::var("M3_DIST")?), file)
+}
+
+fn asset_at(dist: &std::path::Path, file: &str) -> Result<Reply> {
+    let mime = match file {
+        "index.html" => "text/html; charset=utf-8",
+        "_app/version.json" => "application/json",
+        "_app/boot.js" => "application/javascript",
+        "_app/announcer.css" => "text/css",
+        _ => {
+            let allowed = file.strip_prefix("assets/").is_some_and(publication::safe)
+                || file
+                    .strip_prefix("_app/immutable/")
+                    .is_some_and(|rest| rest.split('/').all(publication::safe));
+            match file.rsplit_once('.') {
+                Some((_, "js")) if allowed => "application/javascript",
+                Some((_, "css")) if allowed => "text/css",
+                _ => return Ok(deny(404)),
+            }
+        }
     };
-    let bytes = publication::file(&PathBuf::from(env::var("M3_DIST")?).join(file), 4 << 20)?;
+    let bytes = match publication::file(&dist.join(file), 4 << 20) {
+        Ok(bytes) => bytes,
+        Err(_) if file != "index.html" => return Ok(deny(404)),
+        Err(error) => return Err(error),
+    };
     #[cfg(feature = "m5")]
     if file == "index.html" && access::enabled() {
         return Ok(reply(
@@ -79,11 +95,8 @@ fn read(req: Request<Incoming>) -> Result<Reply> {
     }
     let path = percent_encoding::percent_decode_str(raw).decode_utf8()?;
     let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
-    if let ["assets", name] = parts.as_slice() {
-        if publication::safe(name) {
-            return asset(&format!("assets/{name}"));
-        }
-        return Ok(deny(404));
+    if matches!(parts[0], "assets" | "_app") {
+        return asset(path.trim_start_matches('/'));
     }
     let db_path = PathBuf::from(env::var("CAMPAIGNREPO_DB")?);
     // Reject WAL before SQLite can create sidecars on a writable fixture directory.
@@ -302,5 +315,67 @@ async fn main() -> Result<()> {
             )
             .await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn static_build_files_are_scoped_and_served_with_strict_headers() -> Result<()> {
+        let base = env::temp_dir().join(format!("reader-assets-{}", std::process::id()));
+        fs::create_dir(&base)?;
+        let dist = base.join("dist");
+        for (file, mime) in [
+            (
+                "_app/immutable/entry/start.a-b.js",
+                "application/javascript",
+            ),
+            ("_app/immutable/assets/0.a_b.css", "text/css"),
+            ("_app/boot.js", "application/javascript"),
+            ("_app/announcer.css", "text/css"),
+            ("_app/version.json", "application/json"),
+            ("assets/index.js", "application/javascript"),
+        ] {
+            let path = dist.join(file);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, "synthetic")?;
+            let response = asset_at(&dist, file)?;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["content-type"], mime);
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+            assert_eq!(
+                response.headers()["content-security-policy"],
+                "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
+            );
+        }
+        for file in [
+            "_app/immutable/entry/start.a-b.js.map",
+            "_app/immutable/entry/.hidden.js",
+            "_app/private.js",
+            "assets/nested/index.js",
+            "api/campaigns",
+            "campaigns/1/pages/example",
+        ] {
+            let path = dist.join(file);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, "synthetic")?;
+            assert_eq!(asset_at(&dist, file)?.status(), 404, "{file}");
+        }
+        fs::write(base.join("outside.js"), "synthetic")?;
+        symlink(&base, dist.join("_app/immutable/link"))?;
+        for file in [
+            "_app/immutable/link/outside.js",
+            "_app/immutable/../boot.js",
+            "_app/immutable/entry//start.a-b.js",
+            "_app/immutable/missing.js",
+        ] {
+            assert_eq!(asset_at(&dist, file)?.status(), 404, "{file}");
+        }
+        fs::remove_dir_all(base)?;
+        Ok(())
     }
 }
