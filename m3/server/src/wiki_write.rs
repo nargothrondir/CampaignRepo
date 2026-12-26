@@ -53,11 +53,19 @@ fn read(path: &Path, max: u64) -> Result<Option<Vec<u8>>> {
 
 struct Change {
     path: String,
-    content: String,
+    content: Option<String>,
     expected: Option<String>,
 }
 impl Change {
     fn serialize(&self) -> Result<String> {
+        if self.content.is_none() {
+            ensure!(self.expected.is_some());
+            return Ok(format!(
+                r#"{{"path":{},"delete":true,"expectedSha":{}}}"#,
+                serde_json::to_string(&self.path)?,
+                serde_json::to_string(&self.expected)?
+            ));
+        }
         // Keep JSON.stringify property order for the pinned request hash.
         Ok(format!(
             r#"{{"path":{},"content":{},"expectedSha":{}}}"#,
@@ -70,13 +78,22 @@ impl Change {
         let path = dir.join(&self.path);
         let parent = path.parent().context("directory")?;
         ensure!(parent.canonicalize()? == parent);
+        let Some(content) = &self.content else {
+            ensure!(
+                self.expected.is_some()
+                    && read(&path, 256 << 10)?.map(|d| sha(&d)) == self.expected
+            );
+            fs::remove_file(&path)?;
+            File::open(parent)?.sync_all()?;
+            return Ok(());
+        };
         let temp = parent.join(format!(".campaignrepo-tmp-{key}"));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&temp)?;
-        file.write_all(self.content.as_bytes())?;
+        file.write_all(content.as_bytes())?;
         file.sync_all()?;
         ensure!(read(&path, 4 << 20)?.map(|data| sha(&data)) == self.expected);
         fs::rename(&temp, &path)?;
@@ -168,7 +185,7 @@ fn manifest(
     ensure!(content.len() <= 4 << 20);
     Ok(Change {
         path: path.to_owned(),
-        content,
+        content: Some(content),
         expected: raw.map(|bytes| sha(&bytes)),
     })
 }
@@ -176,6 +193,7 @@ fn manifest(
 fn error(status: u16, msg: &str) -> (u16, Value) {
     (status, json!({"error":msg}))
 }
+#[allow(clippy::too_many_arguments)]
 pub fn save(
     tx: Transaction<'_>,
     campaign: i64,
@@ -184,6 +202,7 @@ pub fn save(
     body: &Value,
     create: bool,
     db: &Connection,
+    viewer: i64,
 ) -> Result<(u16, Value)> {
     ensure!(!tx.is_autocommit() && dir.canonicalize()? == dir);
     if !publication::safe(slug) || slug.contains("..") || slug.len() > 240 {
@@ -305,7 +324,7 @@ pub fn save(
     let revision = sha(content.as_bytes());
     let mut changes = vec![Change {
         path,
-        content,
+        content: Some(content),
         expected,
     }];
     if create {
@@ -314,7 +333,259 @@ pub fn save(
         })?;
         changes.push(manifest(dir, &changes[0].path, slug, &fm, text, now)?);
     }
-    let total: usize = changes.iter().map(|c| c.content.len()).sum();
+    let edit = (!create).then_some((viewer, &fm, text));
+    persist(
+        tx,
+        db,
+        campaign,
+        dir,
+        slug,
+        changes,
+        edit,
+        json!({"ok":true,"slug":slug,"sha":revision}),
+    )
+}
+
+pub fn watch(
+    tx: &Transaction<'_>,
+    campaign: i64,
+    dir: &Path,
+    slug: &str,
+    method: &str,
+    viewer: i64,
+) -> Result<(u16, Value)> {
+    if !publication::safe(slug)
+        || slug.len() > 240
+        || read(&dir.join(format!("wiki/pages/{slug}.md")), 256 << 10)?.is_none()
+    {
+        return Ok(error(404, "Not found"));
+    }
+    let args = (campaign, slug, viewer);
+    let active = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM page_watches WHERE campaignId=? AND slug=? AND userId=?)",
+        args,
+        |r| r.get::<_, bool>(0),
+    )?;
+    let watching = match method {
+        "GET" => active,
+        "POST" if !active => {
+            tx.execute(
+                "INSERT INTO page_watches(campaignId,slug,userId) VALUES(?,?,?)",
+                args,
+            )?;
+            true
+        }
+        "POST" | "DELETE" => {
+            tx.execute(
+                "DELETE FROM page_watches WHERE campaignId=? AND slug=? AND userId=?",
+                args,
+            )?;
+            false
+        }
+        _ => return Ok(error(405, "Method not allowed")),
+    };
+    Ok((200, json!({"watching":watching})))
+}
+
+fn prune_manifest(doc: &mut Value, path: &str, slug: &str) -> Result<bool> {
+    ensure!(doc["schemaVersion"] == 1);
+    let pages = doc["pages"].as_array_mut().context("manifest pages")?;
+    let mut removed = None;
+    for page in pages.iter() {
+        if page["path"] == path {
+            ensure!(removed.is_none());
+            removed = Some(page["id"].as_str().context("manifest id")?.to_lowercase());
+        }
+    }
+    let Some(id) = removed else { return Ok(false) };
+    pages.retain(|page| page["path"] != path);
+    let label = slugify(slug);
+    let marker = format!(
+        "unresolved:{}",
+        if label.is_empty() { "link" } else { &label }
+    );
+    for page in pages {
+        ensure!(page["id"].as_str().context("manifest id")?.to_lowercase() != id);
+        for field in ["links", "playerLinks"] {
+            if let Some(links) = page.get_mut(field) {
+                for value in links.as_array_mut().context("manifest links")? {
+                    if value.as_str().context("manifest target")?.to_lowercase() == id {
+                        *value = json!(marker);
+                    }
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+pub fn delete(
+    tx: Transaction<'_>,
+    campaign: i64,
+    dir: &Path,
+    slug: &str,
+    body: &Value,
+    db: &Connection,
+) -> Result<(u16, Value)> {
+    ensure!(!tx.is_autocommit() && dir.canonicalize()? == dir);
+    if !publication::safe(slug) || slug.len() > 240 || slug.contains("..") {
+        return Ok(error(400, "Invalid slug"));
+    }
+    let Some(expected) = body["sha"].as_str().filter(|s| !s.is_empty()) else {
+        return Ok(error(428, "Revision required"));
+    };
+    let page = format!("wiki/pages/{slug}.md");
+    let Some(bytes) = read(&dir.join(&page), 256 << 10)? else {
+        return Ok((200, json!({"ok":true,"alreadyMissing":true})));
+    };
+    if sha(&bytes) != expected {
+        return Ok(error(409, "Revision changed"));
+    }
+    let mut changes = vec![Change {
+        path: page.clone(),
+        content: None,
+        expected: Some(expected.to_owned()),
+    }];
+    for path in [".campaignrepo/index.json", "wiki/search/index.json"] {
+        let Some(data) = read(&dir.join(path), 4 << 20)? else {
+            continue;
+        };
+        let mut doc: Value = serde_json::from_slice(&data)?;
+        if path.starts_with(".campaignrepo/") {
+            if !prune_manifest(&mut doc, &page, slug)? {
+                continue;
+            }
+            doc["generatedAt"] = json!(tx.query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+                [],
+                |r| r.get::<_, String>(0)
+            )?);
+        } else {
+            let list = doc.as_array_mut().context("search index")?;
+            let n = list.len();
+            list.retain(|item| item["slug"] != slug || item["category"] == "media");
+            if n == list.len() {
+                continue;
+            }
+        }
+        let content = serde_json::to_string_pretty(&doc)? + "\n";
+        ensure!(content.len() <= 4 << 20);
+        changes.push(Change {
+            path: path.into(),
+            content: Some(content),
+            expected: Some(sha(&data)),
+        });
+    }
+    // The pinned recovery writer applies files and invalidates page caches only.
+    // Persist these removals in the same transaction as the delete intent.
+    tx.execute(
+        "DELETE FROM page_watches WHERE campaignId=? AND slug=?",
+        (campaign, slug),
+    )?;
+    tx.execute(
+        "DELETE FROM search_index WHERE campaignId=? AND slug=? AND category IS NOT 'media'",
+        (campaign, slug),
+    )?;
+    persist(
+        tx,
+        db,
+        campaign,
+        dir,
+        slug,
+        changes,
+        None,
+        json!({"ok":true}),
+    )
+}
+
+fn notify(
+    tx: &Transaction<'_>,
+    campaign: i64,
+    slug: &str,
+    viewer: i64,
+    fm: &Value,
+    text: &str,
+) -> Result<()> {
+    let actor = fm["lastEditedBy"].as_str().context("actor")?;
+    let title = fm["name"].as_str().context("name")?;
+    let world = tx.query_row("SELECT name FROM campaigns WHERE id=?", [campaign], |r| {
+        r.get::<_, String>(0)
+    })?;
+    let link = format!("/campaigns/{campaign}/pages/{slug}");
+    let mut query=tx.prepare("SELECT u.id,u.email,u.name,EXISTS(SELECT 1 FROM page_watches w WHERE w.userId=u.id AND w.campaignId=m.campaignId AND w.slug=?)
+      FROM users u JOIN campaign_memberships m ON m.userId=u.id
+      WHERE m.campaignId=? AND m.role IN ('owner','gm') AND u.id!=? AND u.disabled=0 AND u.mustChangePassword=0")?;
+    let mut rows = query.query((slug, campaign, viewer))?;
+    let handles = Regex::new(r"@([A-Za-z0-9][A-Za-z0-9._-]*)")?
+        .captures_iter(text)
+        .map(|m| m[1].to_lowercase())
+        .collect::<std::collections::HashSet<_>>();
+    let names = handles
+        .iter()
+        .map(|s| s.replace('_', ""))
+        .collect::<std::collections::HashSet<_>>();
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let email = row.get::<_, String>(1)?.to_lowercase();
+        let name = row.get::<_, String>(2)?.to_lowercase();
+        let send = |kind: &str, prefix: &str, msg: String| -> Result<()> {
+            tx.execute("INSERT INTO notifications(userId,campaignId,type,title,body,link) VALUES (?,?,?,?,?,?)",params![id,campaign,kind,format!("{prefix}: {title}"),msg,link])?;
+            Ok(())
+        };
+        if fm["approvalStatus"] == "unapproved" && fm["visibility"] == "players" {
+            send(
+                "review_request",
+                "Review requested",
+                format!("{actor} submitted \"{title}\" for review in {world}."),
+            )?;
+        }
+        if fm["assignee"]
+            .as_str()
+            .is_some_and(|s| s.to_lowercase() == email)
+        {
+            send(
+                "assignment",
+                "Assigned",
+                format!("{actor} assigned you to \"{title}\" in {world}."),
+            )?;
+        }
+        if row.get::<_, bool>(3)? {
+            send(
+                "page_changed",
+                "Page updated",
+                format!("{actor} updated \"{title}\" in {world}."),
+            )?;
+        }
+        if handles.contains(email.split('@').next().unwrap_or_default())
+            || handles.contains(name.split(' ').next().unwrap_or_default())
+            || names.contains(&name.split_whitespace().collect::<String>())
+        {
+            send(
+                "mention",
+                "Mentioned in",
+                format!("{actor} mentioned you in \"{title}\" in {world}."),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn persist(
+    tx: Transaction<'_>,
+    db: &Connection,
+    campaign: i64,
+    dir: &Path,
+    slug: &str,
+    changes: Vec<Change>,
+    edit: Option<(i64, &Value, &str)>,
+    response: Value,
+) -> Result<(u16, Value)> {
+    let total: usize = changes
+        .iter()
+        .filter_map(|c| c.content.as_ref())
+        .map(String::len)
+        .sum();
     if let Some(limit) = std::env::var_os("CAMPAIGNREPO_MAX_WRITE_BYTES") {
         let max = limit.to_str().context("limit")?.parse::<usize>()?;
         if max > 0 && total > max {
@@ -346,7 +617,7 @@ pub fn save(
     for change in changes {
         change.apply(dir, &key)?;
         #[cfg(debug_assertions)]
-        if create
+        if edit.is_none()
             && std::env::var("M52_INTERRUPT_AFTER_PAGE").as_deref() == Ok(slug)
             && change.path.starts_with("wiki/pages/")
         {
@@ -366,8 +637,11 @@ pub fn save(
     )?;
     ack.execute("INSERT INTO pending_jobs(campaignId,kind,dueAt,revision) VALUES (?,'rebuild',CAST(unixepoch('subsec')*1000 AS INTEGER)+15000,1)
                 ON CONFLICT(campaignId,kind) DO UPDATE SET revision=revision+1,dueAt=excluded.dueAt",[campaign])?;
+    if let Some((actor, fm, text)) = edit {
+        notify(&ack, campaign, slug, actor, fm, text)?;
+    }
     ack.commit()?;
-    Ok((200, json!({"ok":true,"slug":slug,"sha":revision})))
+    Ok((200, response))
 }
 
 #[cfg(test)]
@@ -383,7 +657,7 @@ mod tests {
     fn journal_field_order() -> Result<()> {
         let change = Change {
             path: "wiki/pages/W.md".into(),
-            content: "x".into(),
+            content: Some("x".into()),
             expected: None,
         };
         assert_eq!(
@@ -430,6 +704,70 @@ mod projection_tests {
         fs::hard_link(&target, base.join("outside"))?;
         assert!(publication::load_candidate(&base, 1, None).is_err());
         fs::remove_dir_all(base)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    #[test]
+    fn delete_order_and_link_integrity() -> Result<()> {
+        let change = Change {
+            path: "wiki/pages/W.md".into(),
+            content: None,
+            expected: Some("sha".into()),
+        };
+        assert_eq!(
+            change.serialize()?,
+            r#"{"path":"wiki/pages/W.md","delete":true,"expectedSha":"sha"}"#
+        );
+        let mut doc = json!({"schemaVersion":1,"pages":[
+            {"id":"npc-W","path":"wiki/pages/W.md","links":[]},
+            {"id":"place","path":"wiki/pages/place.md","links":["npc-w","place"],"playerLinks":["npc-W"],"extra":42}
+        ]});
+        assert!(prune_manifest(&mut doc, &change.path, "W")?);
+        assert!(!prune_manifest(&mut doc, &change.path, "W")?);
+        assert_eq!(
+            doc["pages"],
+            json!([{"id":"place","path":"wiki/pages/place.md","links":["unresolved:W","place"],"playerLinks":["unresolved:W"],"extra":42}])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_active_managers_receive_page_metadata() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        let tx = db.transaction()?;
+        tx.execute_batch("CREATE TABLE campaigns(id INTEGER,name TEXT);
+        INSERT INTO campaigns VALUES(1,'World');
+        CREATE TABLE campaign_memberships(campaignId INTEGER,userId INTEGER,role TEXT);
+        INSERT INTO campaign_memberships VALUES(1,1,'owner'),(1,2,'gm'),(1,3,'player'),(1,4,'gm'),(2,5,'owner');
+        CREATE TABLE users(id INTEGER,name TEXT,email TEXT,disabled INTEGER,mustChangePassword INTEGER);
+        INSERT INTO users VALUES(1,'Self','owner@test',0,0),(2,'Alice','member@test',0,0),(3,'Player','player@test',0,0),(4,'Staff','staff@test',1,0),(5,'Other','other@test',0,0);
+        CREATE TABLE notifications(userId INTEGER,campaignId INTEGER,type TEXT,title TEXT,body TEXT,link TEXT);
+        CREATE TABLE page_watches(campaignId INTEGER,userId INTEGER,slug TEXT);
+        INSERT INTO page_watches VALUES(1,1,'hidden'),(1,2,'hidden'),(1,3,'hidden'),(1,4,'hidden'),(1,5,'hidden');")?;
+        notify(
+            &tx,
+            1,
+            "hidden",
+            1,
+            &json!({"lastEditedBy":"Self","name":"Hidden","assignee":"player@test","visibility":"players","approvalStatus":"unapproved"}),
+            "@Alice @Alice @Self @Player @Staff @Other",
+        )?;
+        let mut query = tx.prepare("SELECT userId,type FROM notifications ORDER BY type")?;
+        let events = query
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        assert_eq!(
+            events,
+            vec![
+                (2, "mention".to_string()),
+                (2, "page_changed".to_string()),
+                (2, "review_request".to_string())
+            ]
+        );
         Ok(())
     }
 }
