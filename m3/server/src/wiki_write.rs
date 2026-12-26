@@ -781,6 +781,35 @@ mod projection_tests {
     use super::*;
 
     #[test]
+    fn inline_portrait_blocks_live_grant_and_removal() -> Result<()> {
+        let base = std::env::temp_dir().join(format!("m52-test-{}", Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        fs::create_dir_all(base.join("wiki/pages"))?;
+        let media = base.join("wiki/media");
+        fs::create_dir(&media)?;
+        fs::write(media.join("a.png"), b"bytes")?;
+        fs::write(
+            media.join("media.json"),
+            json!({"wiki/media/a.png":{"playerVisible":true,"publishedSha":sha(b"bytes")}})
+                .to_string(),
+        )?;
+        let source = "---\nname: Witness\ncategory: npc\nvisibility: players\napprovalStatus: approved\nhidePortraitFromPlayers: true\n---\n![alt](wiki/media/%61.png)";
+        let snapshot = publication::load_candidate(&base, 1, Some(("witness", source)))?;
+        assert_eq!(snapshot.pages.len(), 1);
+        assert!(
+            !snapshot.pages[0]["content"]
+                .as_str()
+                .unwrap()
+                .contains(".png")
+        );
+        assert_eq!(snapshot.media(&["a.png"], true).status(), 404);
+        assert_eq!(snapshot.media(&["a.png"], false).status(), 200);
+        assert!(releases_grant(&base, source.as_bytes(), None)?);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
     fn reveal_keeps_public_address_and_rejects_unsafe_files() -> Result<()> {
         let base = std::env::temp_dir().join(format!("m52-test-{}", Uuid::new_v4()));
         fs::DirBuilder::new().mode(0o700).create(&base)?;
