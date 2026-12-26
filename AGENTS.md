@@ -29,3 +29,11 @@ For any task that ports, migrates, or accelerates existing code with Rust, read 
 Use the available `rust-anything` MCP tools when present. Otherwise use its CLI.
 Apply only the workflow steps relevant to the requested scope. Do not start a whole-app
 migration unless explicitly requested.
+
+## Graphify navigation and freshness
+
+- The lead and every subagent must use the installed Graphify skill for codebase navigation, architecture, dependency and impact analysis. Start in the assigned worktree. Check the local graph before raw searches. Never substitute a graph from another checkout. Include the worktree, revision and this requirement in every delegation.
+- Before relying on a graph, compare `graphify-out/graph.json` → `built_at_commit` with `git rev-parse HEAD`. Verify the recorded root, source hashes or manifest, staged and unstaged changes, deletions, renames and relevant untracked files. A matching commit alone is insufficient. Report coverage gaps and stale inputs. If the local helper exists, use `$(cat graphify-out/.graphify_python) graphify-out/refresh.py check`.
+- The lead designates a single graph writer. If missing, build a scoped graph. If stale, update incrementally before analysis and again after meaningful source, test, contract or documentation changes and integration. Use the scoped helper's `update` mode when available, otherwise follow Graphify's incremental workflow with the same reviewed exclusions. Refresh affected semantic links and cluster names. Verify endpoint integrity, coverage, revision and a representative query. Keep the last good graph on failure. Read-only agents request a refresh from the writer and disclose any necessary source-only fallback.
+- Index only reviewed tracked source, tests, technical documentation and contracts. Exclude campaign repositories and data, user uploads, credentials, secrets, environment files, backups, databases, logs, dependency trees and generated outputs. Keep graph artifacts local and out of commits. Never send repository content to an external extraction service without approval.
+- Use `graphify query`, `path`, `def`, `callers` or `importers` as appropriate. Verify significant findings against the cited code and tests. Distinguish inferred links from explicit evidence. Return the graph revision, navigation used and relevant gaps to the integrator.
