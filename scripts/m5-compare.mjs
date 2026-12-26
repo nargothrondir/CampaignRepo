@@ -10,6 +10,7 @@ import {join,resolve} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import Database from "better-sqlite3";
 import {parse} from "yaml";
+import {exerciseSettings,checkSettings} from "./m52-settings.mjs";
 import {nativeChecks,fallbackChecks,restoredChecks} from "./m52-check.mjs";
 import {browserChecks} from "./m5-browser.mjs";
 
@@ -180,6 +181,7 @@ try{
   await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
   const starter=manifest(join(root,campaign.repo),true);
   const state=await nativeChecks({origin,admin,member,request,campaign,login,password,memberEmail,memberPassword});
+  await exerciseSettings({admin,member,campaign,request});
   const detail=campaigns+"/"+campaign.id+"/pages/";
   const extra=await request(admin,detail.slice(0,-1),"POST",{
     slug:"temporary",frontmatter:{name:"Temporary",category:"npc",visibility:"players",keyLinks:["Witness"],
@@ -233,6 +235,7 @@ try{
   assert.deepEqual(await request(member,campaigns),view);
   assert.equal((await request(member,invites)).invites.find(i=>i.acceptedBy)?.acceptedBy,userId);
   await signIn(member,memberEmail,memberPassword);
+  await checkSettings({actor:member,campaign,request});
   await fallbackChecks({admin,member,request,campaign,state});
   await request(member,members,"PATCH",{userId:campaign.userId,role:"owner"});
   await request(admin,members,"DELETE",{userId});
@@ -253,6 +256,7 @@ try{
   assert.deepEqual(starter,manifest(join(root,legacy.repo),true));
 
   await native();
+  await checkSettings({actor:admin,campaign,request});
   await restoredChecks({admin,member,request,campaign,state});
   assert.deepEqual(await request(admin,members),after);
   await request(member,members,"GET",undefined,404);
@@ -316,6 +320,7 @@ try{
   checkpoint("deleted");
   await native();
   await request(admin,remove,"GET",undefined,404);
+  await checkSettings({actor:admin,campaign,request});
   await restoredChecks({admin,member,request,campaign,state});
   await stop();
   console.log("Interrupted deletion recovered without ghost page or watch");

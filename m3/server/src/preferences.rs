@@ -1,4 +1,4 @@
-// The caller holds a live manager grant and transaction on this local campaign.
+// The caller holds a live membership (manager for writes and private settings) and transaction on this local campaign.
 // Every section shares a single file revision, so concurrent changes conflict.
 use super::{access, wiki_write};
 use anyhow::{Context, Result, ensure};
@@ -74,6 +74,7 @@ fn categories(items: &Value, presets: &Value, prior: &Value) -> Result<Value> {
         };
         ensure!(
             publication::safe(&id)
+                && id == wiki_write::slugify(&id).replace('-', "_").to_lowercase()
                 && id.encode_utf16().count() <= 40
                 && seen.insert(id.to_lowercase())
         );
@@ -96,7 +97,11 @@ fn categories(items: &Value, presets: &Value, prior: &Value) -> Result<Value> {
 fn properties(input: &Value, prior: &Value) -> Result<Value> {
     let mut out = json!({});
     for (id, entries) in input.as_object().context("properties")? {
-        ensure!(publication::safe(id) && id.encode_utf16().count() <= 40);
+        ensure!(
+            publication::safe(id)
+                && id.as_str() == wiki_write::slugify(id).replace('-', "_").to_lowercase()
+                && id.encode_utf16().count() <= 40
+        );
         let mut rows = vec![];
         let mut names = HashSet::new();
         for entry in entries.as_array().context("property list")? {

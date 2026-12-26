@@ -9,6 +9,18 @@ pub fn route(path: &str, method: &str) -> bool {
     matches!(
         (method, path.split('/').collect::<Vec<_>>().as_slice()),
         ("GET", ["", "api", "campaigns", _, "wiki" | "pages"])
+            | (
+                "GET" | "PUT",
+                [
+                    "",
+                    "api",
+                    "campaigns",
+                    _,
+                    "categories" | "category-properties" | "theme" | "muted-tags" | "dashboard"
+                ]
+            )
+            | ("GET" | "POST", ["", "api", "campaigns", _, "templates"])
+            | ("PUT", ["", "api", "campaigns", _, "templates", _])
             | ("POST", ["", "api", "campaigns", _, "pages"])
             | (
                 "PUT" | "GET" | "DELETE",
@@ -54,14 +66,14 @@ fn documents(dir: &Path, budget: &mut u64) -> Result<Vec<Value>> {
     Ok(docs)
 }
 
-fn templates(dir: &Path, game: &str, budget: &mut u64) -> Result<Vec<Value>> {
+fn template_folder(game: &str) -> Result<Option<&'static Path>> {
     let Some(key) = access::PACKS
         .get()
         .and_then(|packs| packs.get(game))
         .and_then(Value::as_object)
         .and_then(|files| files.keys().find(|p| p.starts_with("wiki/templates/")))
     else {
-        return Ok(vec![]);
+        return Ok(None);
     };
     let folder = Path::new(key).parent().context("template directory")?;
     ensure!(
@@ -69,6 +81,13 @@ fn templates(dir: &Path, game: &str, budget: &mut u64) -> Result<Vec<Value>> {
             .components()
             .all(|p| matches!(p, std::path::Component::Normal(_)))
     );
+    Ok(Some(folder))
+}
+
+fn templates(dir: &Path, game: &str, budget: &mut u64) -> Result<Vec<Value>> {
+    let Some(folder) = template_folder(game)? else {
+        return Ok(vec![]);
+    };
     let path = dir.join(folder);
     if !path.try_exists()? {
         return Ok(vec![]);
@@ -171,6 +190,9 @@ pub fn handle(
     let player = role == "player"
         || form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
             .any(|(k, v)| k == "mode" && v == "player");
+    if player && !matches!(parts[4], "pages" | "wiki" | "dashboard" | "muted-tags") {
+        return Ok(deny(403));
+    }
     let write = req.method() != hyper::Method::GET;
     if (write || parts.len() == 7) && player {
         return Ok(deny(403));
@@ -193,12 +215,123 @@ pub fn handle(
         |r| r.get(0),
     )?;
     ensure!(!blocked);
+    if !matches!(parts[4], "pages" | "wiki" | "templates") {
+        let (status, result) =
+            preferences::handle(tx, cid, &dir, parts[4], req.method().as_str(), &body, db)?;
+        if player && status == 200 {
+            return Ok(json_response(
+                status,
+                match parts[4] {
+                    "dashboard" => json!({"dashboard":result["dashboard"],"canManage":false}),
+                    "muted-tags" => json!({"mutedTags":result["mutedTags"]}),
+                    _ => return Ok(deny(403)),
+                },
+            ));
+        }
+        return Ok(json_response(status, result));
+    }
     let slug = parts
         .get(5)
         .map(|raw| percent_encoding::percent_decode_str(raw).decode_utf8())
         .transpose()?;
     if slug.as_deref().is_some_and(|s| !publication::safe(s)) {
         return Ok(deny(404));
+    }
+    if parts[4] == "templates" {
+        let mut remaining = 8 << 20;
+        let list = templates(&dir, &game, &mut remaining)?;
+        if !write {
+            let output:Vec<_>=list.iter().map(|entry|json!({"slug":entry["slug"],"sha":entry["sha"],"path":entry["path"],"gameType":game,
+                "name":entry["frontmatter"]["name"],"summary":entry["frontmatter"]["summary"],"category":entry["frontmatter"]["category"],"content":entry["body"]})).collect();
+            return Ok(json_response(200, json!({"templates":output})));
+        }
+        let (path, mut fields, content, expected) = if let Some(key) = slug {
+            let Some(doc) = list.iter().find(|t| t["slug"] == key.as_ref()) else {
+                return Ok(deny(404));
+            };
+            if body["sha"] != doc["sha"] {
+                return Ok(deny(409));
+            }
+            let mut fields = doc["frontmatter"].clone();
+            let Some(input) = body["frontmatter"].as_object() else {
+                return Ok(deny(400));
+            };
+            for k in ["name", "category", "summary", "tags"] {
+                if let Some(v) = input.get(k) {
+                    fields[k] = v.clone();
+                }
+            }
+            let Some(text) = body["body"].as_str() else {
+                return Ok(deny(400));
+            };
+            (
+                doc["path"].as_str().context("path")?.to_owned(),
+                fields,
+                text.to_owned(),
+                Some(doc["sha"].as_str().context("sha")?.to_owned()),
+            )
+        } else {
+            if body["gameType"] != game || body.get("templatePath").is_some() || list.len() >= 256 {
+                return Ok(deny(400));
+            }
+            let Some(data) = legacy_create(&body, &dir, &game)? else {
+                return Ok(deny(400));
+            };
+            let key = data["slug"].as_str().context("slug")?;
+            if !publication::safe(key) {
+                return Ok(deny(400));
+            }
+            if list.iter().any(|t| {
+                t["slug"]
+                    .as_str()
+                    .is_some_and(|s| s.to_lowercase() == key.to_lowercase())
+            }) {
+                return Ok(deny(409));
+            }
+            let base = template_folder(&game)?
+                .context("active template folder")?
+                .display();
+            let mut fields = data["frontmatter"].clone();
+            if let Some(summary) = body.get("summary") {
+                fields["summary"] = summary.clone();
+            }
+            if let Some(tags) = body.get("tags") {
+                fields["tags"] = tags.clone();
+            }
+            fields["visibility"] = json!("gm");
+            fields["knownToPlayers"] = json!(false);
+            (
+                format!("{base}/{key}.md"),
+                fields,
+                data["body"].as_str().context("content")?.to_owned(),
+                None,
+            )
+        };
+        if !["name", "category"]
+            .iter()
+            .all(|k| fields[*k].as_str().is_some_and(|v| !v.trim().is_empty()))
+            || fields
+                .get("tags")
+                .is_some_and(|v| v.as_array().is_none_or(|a| !a.iter().all(Value::is_string)))
+            || fields.get("summary").is_some_and(|v| !v.is_string())
+        {
+            return Ok(deny(400));
+        }
+        fields["lastEditedBy"] = json!(actor);
+        let header = serde_json::to_string(&fields)?;
+        ensure!(serde_yaml_ng::from_str::<Value>(&header)? == fields);
+        let text = format!("---\n{header}\n---\n\n{}", content.trim_start());
+        if expected.is_some() {
+            remaining += publication::file(&dir.join(&path), 256 << 10)?.len() as u64;
+        }
+        if text.len() as u64 > remaining.min(256 << 10) {
+            return Ok(deny(413));
+        }
+        let (status, mut result) = wiki_write::settings(tx, db, cid, &dir, &path, text, expected)?;
+        if status == 200 {
+            result["template"] = json!({"name":fields["name"],"summary":fields["summary"],"slug":Path::new(&path).file_stem().and_then(|s|s.to_str()),"category":fields["category"],"content":content,"gameType":game,"path":path,"sha":result["sha"]});
+        }
+        return Ok(json_response(status, result));
     }
     if parts.len() == 7 {
         let (code, result) = wiki_write::watch(
@@ -321,7 +454,11 @@ pub fn handle(
         };
         return Ok(json_response(
             200,
-            json!({"pages":pages,"templates":templates}),
+            if player {
+                json!({"pages":pages,"templates":templates})
+            } else {
+                json!({"pages":pages,"templates":templates,"gameType":game})
+            },
         ));
     }
     if !player {

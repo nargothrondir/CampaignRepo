@@ -8,6 +8,8 @@ mod invites;
 #[cfg(feature = "m5")]
 mod members;
 #[cfg(feature = "m5")]
+mod preferences;
+#[cfg(feature = "m5")]
 mod wiki;
 #[cfg(feature = "m5")]
 mod wiki_write;
