@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {chromium,expect} from "@playwright/test";
 
-export async function portalChecks({origin,campaign,admin,member,request,browserSlug}) {
+export async function portalChecks({origin,campaign,admin,member,userId,request,browserSlug}) {
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   const portal="/campaigns/"+campaign.id;
@@ -10,6 +10,9 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
   const url="/api"+portal+"/pages/"+browserSlug;
   const title="Ключ от архива";
   let unexpected=false;
+  function checkNavigation(req){
+    if(req.resourceType()==="document")unexpected=true;
+  }
   async function open(actor,mobile){
     const context=await browser.newContext({
       locale:mobile?"ru-RU":"en-US",colorScheme:mobile?"dark":"light",
@@ -29,7 +32,13 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
     const page=await context.newPage();
     page.on("pageerror",()=>{unexpected=true;});
     page.setDefaultTimeout(8000);
-    await page.goto(origin+"/dashboard");
+    page.on("console",message=>{
+      if(/content security policy/i.test(message.text()))unexpected=true;
+    });
+    const shell=await page.goto(origin+"/dashboard");
+    assert.ok(shell.headers()["content-security-policy"]);
+    // Only explicit direct visits and reloads should fetch an HTML document.
+    page.on("request",checkNavigation);
     const link=page.locator('[data-portal][href="'+portal+'"]');
     if(mobile)await link.tap();
     else await link.press("Enter");
@@ -106,11 +115,68 @@ export async function portalChecks({origin,campaign,admin,member,request,browser
     await form.locator("[data-save]").press("Enter");
     await expect(page.locator('[role="alert"]').first()).toBeVisible();
     await expect(body).toHaveValue(draft);
+    const brand=page.locator('.brand[href="/dashboard"]');
+    async function navigateWithDraft(action,discard){
+      const answer=page.waitForEvent("dialog").then(async dialog=>{
+        if(discard)await dialog.accept();
+        else await dialog.dismiss();
+        return dialog.type();
+      });
+      const [type]=await Promise.all([answer,action()]);
+      assert.equal(type,"confirm");
+      if(!discard){
+        await expect(page).toHaveURL(origin+portal);
+        await expect(body).toHaveValue(draft);
+      }
+    }
+    await navigateWithDraft(()=>brand.press("Enter"),false);
+    await navigateWithDraft(()=>page.goBack(),false);
+    await navigateWithDraft(()=>page.goBack(),true);
+    await expect(page).toHaveURL(origin+"/dashboard");
+    await expect(page.locator("[data-portal]").first()).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(origin+portal);
+    await expect(row).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await brand.click();
+    await page.locator(".cards > div").filter({hasText:"M5 Desktop"}).locator("[data-portal]").click();
+    await expect(page.locator("h1")).toHaveText("M5 Desktop");
+    await expect(page.locator("[data-wiki-search]")).toHaveValue("");
+    await expect(row).toHaveCount(0);
+    await expect(page.locator('[data-page="m52-shadow"]')).toHaveCount(0);
     const committed=(await request(admin,wiki)).pages.find(p=>p.slug===browserSlug);
     assert.equal(committed.sha,sha);
     assert.equal(committed.body.trimEnd(),winner);
 
+    // Restore a history entry after both a visibility change and a role downgrade.
+    await mobilePage.goBack();
+    await expect(mobilePage).toHaveURL(origin+"/dashboard");
+    await expect(mobilePage.locator('[data-portal][href="'+portal+'"]')).toBeVisible();
+    const members="/api"+portal+"/admin/members";
+    await request(admin,members,"PATCH",{userId,role:"gm"});
+    await mobilePage.goForward();
+    await expect(mobilePage.locator("[data-new-page]")).toBeVisible();
+    await expect(mobilePage.locator("body")).toContainText(title);
+    await mobilePage.goBack();
+    await expect(mobilePage.locator('[data-members][href="'+portal+'/admin"]')).toBeVisible();
+    await request(admin,members,"PATCH",{userId,role:"player"});
+    await mobilePage.goForward();
+    await expect(mobilePage.locator("[data-wiki-search]")).toBeVisible();
+    await expect(mobilePage.locator("[data-new-page],[data-template],[data-edit]")).toHaveCount(0);
+    await expect(mobilePage.locator("body")).not.toContainText(title);
+    await expect(mobilePage.locator("body")).not.toContainText(alias);
+    const denied=await mobilePage.request.get(origin+url,{headers:{accept:"text/html"},maxRedirects:0});
+    assert.equal(denied.status(),404);
+    assert.match(denied.headers()["content-type"],/^application\/json/);
+    assert.deepEqual(await denied.json(),{error:"Not found"});
+
     const player=await open(member,true);
+    player.off("request",checkNavigation);
+    const direct=await player.reload();
+    assert.equal(direct.status(),200);
+    assert.match(direct.headers()["content-type"],/^text\/html/);
+    await expect(player).toHaveURL(origin+portal);
+    await expect(player.locator("[data-wiki-search]")).toBeVisible();
     await expect(player.locator("[data-new-page],[data-template],[data-edit]")).toHaveCount(0);
     await player.locator("[data-palette]").tap();
     await player.getByRole("dialog").getByRole("searchbox").fill("Тень");

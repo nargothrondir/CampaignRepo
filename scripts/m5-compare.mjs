@@ -180,7 +180,7 @@ try{
   assert.deepEqual(board.nodes,[]);
   await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
   const starter=manifest(join(root,campaign.repo),true);
-  const state=await nativeChecks({origin,admin,member,request,campaign,login,password,memberEmail,memberPassword});
+  const state=await nativeChecks({origin,admin,member,userId,request,campaign,login,password,memberEmail,memberPassword});
   await exerciseSettings({admin,member,campaign,request});
   const detail=campaigns+"/"+campaign.id+"/pages/";
   const extra=await request(admin,detail.slice(0,-1),"POST",{
