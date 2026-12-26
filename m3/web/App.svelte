@@ -1,6 +1,7 @@
 <script>
   import { onMount, tick } from 'svelte';
 
+  import Article from './Article.svelte';
   import Wiki from './Wiki.svelte';
   import Access from './Access.svelte';
 
@@ -173,9 +174,11 @@
         return;
       }
       const detail = slug ? await get(api + '/pages/' + slug + '?mode=player', signal) : null;
+      const projected = writable && slug ? await get(api + '/wiki?mode=player', signal) : null;
       const investigation = id ? await get(api + '/investigation', signal) : null;
       if (signal.aborted) return;
       campaigns = list.campaigns;
+      wiki = projected;
       page = detail?.page;
       board = investigation;
       results = found?.results ?? null;
@@ -312,7 +315,9 @@
           <h1>{fm.name}</h1>
           {#if fm.summary}<p>{fm.summary}</p>{/if}
           {@render tags(fm.tags)}
-          {#if page.content}<p class="text">{page.content}</p>{/if}
+          {#if writable && wiki}
+            <Article {t} {dossier} page={{...page,body:page.content}} pages={wiki.pages} />
+          {:else if page.content}<p class="text">{page.content}</p>{/if}
           {#each page.outgoingLinks ?? [] as link}
             {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
           {/each}

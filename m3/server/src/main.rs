@@ -22,6 +22,14 @@ use serde_json::json;
 use std::{convert::Infallible, env, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Semaphore, time::timeout};
 
+fn live_groups(db: &Connection, campaign: i64, viewer: i64) -> Result<Vec<String>> {
+    let groups: String = db.query_row(
+        "SELECT groups FROM campaign_memberships WHERE campaignId=? AND userId=?",
+        (campaign, viewer),
+        |r| r.get(0),
+    )?;
+    Ok(serde_json::from_str(&groups)?)
+}
 fn positive(s: &str) -> Option<i64> {
     let n = s.parse::<i64>().ok()?;
     (n > 0 && n <= 9007199254740991 && n.to_string() == s).then_some(n)
@@ -211,7 +219,12 @@ fn read(req: Request<Incoming>) -> Result<Reply> {
         |r| r.get(0),
     )?;
     ensure!(!unsafe_snapshot);
-    let snapshot = publication::load(&root, &repo, id)?;
+    // Shared board labels and media never use group secrets.
+    let snapshot = if search || matches!(parts.as_slice(), ["api", "campaigns", _, "pages", _]) {
+        publication::load_for(&root, &repo, id, &live_groups(&db, id, viewer)?)?
+    } else {
+        publication::load(&root, &repo, id)?
+    };
     let player = role == "player";
     let preview = player || query.get("mode").is_some_and(|s| s == "player");
     Ok(match parts.as_slice() {

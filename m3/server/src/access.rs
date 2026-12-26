@@ -157,13 +157,12 @@ pub async fn serve(
         {
             return deny(403);
         }
-        if !h
+        let empty_allowed = wiki::route(req.uri().path(), req.method().as_str())
+            && (req.method() == hyper::Method::DELETE || req.uri().path().ends_with("/watch"));
+        let json_type = h
             .get("content-type")
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|s| s.split(';').next() == Some("application/json"))
-        {
-            return deny(415);
-        }
+            .is_some_and(|s| s.split(';').next() == Some("application/json"));
         let limit = if wiki::route(req.uri().path(), req.method().as_str()) {
             512 << 10
         } else {
@@ -172,13 +171,21 @@ pub async fn serve(
         let Ok(data) = Limited::new(req.body_mut(), limit).collect().await else {
             return deny(413);
         };
-        let Ok(v) = serde_json::from_slice::<Value>(&data.to_bytes()) else {
-            return deny(400);
-        };
-        if !v.is_object() {
-            return deny(400);
+        let bytes = data.to_bytes();
+        if empty_allowed && bytes.is_empty() {
+            json!({})
+        } else {
+            if !json_type {
+                return deny(415);
+            }
+            let Ok(v) = serde_json::from_slice::<Value>(&bytes) else {
+                return deny(400);
+            };
+            if !v.is_object() {
+                return deny(400);
+            }
+            v
         }
-        v
     };
     let mut response = tokio::task::spawn_blocking(move || {
         let _permit = permit;

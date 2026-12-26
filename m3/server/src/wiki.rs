@@ -10,7 +10,14 @@ pub fn route(path: &str, method: &str) -> bool {
         (method, path.split('/').collect::<Vec<_>>().as_slice()),
         ("GET", ["", "api", "campaigns", _, "wiki" | "pages"])
             | ("POST", ["", "api", "campaigns", _, "pages"])
-            | ("PUT" | "GET", ["", "api", "campaigns", _, "pages", _])
+            | (
+                "PUT" | "GET" | "DELETE",
+                ["", "api", "campaigns", _, "pages", _]
+            )
+            | (
+                "POST" | "GET" | "DELETE",
+                ["", "api", "campaigns", _, "pages", _, "watch"]
+            )
     )
 }
 
@@ -165,7 +172,7 @@ pub fn handle(
         || form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
             .any(|(k, v)| k == "mode" && v == "player");
     let write = req.method() != hyper::Method::GET;
-    if write && player {
+    if (write || parts.len() == 7) && player {
         return Ok(deny(403));
     }
     let dir = root.join(&repo);
@@ -192,6 +199,36 @@ pub fn handle(
         .transpose()?;
     if slug.as_deref().is_some_and(|s| !publication::safe(s)) {
         return Ok(deny(404));
+    }
+    if parts.len() == 7 {
+        let (code, result) = wiki_write::watch(
+            &tx,
+            cid,
+            &dir,
+            slug.as_deref().context("watch")?,
+            req.method().as_str(),
+            viewer,
+        )?;
+        if code == 200 {
+            tx.commit()?;
+        }
+        return Ok(json_response(code, result));
+    }
+    if req.method() == hyper::Method::DELETE {
+        if let Some(header) = req.headers().get("if-match") {
+            let value = header.to_str()?;
+            let revision = value
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(value);
+            if body.get("sha").is_some_and(|v| v != revision) {
+                return Ok(deny(409));
+            }
+            body["sha"] = json!(revision);
+        }
+        let (code, result) =
+            wiki_write::delete(tx, cid, &dir, slug.as_deref().context("delete")?, &body, db)?;
+        return Ok(json_response(code, result));
     }
     if write {
         let create = slug.is_none();
@@ -247,13 +284,13 @@ pub fn handle(
             return Ok(deny(400));
         }
         body["frontmatter"]["lastEditedBy"] = json!(actor);
-        let (code, result) = wiki_write::save(tx, cid, &dir, &slug, &body, create, db)?;
+        let (code, result) = wiki_write::save(tx, cid, &dir, &slug, &body, create, db, viewer)?;
         return Ok(json_response(code, result));
     }
     let mut budget = 8 << 20;
     let portal = parts[4] == "wiki";
     let mut pages = if player {
-        let snapshot = publication::load(root, &repo, cid)?;
+        let snapshot = publication::load_for(root, &repo, cid, &live_groups(&tx, cid, viewer)?)?;
         if let Some(target) = slug.as_deref() {
             let target = if role != "player" {
                 snapshot.sources.get(target).map_or(target, String::as_str)
