@@ -26,7 +26,6 @@ const original=text('Palette.svelte');
 let code=original;
 let vendor='',glue='',css='',script='',start='',end='';
 const label="{t('Jump to','Перейти')}";
-const title='aria-label="'+label+'"';
 const close='visible=false';
 const registry=kind==='shadcn';
 const components=registry||kind==='bits'||kind==='skeleton';
@@ -67,7 +66,7 @@ if(components){
   script+=registry?'  import Root from "./src/lib/dialog.svelte";\n  import Content from "./src/lib/dialog-content.svelte";\n'
     :sk?'  import {Dialog,Portal} from "@skeletonlabs/skeleton-svelte";\n':'  import {Dialog} from "bits-ui";\n';
   script+='  let visible=$state(false);\n  import "./panel.css";\n';
-  const cls='class="trial-modal" '+title;
+  const cls='class="trial-modal"';
   if(sk){
     start='<Dialog open={visible} onOpenChange={e=>visible=e.open} initialFocusEl={()=>input} closeOnInteractOutside={false}>\n  <Portal><div data-theme="cerberus">\n    <Dialog.Backdrop class="trial-shade"/>\n    <Dialog.Positioner><Dialog.Content '+cls+'>';
     end='</Dialog.Content></Dialog.Positioner>\n  </div></Portal>\n</Dialog>';
@@ -86,7 +85,7 @@ if(components){
     .replaceAll('dialog.close()',close)
     .replace(/    if \(dialog.open && event.key==='Escape'.*\n/,'')
     .replace('dialog.open &&','visible &&')
-    .replace('dialog.querySelectorAll','input.closest(\'[role="dialog"]\')!.querySelectorAll')
+    .replace('dialog.querySelectorAll','input.closest(\'[role="dialog"]\')?.querySelectorAll')
     .replace(/<dialog bind:this=.*\n/,start+'\n').replace('</dialog>',end)
     .replace(/^  dialog.*$/gm,'');
 }

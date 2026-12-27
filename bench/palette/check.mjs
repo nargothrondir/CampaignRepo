@@ -99,7 +99,9 @@ async function profile(mobile,role){
         test(await dialog.evaluate(el=>el.contains(document.activeElement)||document.activeElement===document.body||document.activeElement.hasAttribute('data-focus-guard')),'tab escaped');
       }
     }
-    await input.focus();
+    // Tab visits options and updates selection. A fresh query resets it to -1.
+    await input.fill('zzz');await input.fill('');
+    await expect(choices).toHaveCount(labels.length);
     await p.keyboard.press('ArrowUp');test(await focused(choices.last()),'wrap last');
     await p.keyboard.press('ArrowDown');test(await focused(choices.first()),'wrap first');
     await p.keyboard.press('Escape');await expect(dialog).not.toBeVisible();await after();
