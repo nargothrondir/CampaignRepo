@@ -55,11 +55,16 @@ if(kind==='skeleton'){
   panel='<Accordion collapsible><Accordion.Item value="templates"><h3><Accordion.ItemTrigger data-templates>'+title+'</Accordion.ItemTrigger></h3><Accordion.ItemContent>BODY</Accordion.ItemContent></Accordion.Item></Accordion>';
   toggle='<Switch name="hidePortrait" disabled={saving} checked={!!'+checked+'} onCheckedChange={d=>{if(draft) '+checked+'=d.checked}}><Switch.Control><Switch.Thumb/></Switch.Control><Switch.Label>'+label+'</Switch.Label><Switch.HiddenInput/></Switch>';
 }
+if(kind==='skeleton'){
+  panel='<div data-theme="cerberus">'+panel+'</div>';
+  toggle='<div data-theme="cerberus">'+toggle+'</div>';
+}
 if(kind==='flowbite'){
   imports='import {Accordion,AccordionItem,Toggle} from "flowbite-svelte";';
   panel='<Accordion><AccordionItem>{#snippet header()}'+title+'{/snippet}BODY</AccordionItem></Accordion>';
 
-  toggle='<Toggle name="hidePortrait" disabled={saving} bind:checked={'+checked+'}>'+label+'</Toggle>';
+  toggle='<div class="trial-flow"><Toggle name="hidePortrait" color="red" disabled={saving} bind:checked={'+checked+'}>'+label+'</Toggle></div>';
+  css='.trial-flow{position:relative;min-width:0} .trial-flow input.sr-only{width:1px;min-height:1px;padding:0} .trial-flow:focus-within{outline:2px solid var(--accent)}';
 }
 if(deps.includes(tw[0])){
   write('vite.config.js',"import tailwindcss from '@tailwindcss/vite';\n"+text('vite.config.js').replace('plugins: [','plugins: [tailwindcss(),'));

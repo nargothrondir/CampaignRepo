@@ -21,16 +21,20 @@ async function profile(mobile,role){
   assert.equal(login.status(),200);
   const p=await c.newPage();
   p.setDefaultTimeout(4500);
-  const row={role,mobile,axe:{},csp:[],errors:[],overflow:[],cold:[],warm:[],toggle:[]};
+  const row={role,mobile,axe:{},csp:[],errors:[],overflow:[],cleared:[],repeat:[],toggle:[]};
   result.profiles.push(row);
   p.on('pageerror',e=>row.errors.push(e.name));
-  await p.exposeFunction('violation',d=>row.csp.push(d));
-  await p.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.violation(e.effectiveDirective)));
+  let scanning=false;
+  row.axeCsp=[];
+  await p.exposeFunction('violation',d=>(scanning?row.axeCsp:row.csp).push(d));
+  await p.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.violation([e.effectiveDirective,e.sourceFile?.split('/').pop(),e.lineNumber])));
   async function capture(stage){
-    if(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth))row.overflow.push(stage);
+    if(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth))row.overflow.push([stage,await p.evaluate(()=>[...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth).map(x=>x.tagName+' '+x.className).slice(0,3))]);
     await p.screenshot({path:'bench/ui/'+role+'-'+mobile+'-'+stage+'.png'});
+    scanning=true;
     await p.evaluate(axe.source);
     const issues=await p.evaluate(async()=> (await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})).violations.map(v=>[v.id,v.impact,v.nodes.length,v.nodes[0]?.target]));
+    scanning=false;
     row.axe[stage]=issues;
   }
   try {
@@ -42,7 +46,7 @@ async function profile(mobile,role){
       assert.match(response.headers()['content-security-policy'],/default-src 'self'/);
       assert.doesNotMatch(response.headers()['content-security-policy'],/unsafe-inline|unsafe-eval/);
       await p.locator('[data-wiki-search]').waitFor();
-      row[i%2?'warm':'cold'].push(Math.round(await p.evaluate(()=>performance.now())));
+      row[i%2?'repeat':'cleared'].push(Math.round(await p.evaluate(()=>performance.now())));
       assert.equal(await p.locator('html').getAttribute('lang'),mobile?'ru':'en');
       assert.equal(await p.locator('html').getAttribute('data-theme'),mobile?'dark':'light');
     }
@@ -51,6 +55,7 @@ async function profile(mobile,role){
       assert.match(names,/Сущность во Тьме/);
       assert.doesNotMatch(names,/Совет хранителей|Альбрехт/);
       assert.equal(await p.locator('[data-edit],[data-template],[data-settings]').count(),0);
+      await capture('player');
       row.player=true;return;
     }
     await p.locator('[data-wiki-search]').fill('Альбрехт');
@@ -59,6 +64,15 @@ async function profile(mobile,role){
     const trigger=p.locator('summary, button').filter({hasText:/Create from template|Создать по шаблону/}).first();
     const template=p.locator('[data-template]').first();
     const activate=async el=>mobile?el.tap():el.press('Enter');
+    async function tabTo(el){
+      if(mobile)return;
+      for(let i=0;i<60;i++){
+        if(await el.evaluate(node=>document.activeElement===node))return;
+        await p.keyboard.press('Tab');
+      }
+      throw Error('Keyboard tab order skipped control');
+    }
+    await tabTo(trigger);
     await expect(template).not.toBeVisible();
     for(let i=0;i<3;i++){
       const start=performance.now();
@@ -71,6 +85,7 @@ async function profile(mobile,role){
     await activate(p.locator('[data-page="albrecht"] [data-edit]'));
     const control=p.getByRole('switch',{name:/Hide portrait|Скрыть портрет/}).or(p.getByRole('checkbox',{name:/Hide portrait|Скрыть портрет/})).first();
     await expect(control).toBeChecked();
+    await tabTo(control);
     await capture('editor');
     if(mobile)await p.getByText('Скрыть портрет от игроков',{exact:true}).first().tap();
     else await control.press('Space');
@@ -87,11 +102,16 @@ async function profile(mobile,role){
     const restore=p.waitForResponse(r=>r.request().method()==='PUT');
     await activate(p.locator('[data-save]'));
     assert.equal((await restore).status(),200);
+    const fresh=await c.request.get(origin+'/api/campaigns/1/wiki');
+    const entity=(await fresh.json()).pages.find(x=>x.slug==='albrecht');
+    assert.equal(entity.frontmatter.hidePortraitFromPlayers,true);
     row.saved=true;
   }catch(e){
     row.failure=e.message.split('\n').slice(0,5).join(' ').slice(0,380);
   }finally{
     await c.close();
+    row.additional=Object.values(row.axe).flat().filter(([rule,,count,target])=>
+      !(rule==='label-content-name-mismatch'&&count===1&&target[0]==='button[data-language=""]'));
     console.log('PROFILE',JSON.stringify(row));
   }
 }
