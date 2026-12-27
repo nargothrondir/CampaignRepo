@@ -343,11 +343,10 @@
   </div>
 {/if}
 
-{#snippet publication(item: WikiPage)}
-  {@const f = item.frontmatter}
+{#snippet publication({frontmatter: f, slug}: WikiPage)}
   {#if f.visibility === 'players' && f.approvalStatus === 'approved' && (f.playerId || !f.playerName)}
-    <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || item.slug))}
-      aria-label={t('Player view','Вид игрока')+' · '+item.frontmatter.name}>{t('Player view','Вид игрока')}</a>
+    <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || slug))}
+      aria-label={t('Player view','Вид игрока')+' · '+f.name}>{t('Player view','Вид игрока')}</a>
   {:else}
     <small>{t('Unpublished','Не опубликовано')}</small>
   {/if}
