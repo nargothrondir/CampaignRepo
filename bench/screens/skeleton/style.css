@@ -1,0 +1,10 @@
+@import "tailwindcss" source(none);
+@import "@skeletonlabs/skeleton";
+@import "@skeletonlabs/skeleton/themes/cerberus";
+@source "../../node_modules/@skeletonlabs/skeleton-svelte/dist";
+@source "./";
+@custom-variant dark (&:where(.dark, .dark *));
+
+body { margin: 0 }
+.dark { color-scheme: dark }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px }
