@@ -6,13 +6,13 @@ This candidate targets a **new** single-process Linux amd64 installation on loca
 
 Use a trusted run of Verify application and container. Download the legacy-linux-amd64 artifact and verify its provenance and artifact digest on GitHub before loading it. The enclosed checksum detects corruption only. For PRs the image tag uses the Actions merge SHA. Keep the verified archive separately for rollback before the seven-day retention expires. The reader artifact is only a synthetic migration probe. Neither workflow deploys or pushes images to a registry.
 
-Use the supplied Docker Compose file with a unique project name. It binds only to 127.0.0.1 on port 3000. The image requires independent, writable mounts at /app/data and /app/campaigns. Use a local filesystem with reliable locking and fsync. Never scale the service to multiple writers. Do not run volume deletion or volume pruning commands against an instance.
+Use Docker Compose with support for `include` or pass `-f docker-compose.image.yml` directly. Choose a unique project name. Compose requires the image to be loaded locally, including during recovery. It binds only to 127.0.0.1 on port 3000. The image requires independent, writable mounts at /app/data and /app/campaigns. Use a local filesystem with reliable locking and fsync. Never scale the service to multiple writers. Do not run volume deletion or volume pruning commands against an instance.
 
 ```sh
 # From the extracted legacy artifact of a reviewed, successful Actions run
 sha256sum -c legacy-linux-amd64.tar.sha256
 docker load -i legacy-linux-amd64.tar
-# Use the full image tag printed by docker load, then return to the project root.
+# Set VERIFIED_RUN_SHA to just the SHA after the colon in the loaded tag. Return to the project root.
 export CAMPAIGNREPO_IMAGE="campaignrepo-legacy:${VERIFIED_RUN_SHA:?Set the Actions image tag SHA}"
 export COMPOSE_PROJECT_NAME=campaignrepo-lab
 docker compose up --no-build --pull never --detach --wait

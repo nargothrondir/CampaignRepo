@@ -56,11 +56,9 @@ Visit [the login page](http://127.0.0.1:3000/login) to initialize the database. 
 npm run dev        # Development server
 npm run typecheck  # TypeScript checks
 npm test           # Vitest test suite
-npm run build      # Production build
-npm start          # Run the production build
 ```
 
-The application uses Next.js, React, TypeScript, and SQLite. Its database holds accounts, memberships, search data, page caches, and queued work.
+GitHub Actions builds the legacy runtime and the isolated migration reader. The legacy application uses Next.js, React, TypeScript, and SQLite. Its database holds accounts, memberships, search data, page caches, and queued work.
 
 ## Docker
 
