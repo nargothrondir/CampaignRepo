@@ -99,16 +99,14 @@ small {font-size:.72rem; text-transform:uppercase; letter-spacing:.11em; color:v
 html {scroll-padding-block-start:5rem}
 html:has(#wiki-editor) {scroll-padding-block-start:8rem}
 .trail {position:sticky; top:0; z-index:2; background:var(--paper); border-bottom:1px solid var(--line); margin-bottom:.5rem; flex-wrap:wrap; gap:.15rem}
-html {scroll-padding-top:4rem}
-html:has(#wiki-editor) {scroll-padding-top:8rem}
 main:has(#wiki-editor) .trail {position:static}
-.trail a {display:flex; align-items:center; min-height:44px; padding:.35rem .8rem; border-bottom:3px solid transparent; text-decoration:none; color:inherit; font-size:.95rem}
+.trail :is(a,span) {display:flex; align-items:center; min-height:44px; padding:.35rem .8rem; border-bottom:3px solid transparent; text-decoration:none; color:inherit; font-size:.95rem}
 .trail a:hover {background:var(--card)}
 .trail [aria-current] {border-color:var(--accent); color:var(--accent); background:var(--wash); font-weight:650}
 @media(max-width:640px) {
-  .trail a {font-size:.875rem; padding-inline:.35rem}
+  .trail :is(a,span) {font-size:.875rem; padding-inline:.35rem}
   html {scroll-padding-block-start:7rem}
-  html:has(#wiki-editor) {scroll-padding-top:11rem}
+  html:has(#wiki-editor) {scroll-padding-block-start:11rem}
 }
 @media(max-height:420px) {
   .trail {position:static}

@@ -292,7 +292,11 @@
       <a class={{back: !slug}} href={resolve('/dashboard')} aria-current={screen==='dashboard'?'page':undefined}>{t('Campaigns','Кампании')}</a>
       {#if id}
         {#if user && campaign?.storageBackend === 'local'}
-          <a data-portal href={resolve(`campaigns/${id}`)} aria-current={portal?'page':undefined}>{t('Catalog','Каталог')}</a>
+          {#if portal}
+            <span aria-current="page">{t('Catalog','Каталог')}</span>
+          {:else}
+            <a data-portal href={resolve(`campaigns/${id}`)}>{t('Catalog','Каталог')}</a>
+          {/if}
         {/if}
         <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{t('Investigation','Расследование')}</a>
         {#if user && campaign && ['owner','gm'].includes(campaign.role)}

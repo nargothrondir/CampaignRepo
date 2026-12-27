@@ -114,7 +114,10 @@ async function exercise(role, touch) {
     await measure('workspace',page.locator('main'));
     await measure('directory',page.locator('[data-page]').first().locator('..'));
     await measure('first',page.locator('[data-page]').first());
-    metrics.visibleRows=await page.locator('[data-page]').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().bottom<=innerHeight).length);
+    metrics.visibleRows=await page.locator('[data-page]').evaluateAll(nodes=>nodes.filter(n=>{
+      const r=n.getBoundingClientRect();
+      return r.top>=0 && r.bottom<=innerHeight;
+    }).length);
     const search=page.locator('[data-wiki-search]');
     await search.fill(role==='gm'?'Альбрехт':'Сущность во Тьме');
     const target=role==='gm'?page.locator('[data-page="albrecht"]'):page.locator('[data-page]').filter({hasText:'Сущность во Тьме'}).first();
@@ -169,6 +172,9 @@ async function exercise(role, touch) {
       const initialPage=await read();
       assert.equal(initialPage.body,original);
       await body.scrollIntoViewIfNeeded();
+      const edited=original+'\n\nUX rehearsal';
+      await body.fill(edited);
+      await expect(body).toBeFocused();
       metrics.bodySave=await visible(save);
       assert.ok(metrics.initialSave && metrics.bodySave, "Save must remain visible");
       await page.screenshot({path:'bench/foundation/'+role+'-'+mode+'-typing.png',animations:'disabled'});
@@ -188,7 +194,7 @@ async function exercise(role, touch) {
         assert.deepEqual(current.frontmatter,initialPage.frontmatter);
         return current;
       };
-      const changed=await write(original+'\n\nUX rehearsal');
+      const changed=await write(edited);
       assert.notEqual(changed.sha,initialPage.sha);
       await activate(edit);
       await expect(body).toHaveValue(changed.body);
