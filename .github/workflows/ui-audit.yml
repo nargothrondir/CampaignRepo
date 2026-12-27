@@ -1,0 +1,66 @@
+name: Wiki UI comparison
+on:
+  push:
+    branches: [migration/kit-static]
+    paths: ['bench/ui/**', '.github/workflows/ui-audit.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        ui: [native, bits, shadcn, skeleton, flowbite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      UI: ${{ matrix.ui }}
+      IMAGE: ghcr.io/nargothrondir/campaignrepo-preview@sha256:17942933feb969746f76e2343ecc3efa754f36d0ab992f4d1cd35ede6187862f
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Prepare only this disposable checkout
+        run: |
+          docker pull "$IMAGE"
+          npm ci --ignore-scripts --no-audit
+          npm --prefix m3/web ci --ignore-scripts --no-audit
+          npm install --prefix bench/ui --save-exact --ignore-scripts --no-audit axe-core@4.14.1
+          node bench/ui/prepare.mjs "$UI"
+      - name: Check types, lint and build with the original CSP gate
+        run: |
+          npm --prefix m3/web run lint
+          npm --prefix m3/web run typecheck
+          npm --prefix m3/web test
+          npm --prefix m3/web run build
+      - name: Compare real Preview in a network namespace
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          chmod -R a+rX m3/web/dist
+          id=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m -v "$PWD/m3/web/dist:/app/dist:ro" "$IMAGE")
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$id" /app/preview credentials >/dev/null 2>&1; then break; fi
+            sleep .3
+          done
+          pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node bench/ui/check.mjs "$UI"
+      - name: Dependency audit
+        if: always()
+        run: npm --prefix m3/web audit --audit-level=high
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ui-${{ matrix.ui }}
+          retention-days: 7
+          path: |
+            m3/web/package-lock.json
+            bench/ui/package-lock.json
+            bench/ui/result.json
+            bench/ui/*.png
