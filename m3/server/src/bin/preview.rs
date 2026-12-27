@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use rusqlite::Connection;
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     net::{Shutdown, TcpStream},
     os::unix::{
         fs::{DirBuilderExt, OpenOptionsExt},
@@ -40,7 +40,17 @@ fn connect() -> Result<()> {
         let _ = io::copy(&mut io::stdin().lock(), &mut input);
         let _ = input.shutdown(Shutdown::Write);
     });
-    io::copy(&mut socket, &mut io::stdout().lock())?;
+    // HTTP bodies can end without a newline on a persistent connection.
+    let mut out = io::stdout().lock();
+    let mut block = [0; 16384];
+    loop {
+        let n = socket.read(&mut block)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&block[..n])?;
+        out.flush()?;
+    }
     Ok(())
 }
 

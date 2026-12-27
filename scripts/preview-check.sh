@@ -19,6 +19,25 @@ probe() {
   docker exec "$server" /app/preview credentials | docker run -i --rm "${limits[@]}" --user node \
     --network "container:$server" "$client" node --input-type=module -e "$(cat scripts/preview-check.mjs)" "$1"
 }
+# Two requests over a persistent relay catch line-buffered response tails.
+python3 - "$server" <<'PROBE'
+from http.client import HTTPResponse
+import socket, subprocess, sys
+client, peer = socket.socketpair()
+client.settimeout(7)
+with client, peer, subprocess.Popen(["docker","exec","-i",sys.argv[1],"/app/preview","connect"],
+                                   stdin=peer, stdout=peer) as proc:
+    peer.close()
+    try:
+        for host, code in [("foreign.invalid",403),("127.0.0.4:3703",401)]:
+            client.sendall(f"GET /api/campaigns HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+            response = HTTPResponse(client)
+            response.begin()
+            assert response.status == code and response.read()
+    finally:
+        client.shutdown(socket.SHUT_RDWR)
+        proc.wait(timeout=5)
+PROBE
 probe write
 docker restart -t 1 "$server" >/dev/null
 ready

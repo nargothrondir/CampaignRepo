@@ -16,7 +16,10 @@ async function request(user, path, status, body, method = body ? "POST" : "GET",
 }
 const login = await fetch(origin+"/login");
 assert.match(await login.text(), /name="campaignrepo-mode" content="m5"/);
-assert.ok(!login.headers.get("content-security-policy")?.includes("unsafe-inline"));
+const csp = login.headers.get("content-security-policy");
+assert.ok(csp?.includes("default-src 'self'"));
+assert.doesNotMatch(csp,/unsafe-inline|unsafe-eval/);
+assert.ok(["write","reset"].includes(process.argv[1]));
 await request("guest","campaigns",401);
 await request("guest","auth/login",403,{},"POST","https://foreign.invalid");
 for (const user of ["gm","player"]) {

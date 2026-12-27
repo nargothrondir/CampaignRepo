@@ -89,3 +89,22 @@ docker pull "$CAMPAIGNREPO_IMAGE"
 ```
 
 Continue with the isolated Compose instructions above, keeping this image reference. Preserve the previous verified image and matching backup before changing versions. Publication never starts or updates a running instance.
+
+## Disposable M5.2 Preview
+
+Only an approved owner push starting with `[publish-preview] ` to `migration/kit-static` publishes `ghcr.io/nargothrondir/campaignrepo-preview:sha-<commit>`. The publisher selects only Preview for this trigger. The regular image trigger excludes it. Use the successful run's index digest. The scratch image contains the M5 Rust writer, static client, notices and a synthetic seed without usable hashes or sessions. Never use real data. The default reader stays read-only.
+
+On Linux with Docker and socat, choose an unused container name and keep the terminal local. The relay preserves the exact Host and Origin. Use separate browser profiles for the two accounts. The credentials command is for a private terminal only.
+
+```sh
+image="ghcr.io/nargothrondir/campaignrepo-preview@${INDEX_DIGEST:?Use the verified Preview index digest}"
+docker pull "$image"
+id=$(docker run -d --pull never --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m "$image")
+# Once ready, read the newly generated demo credentials privately.
+docker exec "$id" /app/preview credentials
+socat TCP4-LISTEN:3703,bind=127.0.0.4,fork,reuseaddr,range=127.0.0.0/8 "EXEC:docker exec -i $id /app/preview connect"
+```
+
+Open http://127.0.0.4:3703/login. Stop the relay with Ctrl+C. A container stop or restart discards every edit on tmpfs. Restarting generates new credentials. Do not mount existing volumes or expose the relay. This reset tests isolation, not crash recovery. Separate [rollback exercises](m5/knowledge.md) cover the latest durable test copy.
