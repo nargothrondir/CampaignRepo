@@ -10,9 +10,9 @@ let log='',sent=false
 cli.stdout.on('data',chunk=>{
   process.stdout.write(chunk)
   log+=chunk.toString()
-  if(!sent && log.includes('Updates to your src/lib/theme.css are required.') && log.includes('Continue?')){
+  if(!sent && log.includes('src/lib/theme.css') && log.includes('Existing CSS variables') && log.includes('Continue?')){
     sent=true
-    setTimeout(()=>cli.stdin.write('\r'),250)
+    setTimeout(()=>cli.stdin.end('y\r'),250)
   }
 })
 cli.on('close',code=>{process.exitCode=code??1})

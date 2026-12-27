@@ -44,6 +44,7 @@ for(const mobile of [false,true]){
    await expect(p.locator('[data-person]')).toHaveCount(6)
    const prefs=async()=>{
      await click('settings')
+     if(ui==='skeleton')await expect(p.locator('[data-scope="switch"][data-part="control"]').first()).toBeVisible()
      for(const k of ['language','theme-toggle','density','save'])await click(k)
      await expect(p.locator('html')).toHaveAttribute('lang','ru')
      await screen('settings-ru')
@@ -79,6 +80,7 @@ for(const mobile of [false,true]){
    await click('favorites')
    await click('remove'); await click('remove')
    await expect(p.locator('[data-entry]')).toHaveCount(0)
+   await expect(p.locator('main')).toContainText(/Star a profile|Star someone|No favorites yet|Отметьте|Пока нет/)
    await click('settings');await el('save').waitFor();await screen('settings')
    if(!mobile)await prefs()
    row.done=true
