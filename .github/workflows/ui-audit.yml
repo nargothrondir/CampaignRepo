@@ -1,5 +1,10 @@
 name: Wiki UI comparison
 on:
+  workflow_call:
+    inputs:
+      palette:
+        required: true
+        type: boolean
   push:
     branches: [migration/kit-static]
     paths: ['bench/ui/**', '.github/workflows/ui-audit.yml']
@@ -11,10 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ui: [native, bits, shadcn, skeleton, flowbite]
+        ui: [native, bits, shadcn, skeleton, "${{ inputs.palette && 'melt' || 'flowbite' }}"]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
+      LAB: ${{ inputs.palette && 'bench/palette' || 'bench/ui' }}
       UI: ${{ matrix.ui }}
       IMAGE: ghcr.io/nargothrondir/campaignrepo-preview@sha256:17942933feb969746f76e2343ecc3efa754f36d0ab992f4d1cd35ede6187862f
     steps:
@@ -31,7 +37,7 @@ jobs:
           npm ci --ignore-scripts --no-audit
           npm --prefix m3/web ci --ignore-scripts --no-audit
           npm install --prefix bench/ui --save-exact --ignore-scripts --no-audit axe-core@4.14.1
-          node bench/ui/prepare.mjs "$UI"
+          node "$LAB/prepare.mjs" "$UI"
       - name: Check types, lint and build with the original CSP gate
         run: |
           npm --prefix m3/web run lint
@@ -50,17 +56,18 @@ jobs:
             sleep .3
           done
           pid=$(docker inspect -f '{{.State.Pid}}' "$id")
-          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node bench/ui/check.mjs "$UI"
+          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node "$LAB/check.mjs" "$UI"
       - name: Dependency audit
         if: always()
         run: npm --prefix m3/web audit --audit-level=high
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: ui-${{ matrix.ui }}
+          name: ${{ inputs.palette && 'palette' || 'ui' }}-${{ matrix.ui }}
           retention-days: 7
           path: |
             m3/web/package-lock.json
             bench/ui/package-lock.json
             bench/ui/result.json
             bench/ui/*.png
+            bench/ui/metrics.json
