@@ -1,4 +1,4 @@
-# Linux amd64 release artifacts only. scripts/kit-container.sh stages the context.
+# Linux amd64 and arm64 release artifacts only. scripts/kit-container.sh stages the context.
 # Synthetic M3 reader, no default opt-in, published ports or writable data.
 FROM scratch AS reader
 WORKDIR /app

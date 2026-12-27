@@ -11,7 +11,8 @@ trap cleanup EXIT
 
 # Keep the production .dockerignore and build context independent of this probe.
 context=$tmp/context
-binary=${CARGO_TARGET_DIR:-m3/server/target}/x86_64-unknown-linux-gnu/release/campaignrepo-reader
+host=$(rustc -vV | sed -n 's/^host: //p')
+binary=${CARGO_TARGET_DIR:-m3/server/target}/$host/release/campaignrepo-reader
 headers=$(readelf -l "$binary")
 if [[ $headers == *INTERP* ]]; then echo "Expected a static reader" >&2; exit 1; fi
 mkdir "$context"
@@ -29,7 +30,9 @@ test -s "${styles[0]}"
 mkdir "$context/dist"
 cp -r "$dist"/{index.html,_app} "$context/dist/"
 chmod -R a+rX "$context/dist"
-docker build --network=none -f m3/Dockerfile --iidfile "$tmp/image" "$context"
+docker build --network=none \
+  --label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-nargothrondir/CampaignRepo}" \
+  --label "org.opencontainers.image.revision=${GITHUB_SHA:-$(git rev-parse HEAD)}" -f m3/Dockerfile --iidfile "$tmp/image" "$context"
 image=$(cat "$tmp/image")
 docker image inspect --format 'Reader {{.Id}} {{.Size}} bytes user {{.Config.User}}' "$image"
 [[ $(docker image inspect --format '{{.Config.User}}' "$image") == 65532:65532 ]]
