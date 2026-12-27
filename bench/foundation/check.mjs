@@ -19,6 +19,18 @@ async function exercise(role, touch) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
+  let writing=false;
+  const metrics={role,mode};
+  const visible=el=>el.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    return r.top>=0 && r.bottom<=innerHeight && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  });
+  const measure=async (name,el)=>{
+    metrics[name]=await el.evaluate(node=>{
+      const r=node.getBoundingClientRect();
+      return [r.x,r.y,r.width,r.height,scrollY].map(Math.round);
+    });
+  };
   const capture = async name => {
     await page.evaluate(() => document.fonts.ready);
     const key = role + '-' + mode + '-' + name;
@@ -41,7 +53,8 @@ async function exercise(role, touch) {
   try {
     await context.route('**/*',route=>{
       const req=route.request();
-      if(new URL(req.url()).origin!==origin || req.method()!=='GET') {
+      if(new URL(req.url()).origin!==origin || (req.method()!=='GET' &&
+        !(writing && req.method()==='PUT' && req.url()===origin+'/api/campaigns/1/pages/albrecht'))) {
         findings.push([role,'unexpected page request']);
         return route.abort();
       }
@@ -88,6 +101,8 @@ async function exercise(role, touch) {
       await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
     }
     await capture('dossier');
+    await measure('portrait',page.locator('.dossier .portrait'));
+    await measure('title',page.locator('.dossier h1'));
     await page.goto(origin+'/campaigns/1');
     await page.locator('[data-wiki-search]').waitFor();
     if(role==='player') {
@@ -95,13 +110,28 @@ async function exercise(role, touch) {
       assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
     } else await expect(page.locator('[data-page="albrecht"]')).toBeVisible();
     await capture('wiki');
+    await measure('workspace',page.locator('main'));
+    await measure('directory',page.locator('[data-page]').first().locator('..'));
+    await measure('first',page.locator('[data-page]').first());
+    metrics.visibleRows=await page.locator('[data-page]').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().bottom<=innerHeight).length);
+    const search=page.locator('[data-wiki-search]');
+    await search.fill(role==='gm'?'Альбрехт':'Сущность во Тьме');
+    const target=role==='gm'?page.locator('[data-page="albrecht"]'):page.locator('[data-page]').filter({hasText:'Сущность во Тьме'}).first();
+    await expect(target).toBeVisible();
+    await measure('result',target);
+    await search.fill('');
+    await page.evaluate(()=>scrollTo(0,0));
     await page.keyboard.press('Control+k');
     await page.getByRole('dialog').waitFor();
     await capture('palette');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).not.toBeVisible();
     if(role==='gm'){
-      await activate(page.locator('[data-page="albrecht"] [data-edit]'));
+      const edit=target.locator('[data-edit]');
+      await measure('edit',edit);
+      await edit.scrollIntoViewIfNeeded();
+      metrics.scrollToEdit=await page.evaluate(()=>scrollY);
+      await activate(edit);
       const portrait=page.locator('input[name="hidePortrait"]');
       await expect(portrait).toBeVisible();
       await expect(portrait).toBeChecked();
@@ -113,9 +143,46 @@ async function exercise(role, touch) {
       }), 'Keep the portrait checkbox next to its clickable label');
       const save=page.locator('[data-save]');
       await expect(save).toBeVisible();
+      await measure('save',save);
+      metrics.initialSave=await visible(save);
+      const body=page.locator('textarea[name="body"]');
+      const original=await body.inputValue();
+      const read=async()=>{
+        const r=await context.request.get(origin+'/api/campaigns/1/wiki');
+        assert.equal(r.status(),200);
+        return (await r.json()).pages.find(p=>p.slug==='albrecht');
+      };
+      const initialPage=await read();
+      assert.equal(initialPage.body,original);
+      await body.scrollIntoViewIfNeeded();
+      metrics.bodySave=await visible(save);
+      const y=await page.evaluate(()=>scrollY);
+      await save.scrollIntoViewIfNeeded();
+      metrics.extraScroll=Math.abs(await page.evaluate(()=>scrollY)-y);
       const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
       assert.notEqual(await fill(save),await fill(page.locator('[data-cancel]')));
+      const write=async value=>{
+        await body.fill(value);
+        writing=true;
+        try {
+          await activate(save);
+          await expect(edit).toBeVisible();
+        } finally {writing=false;}
+        await page.reload();
+        await expect(edit).toBeVisible();
+        const current=await read();
+        assert.equal(current.body.trimEnd(),value.trimEnd());
+        assert.deepEqual(current.frontmatter,initialPage.frontmatter);
+        return current;
+      };
+      const changed=await write(original+'\n\nUX rehearsal');
+      assert.notEqual(changed.sha,initialPage.sha);
+      await activate(edit);
+      await expect(body).toHaveValue(changed.body);
+      const restored=await write(original);
+      assert.equal(restored.body,original);
     }
+    console.log('UX',JSON.stringify(metrics));
   } finally {
     await context.close();
   }
