@@ -3,6 +3,7 @@
 FROM scratch AS reader
 WORKDIR /app
 COPY LICENSE campaignrepo-reader ./
+COPY notices/ /usr/share/doc/campaignrepo/
 COPY dist/ ./dist/
 ENV M3_DIST=/app/dist
 USER 65532:65532

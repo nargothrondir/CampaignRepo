@@ -18,6 +18,21 @@ if [[ $headers == *INTERP* ]]; then echo "Expected a static reader" >&2; exit 1;
 mkdir "$context"
 install -m755 "$binary" "$context/campaignrepo-reader"
 install -m644 LICENSE "$context/"
+# Include dependency notices outside the served dist tree.
+notices=$context/notices
+mkdir -p "$notices"
+find node_modules m3/web/node_modules -type f \
+  \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) \
+  -exec cp --parents -t "$notices" {} +
+cargo metadata --locked --manifest-path m3/server/Cargo.toml --format-version 1 --filter-platform "$host" \
+  | jq -r '.packages[] | select(.source != null) | .manifest_path' > "$tmp/crates"
+test -s "$tmp/crates"
+while read -r manifest; do
+  crate=${manifest%/*}
+  mkdir -p "$notices/crates/${crate##*/}"
+  (cd "$crate" && find . -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) \
+    -exec cp --parents -t "$notices/crates/${crate##*/}" {} +)
+done < "$tmp/crates"
 dist=m3/web/dist
 for file in index.html _app/boot.js; do test -s "$dist/$file"; done
 if [[ -L $dist || -L $dist/_app || -L $dist/index.html ]] ||
