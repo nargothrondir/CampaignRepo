@@ -1,4 +1,5 @@
 """Reconcile M5 assignments with M0 cases, pages, route owners and M2 signatures."""
+from collections import Counter
 import csv
 from pathlib import Path
 import re
@@ -35,12 +36,19 @@ def reconcile(root):
         if match := re.fullmatch(r"([A-Z]\d\d) · (.+)", heading):
             add(cases, match[1], match[2])
     workflows = {}
+    statuses = Counter()
     for row in table(docs / "m5/matrix.md"):
         if row[0] == "Case":
             continue
         key, owner, evidence, gap = row
         if not evidence or not gap or not owner:
             raise ValueError(f"Unassigned workflow {key}")
+        if evidence == "Open":
+            statuses["open"] += 1
+        elif evidence.startswith("Partial · ") and evidence.removeprefix("Partial · ").strip():
+            statuses["partial"] += 1
+        else:
+            raise ValueError(f"Review workflow status for {key}")
         add(workflows, key, owner)
     if not cases or cases != workflows:
         raise ValueError("M5 workflow inventory or owners differ from M0")
@@ -62,6 +70,7 @@ def reconcile(root):
             docs / "m2/contracts-v1.tsv", "method path fixture request success errors"):
         add(expected, (verb, path), (None, owners[path], fixture))
     total = len(expected)
+    coverage = {"PAGE": Counter(), "HTTP": Counter()}
     for verb, path, case, owner, fixture, evidence in rows(
             docs / "m5/matrix.tsv", "method surface case owner fixture evidence"):
         key = verb, path
@@ -69,13 +78,32 @@ def reconcile(root):
         if case not in cases or not default or default != (
                 case if verb == "PAGE" else None, owner, fixture):
             raise ValueError(f"Review assignment for {key}")
-        valid = {"open", "M3-browser"} if verb == "PAGE" else {"open", "M3-denial"}
-        if verb == "GET" and fixture != "X":
-            valid.add("M3-read")
-        if evidence not in valid:
+        group = "PAGE" if verb == "PAGE" else "HTTP"
+        if evidence == "open":
+            coverage[group]["open"] += 1
+            continue
+        if verb == "PAGE":
+            valid = {"M3-browser", "M5-browser", "M52-browser", "M5-code"}
+        else:
+            valid = {"M3-denial", "M5-denial", "M52-denial"}
+            if fixture != "X":
+                valid.update({"M5-http", "M52-http", "M5-code"})
+                if verb == "GET":
+                    valid.add("M3-read")
+        tags = evidence.split(",")
+        if not set(tags) <= valid or len(tags) != len({t.split("-")[0] for t in tags}):
             raise ValueError(f"Review evidence for {key}")
+        if any(t.endswith(("-read", "-http", "-browser")) for t in tags):
+            coverage[group]["positive"] += 1
+        elif any(t.endswith("-denial") for t in tags):
+            coverage[group]["denial only"] += 1
+        else:
+            coverage[group]["code only"] += 1
     if expected:
         raise ValueError(f"Missing surfaces {sorted(expected)}")
+    print("Workflows", dict(statuses))
+    for group, counts in coverage.items():
+        print(group, dict(counts))
     print(f"{len(cases)} workflows and {total} surfaces assigned. Behavioral parity remains open.")
 
 
