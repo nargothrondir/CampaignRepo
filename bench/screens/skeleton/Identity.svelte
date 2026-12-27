@@ -6,7 +6,7 @@
 
 <div class="flex items-center gap-4">
   <Avatar aria-hidden="true" class="shrink-0 preset-filled-surface-900 {large?'size-16 text-2xl':'size-12 text-xl'}">
-    <Avatar.Fallback class="font-serif">{person.name.split(' ').slice(0,2).map(word=>word[0]).join('')}</Avatar.Fallback>
+    <Avatar.Fallback class="font-serif bg-slate-900! text-white!">{person.name.split(' ').slice(0,2).map(word=>word[0]).join('')}</Avatar.Fallback>
   </Avatar>
   <div>
     <p class="text-xs font-semibold uppercase tracking-widest text-primary-900 dark:text-primary-200">{person.role}</p>

@@ -26,8 +26,9 @@ elif [ "$UI" = shadcn ]; then
   cp jsconfig.json tsconfig.json
   timeout -k 5s 110s node ../../bench/screens/init.mjs --yes shadcn-svelte@1.8.2 init --preset a2r6bw --skip-preflight --base-color zinc --css src/lib/theme.css --lib-alias '$lib' --utils-alias '$lib/utils' --components-alias '$lib/components' --ui-alias '$lib/components/ui' --hooks-alias '$lib/hooks' --no-deps-install
   test -s components.json
-  grep -q -- "--background" src/lib/theme.css
-  grep -q 'import .*tailwindcss' src/lib/theme.css || sed -i '1i @import "tailwindcss" source("../");' src/lib/theme.css
+  head -12 src/lib/theme.css
+  cp ../../bench/screens/registry/theme.css src/lib/theme.css
+  npm install -DE --no-audit tw-animate-css@1.4.0
   npx --yes shadcn-svelte@1.8.2 add -y card button badge input label separator --no-deps-install
   npm install --no-audit
 fi
