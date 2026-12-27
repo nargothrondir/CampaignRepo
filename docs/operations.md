@@ -1,15 +1,15 @@
 # Private group operations
 
-This candidate targets a **new** single-process Linux amd64 installation on local storage. Check the [acceptance register](acceptance/private-group.md) before entrusting real data. Production deployment and remote publishing require separate approval.
+This candidate targets a **new** single-process Linux amd64 or arm64 installation on local storage. Check the [acceptance register](acceptance/private-group.md) before entrusting real data. Production deployment and remote publishing require separate approval.
 
 ## Start an isolated instance
 
-Use a trusted run of Verify application and container. Download the legacy-linux-amd64 artifact and verify its provenance and artifact digest on GitHub before loading it. The enclosed checksum detects corruption only. For PRs the image tag uses the Actions merge SHA. Keep the verified archive separately for rollback before the seven-day retention expires. The reader artifact is only a synthetic migration probe. Neither workflow deploys or pushes images to a registry.
+Use a trusted run of Verify application and container. Download the matching legacy-linux-amd64 or legacy-linux-arm64 artifact and verify its provenance and artifact digest on GitHub before loading it. The enclosed checksum detects corruption only. For PRs the image tag uses the Actions merge SHA. Keep the verified archive separately for rollback before the seven-day retention expires. The reader artifact is only a synthetic migration probe. PRs never publish. For registry images see [GHCR publication](#ghcr-publication).
 
 Use Docker Compose with support for `include` or pass `-f docker-compose.image.yml` directly. Choose a unique project name. Compose requires the image to be loaded locally, including during recovery. It binds only to 127.0.0.1 on port 3000. The image requires independent, writable mounts at /app/data and /app/campaigns. Use a local filesystem with reliable locking and fsync. Never scale the service to multiple writers. Do not run volume deletion or volume pruning commands against an instance.
 
 ```sh
-# From the extracted legacy artifact of a reviewed, successful Actions run
+# From a reviewed Actions artifact. On arm64 replace amd64 with arm64 below.
 sha256sum -c legacy-linux-amd64.tar.sha256
 docker load -i legacy-linux-amd64.tar
 # Set VERIFIED_RUN_SHA to just the SHA after the colon in the loaded tag. Return to the project root.
@@ -75,3 +75,17 @@ The supplied Compose file forwards only APP_URL and SECURE_COOKIES. Use a Compos
 - CAMPAIGNREPO_GITHUB=1 is an experimental test setting. Use only a private independent test repository and a dedicated owner credential. Database and backup operators can access stored credentials. Review the full inventory and remove sensitive material before confirming. A migration can create remote objects even if cutover fails. Validate the destination, published media and queues before resuming writes. See [rollback](migration.md).
 
 For bare Node operation set CAMPAIGNREPO_DB and CAMPAIGNREPO_ROOT to absolute local paths with existing parent and root directories. Reserve :memory: for isolated tests and builds. CAMPAIGNREPO_MAX_WRITE_BYTES limits a local batch and CAMPAIGNREPO_MIN_FREE_BYTES reserves free space. Both default to zero, which leaves the corresponding optional limit off. Monitor free space for the SQLite WAL, journal, temp copies and backups.
+
+## GHCR publication
+
+For an approved candidate, the repository owner pushes to `migration/kit-static` with the final commit subject starting with `[publish-images]`. The [publisher](../.github/workflows/publish.yml) runs both verification workflows on that exact commit using native amd64 and arm64 runners. PR merge builds are separate. Only the final job can write packages. It verifies all four archives, publishes per-run platform tags and checks both manifest lists against the pushed digests. There is no rebuild, automatic deployment or floating latest tag.
+
+Use only a successful run's summary. A failed run may leave partial packages. Ignore staging tags starting with `build-`. Both `ghcr.io/nargothrondir/campaignrepo-legacy` and `ghcr.io/nargothrondir/campaignrepo-reader` use `sha-<full-commit>`. A rerun can replace that tag. Record the top-level digest for reproducible pulls and rollback. The reader remains a synthetic test image. Authenticate with read access if the package is private.
+
+```sh
+# Alternative to docker load. Supply the legacy index digest including sha256.
+export CAMPAIGNREPO_IMAGE="ghcr.io/nargothrondir/campaignrepo-legacy@${INDEX_DIGEST:?Set the reviewed legacy digest}"
+docker pull "$CAMPAIGNREPO_IMAGE"
+```
+
+Continue with the isolated Compose instructions above, keeping this image reference. Preserve the previous verified image and matching backup before changing versions. Publication never starts or updates a running instance.

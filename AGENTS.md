@@ -34,7 +34,7 @@ Build for small self-hosted instances first. Prioritize data integrity, privacy,
 
 ## Verification
 
-Run all application builds, compilation and container builds in GitHub Actions. Locally review the diff and configuration, then push authorized candidates for CI verification. Check both workflows for the exact PR head before declaring a milestone verified. Use verified CI image artifacts for local startup. Never deploy from a PR automatically.
+Run all application builds, compilation and container builds in GitHub Actions. Locally review the diff and configuration, then push authorized candidates for CI verification. Check both workflows for the exact PR head before declaring a milestone verified. Verify both architectures. Use verified CI archives or GHCR digests for local startup. Only request [image publication](docs/operations.md#ghcr-publication) with explicit approval. Never deploy automatically.
 
 The following is the runner checklist. Use a clean disposable checkout and isolated fixtures. Review install scripts first. The following commands apply to the SvelteKit migration tree containing `m3/web` and `m3/server`. Run from its root with Node 24.
 

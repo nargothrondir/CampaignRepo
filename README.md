@@ -62,7 +62,7 @@ GitHub Actions builds the legacy runtime and the isolated migration reader. The 
 
 ## Docker
 
-Load a verified CI image as described in the [operator guide](docs/operations.md), set `CAMPAIGNREPO_IMAGE` and run `docker compose up --no-build --pull never --detach --wait`. Provision the first operator with `docker compose exec campaignrepo node scripts/operator.mjs bootstrap operator@example.test`. The [operator guide](docs/operations.md) covers both required volumes, HTTPS, optional capabilities, recovery and upgrades. Actions retains test images for seven days. No registry push or deployment is performed.
+Load a verified CI image as described in the [operator guide](docs/operations.md), set `CAMPAIGNREPO_IMAGE` and run `docker compose up --no-build --pull never --detach --wait`. Provision the first operator with `docker compose exec campaignrepo node scripts/operator.mjs bootstrap operator@example.test`. The [operator guide](docs/operations.md) covers both required volumes, HTTPS, optional capabilities, recovery and upgrades. Actions retains test images for seven days. Approved [GHCR publication](docs/operations.md#ghcr-publication) covers Linux amd64 and arm64. There is no automatic deployment.
 
 ## Campaign Setup
 
