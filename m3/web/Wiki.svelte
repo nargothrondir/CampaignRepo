@@ -350,7 +350,6 @@
 <style>
   .wide {flex:1 1 100%;min-width:0}
   textarea {width:100%;min-width:0;resize:vertical;color:inherit;background:var(--paper);font:1rem/1.6 monospace;padding:.75rem;border:1px solid var(--line);border-radius:6px}
-  input[type="checkbox"] {width:auto}
   summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
   article button {margin-top:1rem}
 </style>

@@ -105,6 +105,7 @@ async function exercise(role, touch) {
       const portrait=page.locator('input[name="hidePortrait"]');
       await expect(portrait).toBeVisible();
       await expect(portrait).toBeChecked();
+      await capture('editor');
       assert.ok(await portrait.evaluate(el=>{
         const label=el.labels[0].getBoundingClientRect();
         const box=el.getBoundingClientRect();
@@ -114,7 +115,6 @@ async function exercise(role, touch) {
       await expect(save).toBeVisible();
       const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
       assert.notEqual(await fill(save),await fill(page.locator('[data-cancel]')));
-      await capture('editor');
     }
   } finally {
     await context.close();
