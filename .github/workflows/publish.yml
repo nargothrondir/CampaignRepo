@@ -9,14 +9,16 @@ permissions:
 
 jobs:
   legacy:
-    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && startsWith(github.event.head_commit.message, '[publish-images] ')
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && (startsWith(github.event.head_commit.message, '[publish-images] ') || startsWith(github.event.head_commit.message, '[publish-preview] '))
     uses: ./.github/workflows/docker-image.yml
   reader:
-    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && startsWith(github.event.head_commit.message, '[publish-images] ')
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && (startsWith(github.event.head_commit.message, '[publish-images] ') || startsWith(github.event.head_commit.message, '[publish-preview] '))
     uses: ./.github/workflows/kit-static.yml
 
   publish:
     needs: [legacy, reader]
+    env:
+      KINDS: ${{ startsWith(github.event.head_commit.message, '[publish-preview] ') && 'preview' || 'legacy reader' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -28,9 +30,9 @@ jobs:
         with:
           pattern: '*-linux-*-${{ github.sha }}'
           path: images
-      - name: Verify all four archives before logging in
+      - name: Verify selected archives before logging in
         run: |
-          for kind in legacy reader; do
+          for kind in $KINDS; do
             for arch in amd64 arm64; do
               name="$kind-linux-$arch"
               (
@@ -53,7 +55,7 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset GHCR_TOKEN
           trap 'docker logout ghcr.io' EXIT
-          for kind in legacy reader; do
+          for kind in $KINDS; do
             repo="ghcr.io/${GITHUB_REPOSITORY,,}-$kind"
             refs=()
             for arch in amd64 arm64; do

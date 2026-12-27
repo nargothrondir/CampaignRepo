@@ -37,3 +37,8 @@ required-features = ["m4"]
 name = "m4_git"
 path = "src/bin/m4_git.rs"
 required-features = ["m4"]
+
+[[bin]]
+name = "preview"
+path = "src/bin/preview.rs"
+required-features = ["m5"]

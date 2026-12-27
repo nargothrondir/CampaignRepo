@@ -24,7 +24,7 @@ mkdir -p "$notices"
 find node_modules m3/web/node_modules -type f \
   \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) \
   -exec cp --parents -t "$notices" {} +
-cargo metadata --locked --manifest-path m3/server/Cargo.toml --format-version 1 --filter-platform "$host" \
+cargo metadata --locked --features m5 --manifest-path m3/server/Cargo.toml --format-version 1 --filter-platform "$host" \
   | jq -r '.packages[] | select(.source != null) | .manifest_path' > "$tmp/crates"
 test -s "$tmp/crates"
 while read -r manifest; do
@@ -114,4 +114,26 @@ PROBE
 
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
   printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+fi
+
+
+# The reader image is already immutable. Reuse only its checked static assets and notices.
+if [[ ${1:-} == --preview ]]; then
+  (
+    cd m3/server
+    RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --features m5 --target "$host" --bin campaignrepo-reader --bin preview
+  )
+  for bin in campaignrepo-reader preview; do
+    src="${binary%/*}/$bin"
+    headers=$(readelf -l "$src")
+    [[ $headers != *INTERP* ]]
+    install -m755 "$src" "$context/$bin"
+  done
+  node scripts/m52-preview.mjs --export-seed "$context"
+  chmod -R a+rX "$context/seed" "$context/packs.json"
+  docker build --network=none -f m3/Preview.Dockerfile \
+    --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+    --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+    -t "campaignrepo-preview:$GITHUB_SHA" "$context"
+  scripts/preview-check.sh "campaignrepo-preview:$GITHUB_SHA"
 fi

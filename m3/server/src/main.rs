@@ -275,7 +275,14 @@ async fn main() -> Result<()> {
     ensure!(env::var("M3_SYNTHETIC")? == "1");
     #[cfg(feature = "m5")]
     access::start()?;
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = ("127.0.0.1", 0);
+    #[cfg(feature = "m5")]
+    let address = if access::enabled() && env::var("M5_PREVIEW").as_deref() == Ok("1") {
+        ("127.0.0.4", 3703)
+    } else {
+        address
+    };
+    let listener = TcpListener::bind(address).await?;
     #[cfg(feature = "m5")]
     let host = listener.local_addr()?;
     println!("{}", listener.local_addr()?);

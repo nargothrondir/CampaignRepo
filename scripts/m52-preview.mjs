@@ -9,7 +9,8 @@ import {join,resolve} from "node:path";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 
-assert.equal(process.argv.length,2);
+const exportSeed=process.argv[2]==="--export-seed";
+assert.equal(process.argv.length,exportSeed?4:2);
 process.umask(0o077);
 const dir=mkdtempSync("/tmp/campaignrepo-m5-");
 const root=join(dir,"campaigns"), dbPath=join(dir,"clone.sqlite");
@@ -70,8 +71,26 @@ try{
   await page("council","Совет хранителей","organization","Только для мастера.",
     "Они поручили Альбрехту забрать реестр.",{visibility:"gm"});
   await post("auth/logout",{});
+  if(exportSeed){
+    const stopped=once(server,"exit");
+    server.kill("SIGTERM");
+    await stopped;
+    const target=resolve(process.argv[3]),seed=join(target,"seed");
+    mkdirSync(seed);
+    const source=new Database(dbPath,{fileMustExist:true});
+    try{
+      source.exec("PRAGMA secure_delete=ON; DELETE FROM sessions; UPDATE users SET passwordHash='!'");
+      const row=source.prepare("SELECT repo FROM campaigns").get();
+      assert.equal(source.prepare("UPDATE campaigns SET localPath=?").run("/tmp/campaignrepo-m5-preview/campaigns/"+row.repo).changes,1);
+      assert.equal(source.prepare("SELECT count(*) AS n FROM write_operations WHERE state!='applied'").get().n,0);
+      source.prepare("VACUUM INTO ?").run(join(seed,"clone.sqlite"));
+    }finally{ source.close(); }
+    cpSync(root,join(seed,"campaigns"),{recursive:true});
+    cpSync(packs,join(target,"packs.json"));
+  }else{
   writeFileSync(credentials,accounts.map(a=>a.login+"    "+a.password).join("\n")+"\n",{flag:"wx",mode:0o600});
   console.log(origin+"/login",credentials,"pid",process.pid);
   const [code,signal]=await once(server,"exit");
   if(signal!=="SIGTERM" && signal!=="SIGINT")process.exitCode=code||1;
-}finally{server.kill("SIGTERM")}
+  }
+}finally{if(!server.killed)server.kill("SIGTERM")}
