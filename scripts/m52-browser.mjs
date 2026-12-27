@@ -51,6 +51,10 @@ export async function portalChecks({origin,campaign,admin,member,userId,login,pa
   try{
     const page=await open(admin,false);
     await expect(page.locator("[data-template]").first()).toBeAttached();
+    await page.locator("[data-settings]").click();
+    const categoryId = page.getByLabel("ID", {exact:true}).first();
+    await expect(categoryId).toHaveJSProperty("readOnly", true);
+    await page.getByRole("button", {name:"Back to pages"}).click();
     await page.locator("[data-new-template]").click();
     await page.locator('#wiki-editor [name="name"]').fill('Field Notes');
     await page.locator('#wiki-editor textarea[name="body"]').fill('Observations');

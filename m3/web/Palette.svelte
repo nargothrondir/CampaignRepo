@@ -1,13 +1,19 @@
-<script>
-  let {t, pages, manager, campaign, boardPath, dossier, read}=$props();
-  let dialog, input;
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import type { WikiPage, Campaign, Translate, BoardPath, DossierPath } from './src/models';
+  let {t, pages, manager, campaign, boardPath, dossier, read}: {
+    t: Translate; pages: WikiPage[]; manager: boolean; campaign: Campaign; boardPath: BoardPath;
+    dossier: (slug: string) => DossierPath; read: (page: WikiPage) => void;
+  } = $props();
+  type Choice = {label:string} & ({page:WikiPage; url?:never} | {url:string; page?:never});
+  let dialog: HTMLDialogElement, input: HTMLInputElement;
   let term=$state('');
   let selected=$state(-1);
   const needle=$derived(term.trim().toLowerCase());
-  const rank=item=>item.label.toLowerCase()===needle ? 0 : item.label.toLowerCase().startsWith(needle) ? 1 : 2;
+  const rank=(item: Choice)=>item.label.toLowerCase()===needle ? 0 : item.label.toLowerCase().startsWith(needle) ? 1 : 2;
   const choices=$derived([
     {label:t('Campaigns','Кампании'),url:'/dashboard'},
-    {label:t('Investigation','Расследование'),url:boardPath},
+    {label:t('Investigation','Расследование'),url:resolve(boardPath)},
     ...(manager?[{label:t('Members','Участники'),url:'/campaigns/'+campaign.id+'/admin'}]:[]),
     ...pages.map(page=>({label:page.frontmatter.name || page.slug,page}))
   ].filter(item=>item.label.toLowerCase().includes(needle)).sort((a,b)=>rank(a)-rank(b)).slice(0,10));
@@ -18,12 +24,12 @@
     dialog.showModal();
     input.focus();
   }
-  function choose(item) {
+  function choose(item: Choice) {
     dialog.close();
     if (item.page && manager) read(item.page);
-    else location.assign(item.url ?? dossier(item.page.slug));
+    else location.assign(item.url ?? resolve(dossier(item.page.slug)));
   }
-  function key(event) {
+  function key(event: KeyboardEvent) {
     if (event.isComposing) return;
     if (dialog.open && event.key==='Escape') {event.preventDefault();dialog.close();return;}
     if ((event.ctrlKey || event.metaKey) && event.code==='KeyK') {
@@ -32,7 +38,7 @@
     } else if (dialog.open && choices.length && ['ArrowDown','ArrowUp'].includes(event.key)) {
       event.preventDefault();
       selected=selected<0 ? (event.key==='ArrowDown'?0:choices.length-1) : (selected+choices.length+(event.key==='ArrowDown'?1:-1))%choices.length;
-      dialog.querySelectorAll('[data-choice]')[selected].focus();
+      dialog.querySelectorAll<HTMLElement>('[data-choice]')[selected].focus();
     } else if (event.target===input && event.key==='Enter' && choices.length) {
       event.preventDefault();
       choose(choices[0]);
@@ -46,7 +52,7 @@
     <input type="search" aria-label={t('Find a page or action','Поиск страницы или действия')} bind:this={input} bind:value={term} oninput={()=>selected=-1} maxlength="120"/>
     <button onclick={()=>dialog.close()} aria-label={t('Close','Закрыть')}>×</button>
   </div>
-  {#each choices as item,i}
+  {#each choices as item,i (i)}
     <button data-choice onfocus={()=>selected=i} onclick={()=>choose(item)}>{item.label}</button>
   {:else}
     <p>{t('Nothing found','Ничего не найдено')}</p>

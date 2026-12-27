@@ -1,19 +1,30 @@
-<script>
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import type { Person, Invite, Translate, Campaign } from './src/models';
   import { sessionChanges } from './src/session.js';
-  let {t, user, view, campaign, invites = [], token, invitation, list = [], gameTypes = [], signal, denied} = $props();
-  let people = $state.raw([]);
-  let links = $state.raw([]);
+  let {t, user = null, view, campaign = null, invites = [], token = null, invitation = null, list = [], gameTypes = [], signal, denied}: {
+    t: Translate; user?: {id:number} | null; view: string; campaign?: Campaign | null;
+    invites?: Invite[]; token?: string | null; invitation?: {campaignName:string; role:string} | null;
+    list?: Person[]; gameTypes?: string[]; signal: AbortSignal; denied: () => void;
+  } = $props();
+  let people = $state.raw<Person[]>([]);
+  let links = $state.raw<Invite[]>([]);
   $effect(() => { links = invites; });
   let busy = $state(false);
   let error = $state('');
-  let temporary = $state(null);
+  let temporary = $state<{email: string, password: string} | null>(null);
   const locked = $derived(busy || !!temporary);
   const members = $derived('campaigns/' + campaign?.id + '/admin/members');
   const owner = $derived(campaign?.role === 'owner');
 
   $effect(() => { people = list; });
 
-  async function send(path, method, body, accept) {
+  type Submission = SubmitEvent & {currentTarget: HTMLFormElement};
+  type Reply = {
+    ok?: boolean; mustChangePassword?: boolean; temporaryPassword?: string;
+    campaign?: {id:number}; campaignId?: number; members?: Person[]; users?: Person[]; invites?: Invite[];
+  };
+  async function send(path: string, method: string, body: object, accept: (reply: Reply) => boolean) {
     if (busy || signal.aborted) return;
     busy = true;
     error = '';
@@ -41,12 +52,16 @@
     }
   }
 
-  function formValues(e) {
+  function formValues(e: Submission): Record<string, string> {
     e.preventDefault();
-    return Object.fromEntries(new FormData(e.currentTarget));
+    const fields = new FormData(e.currentTarget);
+    return Object.fromEntries(Array.from(fields, ([key, value]) => {
+      if (typeof value !== 'string') throw new TypeError('Expected text field');
+      return [key, value] as const;
+    }));
   }
 
-  function authenticate(e) {
+  function authenticate(e: Submission) {
     const fields = formValues(e);
     if (view === 'rotation' && (new TextEncoder().encode(fields.newPassword).length > 72
       || fields.newPassword === fields.currentPassword)) {
@@ -61,7 +76,7 @@
     });
   }
 
-  function createCampaign(e) {
+  function createCampaign(e: Submission) {
     const {name, gameType} = formValues(e);
     send('campaigns', 'POST', {mode:'local', name:name.trim(), gameType}, data => {
       if (!Number.isSafeInteger(data.campaign?.id)) return false;
@@ -70,9 +85,9 @@
     });
   }
 
-  const nextRole = person => person.role === 'player' ? 'gm' : 'player';
+  const nextRole = (person: Person) => person.role === 'player' ? 'gm' : 'player';
 
-  function updateMembers(method, values, form) {
+  function updateMembers(method: string, values: Record<string, unknown>, form?: HTMLFormElement) {
     send(members, method, values, data => {
       if (data.ok !== true || !Array.isArray(data.members)) return false;
       if (values.role === 'owner' || method === 'DELETE') {
@@ -86,7 +101,7 @@
     });
   }
 
-  function groupsOf(person) {
+  function groupsOf(person: Person): string[] | null {
     try {
       const groups = JSON.parse(person.groups ?? '[]');
       if (Array.isArray(groups) && groups.every(item => typeof item === 'string')) return groups;
@@ -94,13 +109,14 @@
     return null;
   }
 
-  function addGroup(event, person, groups) {
+  function addGroup(event: Submission, person: Person, groups: string[]) {
     const group = formValues(event).group.trim();
     if (group && !groups.includes(group))
       updateMembers('PATCH', {userId:person.userId, expectedGroups:person.groups, groups:[...groups, group]}, event.currentTarget);
   }
 
-  function invite(method, body) {
+  function invite(method: string, body: object) {
+    if (!campaign) return;
     send('campaigns/' + campaign.id + '/admin/invites', method, body, data => {
       if (!Array.isArray(data.invites)) return false;
       links = data.invites;
@@ -116,7 +132,7 @@
     });
   }
 
-  function createAccount(e) {
+  function createAccount(e: Submission) {
     const form = e.currentTarget;
     const values = formValues(e);
     if (locked) return;
@@ -129,7 +145,7 @@
     });
   }
 
-  function patchAccount(person, action, values, message) {
+  function patchAccount(person: Person, action: string, values: object, message: string) {
     if (locked || !confirm(message + ' ' + person.email)) return;
     send('admin/users', 'PATCH', {action, userId:person.id, ...values}, data => {
       if (!Array.isArray(data.users)) return false;
@@ -184,20 +200,20 @@
   <form id="create-campaign" class="setup" method="post" onsubmit={createCampaign}>
     <label>{t('Campaign name','Название кампании')}<input name="name" required pattern=".*\S.*" /></label>
     <label>{t('Game system','Игровая система')}
-      <select name="gameType">{#each gameTypes as game}<option value={game} selected={game==='Custom'}>{game}</option>{/each}</select>
+      <select name="gameType">{#each gameTypes as game (game)}<option value={game} selected={game==='Custom'}>{game}</option>{/each}</select>
     </label>
     <button disabled={busy}>{t('Create campaign','Создать кампанию')}</button>
   </form>
   {@render warning()}
-{:else if view === 'invite'}
+{:else if view === 'invite' && invitation}
   <section class="access">
     <h1>{invitation.campaignName}</h1>
     <p>{t('Invited as','Ваша роль')} · {invitation.role === 'gm' ? t('GM','Мастер') : t('Player','Игрок')}</p>
     {@render warning()}
     <button disabled={busy} onclick={acceptInvite}>{t('Accept invitation','Принять приглашение')}</button>
-    <a href="/dashboard">{t('Cancel','Отмена')}</a>
+    <a href={resolve('/dashboard')}>{t('Cancel','Отмена')}</a>
   </section>
-{:else if view === 'members'}
+{:else if view === 'members' && campaign}
   <strong>{campaign.name}</strong>
   <h1>{t('Members','Участники')}</h1>
   <form id="add-member" class="setup" method="post" onsubmit={e => updateMembers('POST', formValues(e), e.currentTarget)}>
@@ -215,7 +231,7 @@
     <article class="member" data-user-id={person.userId}>
       <div><strong>{person.name}</strong> · {person.role === 'owner' ? t('Owner','Владелец') : person.role === 'gm' ? t('GM','Мастер') : t('Player','Игрок')}
       <footer>{person.email}</footer></div>
-      {#if owner && ['player','gm'].includes(person.role)}
+      {#if owner && ['player','gm'].includes(person.role ?? '')}
         <button disabled={busy} data-role={nextRole(person)} onclick={() => updateMembers('PATCH', {userId:person.userId, role:nextRole(person)})}>
           {nextRole(person) === 'gm' ? t('Make GM','Назначить мастером') : t('Make player','Назначить игроком')}
         </button>
@@ -233,7 +249,7 @@
         {#if groups}
           <details>
             <summary>{t('Groups','Группы')} · {groups.length}</summary>
-            {#each groups as group, index}
+            {#each groups as group, index (index)}
               <button disabled={busy} onclick={() => updateMembers('PATCH', {
                 userId: person.userId, expectedGroups:person.groups, groups: groups.filter((_, i) => i !== index)
               })}>{t('Remove from','Исключить из')} «{group}» ×</button>
@@ -302,8 +318,8 @@
           <label>{t('Email','Почта')}<input type="email" name="email" value={person.email} required /></label>
           <button disabled={locked}>{t('Save','Сохранить')}</button>
         </form>
-        {#if person.id === user.id}
-          <a href="/change-password">{t('Change my password','Сменить мой пароль')}</a>
+        {#if person.id === user?.id}
+          <a href={resolve('/change-password')}>{t('Change my password','Сменить мой пароль')}</a>
         {:else}
           <div class="account-actions">
             <button disabled={locked} data-reset onclick={() => patchAccount(person, 'reset-password', {},

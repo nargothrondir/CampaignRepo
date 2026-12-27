@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 // The Rust CSP permits same-origin files only. Move Kit's accessibility
 // announcement style to the application stylesheet before compilation.
+/** @type {import("vite").Plugin} */
 const announcer = {
   name: 'campaignrepo-external-announcer',
   enforce: 'pre',

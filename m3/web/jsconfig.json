@@ -1,0 +1,10 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true,
+    "types": ["$app/types", "node"],
+    "paths": { "$ui/*": ["./*"], "@/lib/*": ["../../lib/*"] }
+  },
+  "include": ["src", "tests", "*.svelte", "*.js", "*.mjs"]
+}

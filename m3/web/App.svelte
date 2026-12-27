@@ -1,4 +1,6 @@
-<script>
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import type { ArticleData, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
   import { sessionChanges } from './src/session.js';
   import { onMount, tick } from 'svelte';
 
@@ -7,23 +9,26 @@
   import Access from './Access.svelte';
 
   // The campaign layout remounts this view on each path or query change.
-  let { screen, params = {}, Wiki, Article } = $props();
+  let { screen, params = {}, Wiki = undefined, Article = undefined }: {
+    screen: string; params?: {id?: string; slug?: string; token?: string};
+    Wiki?: typeof import('./Wiki.svelte').default; Article?: typeof import('./Article.svelte').default;
+  } = $props();
   const { id, slug, token } = untrack(() => params);
   const api = '/api/campaigns/' + id;
-  const boardPath = '/campaigns/' + id + '/investigation';
-  const dossier = key => '/campaigns/' + id + '/pages/' + encodeURIComponent(key);
+  const boardPath: BoardPath = `campaigns/${id}/investigation`;
+  const dossier = (key: string): DossierPath => `campaigns/${id}/pages/${encodeURIComponent(key)}`;
 
-  function setting(key, fallback) {
+  function setting(key: string, fallback: string) {
     const cookie = key==='language'?'cr-locale':'cr-appearance';
     const selected = document.cookie.split('; ').find(v=>v.startsWith(cookie+'='))?.split('=')[1];
-    if ((key==='language'?['ru','en']:['light','dark']).includes(selected)) return selected;
+    if (selected && (key==='language'?['ru','en']:['light','dark']).includes(selected)) return selected;
     if (selected==='system') return fallback;
     try { return localStorage.getItem('m3.' + key) || fallback; }
     catch { return fallback; }
   }
   let ru = $state(setting('language', navigator.language.split('-')[0]) === 'ru');
   let dark = $state(setting('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') === 'dark');
-  const t = (en, russian) => ru ? russian : en;
+  const t = (en: string, russian: string) => ru ? russian : en;
   $effect(() => {
     const html = document.documentElement;
     html.lang = ru ? 'ru' : 'en';
@@ -34,14 +39,14 @@
     } catch { /* Preferences still work without browser storage. */ }
   });
 
-  function preference(name,value){
+  function preference(name: string,value: string){
     document.cookie=name+'='+value+'; Path=/; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'');
   }
   const writable = !!document.querySelector('meta[name="campaignrepo-mode"][content="m5"]');
-  let invitation = $state.raw(null);
-  let invites = $state.raw([]);
+  let invitation = $state.raw<{campaignName:string; role:string} | null>(null);
+  let invites = $state.raw<Invite[]>([]);
   const portal = $derived(writable && screen === 'portal');
-  let wiki = $state.raw(null);
+  let wiki = $state.raw<Snapshot | null>(null);
   let editing = $state(false);
   const discard = () => !editing || confirm(t('Discard your unsaved changes?', 'Отменить несохранённые изменения?'));
   const manage = $derived(screen === 'members');
@@ -50,9 +55,9 @@
     // Full document exits are handled by the editor's beforeunload guard.
     if (!navigation.willUnload && !discard()) navigation.cancel();
   });
-  let user = $state.raw(null);
-  let people = $state.raw([]);
-  let gameTypes = $state.raw([]);
+  let user = $state.raw<{id: number, isAdmin: boolean, mustChangePassword: boolean} | null>(null);
+  let people = $state.raw<Person[]>([]);
+  let gameTypes = $state.raw<string[]>([]);
   let sessionError = $state(false);
 
   function denied() {
@@ -76,18 +81,17 @@
     } catch { sessionError = true; }
   }
 
-  let campaigns = $state.raw([]);
-  let board = $state.raw(null);
-  let page = $state.raw(null);
-  let results = $state.raw(null);
+  let campaigns = $state.raw<Campaign[]>([]);
+  let board = $state.raw<{nodes: {image?: string, slug: string, name: string, category: string, tags: string[]}[], entries: {source: string, target?: string, text: string, color: string, tags: string[], updatedBy: string, updatedAt: string}[]} | null>(null);
+  let page = $state.raw<{slug: string, frontmatter: {name: string, category: string, summary?: string, tags?: string[], relationships?: {target: string, label?: string, type: string}[]}, content: string, outgoingLinks?: {target: string}[]} | null>(null);
+  let results = $state.raw<{slug: string, title: string}[] | null>(null);
   let query = $state('');
   let status = $state('loading');
-  const nodes = $derived(new Map(board?.nodes.map(n => [n.slug, n])));
-  const entries = $derived(board?.entries.filter(e => !page || e.source === page.slug || e.target === page.slug));
+  const nodes = $derived.by(() => new Map(board?.nodes.map(n => [n.slug, n])));
+  const entries = $derived.by(() => board?.entries.filter(e => !page || e.source === page.slug || e.target === page.slug) ?? []);
   const campaign = $derived(campaigns.find(c => String(c.id) === id));
-  const fm = $derived(page?.frontmatter);
 
-  async function get(url, signal) {
+  async function get(url: string, signal: AbortSignal) {
     const response = await fetch(url, { cache: 'no-store', redirect: 'error', signal });
     if (!response.ok) throw new Error('Unavailable');
     return response.json();
@@ -95,7 +99,7 @@
 
   // Only preferences persist. Discard the previous projection before revalidation,
   // even when returning from the browser's back/forward cache.
-  let active = $state.raw(null);
+  let active = $state.raw<AbortController | null>(null);
   function clear() {
     active?.abort();
     invitation = null;
@@ -127,11 +131,11 @@
         if (!info.user?.id) throw new Error('Invalid user');
         user = info.user;
         gameTypes = info.gameTypes ?? ['Custom'];
-        if (user.mustChangePassword && screen !== 'change-password' && !token) {
+        if (info.user.mustChangePassword && screen !== 'change-password' && !token) {
           location.replace('/change-password');
           return;
         }
-        if (screen === 'change-password' || user.mustChangePassword) {
+        if (screen === 'change-password' || info.user.mustChangePassword) {
           status = 'rotation';
           return;
         }
@@ -148,7 +152,7 @@
           return;
         }
         if (screen === 'admin') {
-          if (!user.isAdmin) throw new Error('Unavailable');
+          if (!info.user.isAdmin) throw new Error('Unavailable');
           const data = await get('/api/admin/users', signal);
           if (signal.aborted) return;
           people = data.users;
@@ -159,9 +163,9 @@
         throw new Error('Unavailable');
       }
       const found = search && query.trim()
-        ? await get('/api/search?' + new URLSearchParams({ q: query.trim(), campaignId: id, mode: 'player' }), signal)
+        ? await get('/api/search?' + new URLSearchParams({ q: query.trim(), campaignId: String(id), mode: 'player' }), signal)
         : null;
-      const list = await get('/api/campaigns', signal);
+      const list: {campaigns: Campaign[]} = await get('/api/campaigns', signal);
       if (id && !list.campaigns.some(c => String(c.id) === id)) throw new Error('Unavailable');
       if (portal) {
         const snapshot = await get(api + '/wiki', signal);
@@ -173,7 +177,7 @@
       }
       if (manage) {
         const selected = list.campaigns.find(c => String(c.id) === id);
-        if (!['owner','gm'].includes(selected.role)) throw new Error('Unavailable');
+        if (!selected || !['owner','gm'].includes(selected.role)) throw new Error('Unavailable');
         const [data, links] = await Promise.all([
           get(api + '/admin/members', signal),
           get(api + '/admin/invites', signal)
@@ -199,7 +203,8 @@
         const focus = new URLSearchParams(location.search).get('focus');
         if (focus && board.nodes.some(n => n.slug === focus)) {
           await tick();
-          if (!signal.aborted) document.querySelector('.pin[href="' + dossier(focus) + '"]')?.focus();
+          const pin = document.querySelector('.pin[href="' + resolve(dossier(focus)) + '"]');
+          if (!signal.aborted && pin instanceof HTMLElement) pin.focus();
         }
       }
     } catch {
@@ -224,7 +229,7 @@
   });
 
   // Portrait URLs are server projections. Never turn user content into HTML.
-  function portrait(node) {
+  function portrait(node?: {image?: string}) {
     const path = node?.image;
     if (!path?.startsWith('/campaign-media/' + id + '/')) return;
     const url = new URL(path, location.origin);
@@ -234,7 +239,7 @@
 
 <svelte:window onpagehide={clear} onpageshow={event => { if (event.persisted) load(); }} />
 
-{#snippet avatar(node)}
+{#snippet avatar(node: {image?: string; name: string} | undefined)}
   <div class="portrait">
     {#if portrait(node)}
       <img alt="" src={portrait(node)} loading="lazy">
@@ -244,18 +249,18 @@
   </div>
 {/snippet}
 
-{#snippet tags(values)}
+{#snippet tags(values: string[] | undefined)}
   {#if values?.length}
-    <div class="tags">{#each values as tag}<span>#{tag}</span>{/each}</div>
+    <div class="tags">{#each values as tag,i (i)}<span>#{tag}</span>{/each}</div>
   {/if}
 {/snippet}
 
-{#snippet person(key)}
-  {#if nodes.has(key)}<a href={dossier(key)}>{nodes.get(key).name}</a>{/if}
+{#snippet person(key: string)}
+  {#if nodes.has(key)}<a href={resolve(dossier(key))}>{nodes.get(key)?.name}</a>{/if}
 {/snippet}
 
 <header>
-  <a class="brand" href="/dashboard"><span aria-hidden="true">✧</span> CampaignRepo</a>
+  <a class="brand" href={resolve('/dashboard')}><span aria-hidden="true">✧</span> CampaignRepo</a>
   <nav>
     <button data-language aria-label={t('Switch to Russian', 'Перейти на английский')} onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</button>
     <button data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')} onclick={() => {dark = !dark;if(writable)preference('cr-appearance',dark?'dark':'light')}}>{dark ? '☀' : '☾'}</button>
@@ -266,44 +271,44 @@
   <div class="trail">
     {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
     {#if id}
-      <a class="back" href={slug ? boardPath : '/dashboard'}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
+      <a class="back" href={slug ? resolve(boardPath) : resolve('/dashboard')}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
     {/if}
     {#if user && !id && status !== 'rotation'}
       {#if screen === 'admin'}
-        <a href="/dashboard">← {t('Campaigns','Кампании')}</a>
+        <a href={resolve('/dashboard')}>← {t('Campaigns','Кампании')}</a>
       {:else}
-        <a href="/change-password">{t('Change password','Сменить пароль')}</a>
-        {#if user.isAdmin}<a data-accounts href="/admin">{t('Accounts','Аккаунты')}</a>{/if}
+        <a href={resolve('/change-password')}>{t('Change password','Сменить пароль')}</a>
+        {#if user.isAdmin}<a data-accounts href={resolve('/admin')}>{t('Accounts','Аккаунты')}</a>{/if}
       {/if}
     {/if}
     {#if id && !portal && user && campaign?.storageBackend === 'local'}
-      <a data-portal href={'/campaigns/' + id}>{t('Campaign portal','Портал кампании')}</a>
+      <a data-portal href={resolve(`campaigns/${id}`)}>{t('Campaign portal','Портал кампании')}</a>
     {/if}
     {#if status === 'ready' && (id || !user)}<small>{t('Read only','Только чтение')}</small>{/if}
   </div>
   {#if status === 'error'}
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button onclick={() => load()}>{t('Retry','Повторить')}</button>
-  {:else if status === 'loading'}
+  {:else if status === 'loading' || !active}
     <p role="status">{t('Loading…','Загрузка…')}</p>
-  {:else if status === 'portal'}
+  {:else if status === 'portal' && Wiki && campaign && wiki}
     <Wiki {t} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing />
   {:else if status !== 'ready'}
     <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
     <h1>{t('Campaigns','Кампании')}</h1>
     <div class="cards">
-      {#each campaigns as c}
+      {#each campaigns as c (c.id)}
         <div>
-        <a class="campaign" href={'/campaigns/' + c.id + '/investigation'}>
+        <a class="campaign" href={resolve(`campaigns/${c.id}/investigation`)}>
           <small>{c.gameType}</small><h2>{c.name} ↗</h2>
           {c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}
         </a>
         {#if user && c.storageBackend === 'local'}
-          <a class="manage" data-portal href={'/campaigns/' + c.id}>{t('Campaign portal','Портал кампании')} →</a>
+          <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Campaign portal','Портал кампании')} →</a>
         {/if}
         {#if user && ['owner','gm'].includes(c.role)}
-          <a class="manage" data-members href={'/campaigns/' + c.id + '/admin'}>{t('Members','Участники')} →</a>
+          <a class="manage" data-members href={resolve(`campaigns/${c.id}/admin`)}>{t('Members','Участники')} →</a>
         {/if}
         </div>
       {:else}
@@ -311,7 +316,7 @@
       {/each}
     </div>
     {#if user}<Access {t} view="create" {gameTypes} signal={active.signal} {denied} />{/if}
-  {:else}
+  {:else if board && campaign}
     <div class="tools">
       <strong>{campaign.name}</strong>
       <form role="search" onsubmit={e => { e.preventDefault(); load(true); }}>
@@ -322,8 +327,8 @@
     {#if results}
       <section class="results" aria-live="polite">
         <h2>{t('Results','Результаты')} · {results.length}</h2>
-        {#each results as hit}
-          <a href={dossier(hit.slug)}>{hit.title}</a>
+        {#each results as hit,i (i)}
+          <a href={resolve(dossier(hit.slug))}>{hit.title}</a>
         {/each}
       </section>
     {/if}
@@ -331,17 +336,17 @@
       <article class="dossier">
         {@render avatar(nodes.get(page.slug))}
         <div>
-          <small>{t('Dossier','Досье')} · {fm.category}</small>
-          <h1>{fm.name}</h1>
-          {#if fm.summary}<p>{fm.summary}</p>{/if}
-          {@render tags(fm.tags)}
-          {#if writable && wiki}
-            <Article {t} {dossier} page={{...page,body:page.content}} pages={wiki.pages} />
+          <small>{t('Dossier','Досье')} · {page.frontmatter.category}</small>
+          <h1>{page.frontmatter.name}</h1>
+          {#if page.frontmatter.summary}<p>{page.frontmatter.summary}</p>{/if}
+          {@render tags(page.frontmatter.tags)}
+          {#if writable && wiki && Article}
+            <Article {t} {dossier} page={{...page,body:page.content} as ArticleData} pages={wiki.pages as ArticleData[]} />
           {:else if page.content}<p class="text">{page.content}</p>{/if}
-          {#each page.outgoingLinks ?? [] as link}
+          {#each page.outgoingLinks ?? [] as link,i (i)}
             {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
           {/each}
-          {#each fm.relationships ?? [] as link}
+          {#each page.frontmatter.relationships ?? [] as link,i (i)}
             {#if nodes.has(link.target)}<p>{link.label || link.type} → {@render person(link.target)}</p>{/if}
           {/each}
         </div>
@@ -350,8 +355,8 @@
       <h1>{t('Investigation','Расследование')}</h1>
       <h2>{t('Dossiers','Досье')} · {board.nodes.length}</h2>
       <div class="cards">
-        {#each board.nodes as node}
-          <a class="pin" href={dossier(node.slug)}>
+        {#each board.nodes as node (node.slug)}
+          <a class="pin" href={resolve(dossier(node.slug))}>
             {@render avatar(node)}
             <div><small>{node.category}</small><h3>{node.name}</h3>{@render tags(node.tags)}</div>
           </a>
@@ -360,7 +365,7 @@
     {/if}
     <h2>{t('Notes and connections','Заметки и связи')} · {entries.length}</h2>
     <div class="cards">
-      {#each entries as entry}
+      {#each entries as entry,i (i)}
         <article class="entry" data-color={entry.color}>
           <strong>{@render person(entry.source)}{#if entry.target} → {@render person(entry.target)}{/if}</strong>
           <p class="text">{entry.text}</p>

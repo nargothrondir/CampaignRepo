@@ -1,4 +1,6 @@
-<script>
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import type { Translate, ArticleData, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
   import Palette from "./Palette.svelte";
   import Settings from './Settings.svelte';
   let settings=$state(false);
@@ -6,9 +8,12 @@
   import {tick} from 'svelte';
   import {slugify} from '../../lib/slug.ts';
 
-  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable()} = $props();
+  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable()}: {
+    t: Translate; campaign: Campaign; wiki: Snapshot; api: string; boardPath: BoardPath;
+    dossier: (slug: string) => DossierPath; signal: AbortSignal; denied: () => void; editing?: boolean;
+  } = $props();
   const manager = $derived(['owner','gm'].includes(campaign.role));
-  let snapshot = $state.raw(null);
+  let snapshot = $state.raw<Snapshot | null>(null);
   const pages = $derived((snapshot ?? wiki).pages);
   const templates = $derived(manager ? (snapshot ?? wiki).templates : []);
   const categories = $derived([...new Set(pages.map(p => p.frontmatter.category).filter(Boolean))].sort());
@@ -21,30 +26,31 @@
       (!term || [f.name, f.summary, f.tags, f.aliases, body].some(v => String(v ?? '').toLowerCase().includes(term))));
   });
 
-  let draft = $state(null);
+  let draft = $state<{create: boolean, editTemplate: boolean, slug: string, sha: string | null, template: {path: string, sha: string} | null, originalBody?: string, body: string, previous: Partial<Fields>, frontmatter: Fields} | null>(null);
   let saving = $state(false);
   let problem = $state('');
   let saved = $state('');
-  let nameInput = $state(), searchInput = $state();
+  let nameInput = $state<HTMLInputElement>(), searchInput = $state<HTMLInputElement>();
 
-  let reading = $state.raw(null);
-  let watching = $state(null);
+  let reading = $state.raw<WikiPage | null>(null);
+  let watching = $state<boolean | null>(null);
   let preview = $state(false);
   let watchError = $state(false);
   let watchRequest = 0;
 
-  async function read(page) {
+  async function read(page: WikiPage) {
     if (saving || !manager) return;
     reading = page;
     watching = null;
     watchError = false;
     problem = '';
     await tick();
-    document.querySelector('[data-reading]')?.focus();
+    const article = document.querySelector('[data-reading]');
+    if (article instanceof HTMLElement) article.focus();
     await watch('GET');
   }
 
-  async function watch(method) {
+  async function watch(method: string) {
     const item = reading;
     if (!item || saving) return;
     const token = ++watchRequest;
@@ -90,17 +96,19 @@
     } finally {saving = false;}
   }
 
-  async function open(page, create = true, editTemplate = false) {
-    if (!manager || saving) return;
+  async function open(page: WikiPage | null, create = true, editTemplate = false) {
+    if (!manager || saving || (!create && !page)) return;
+    const template = create && page?.path && page.sha ? {path:page.path,sha:page.sha} : null;
+    if (create && page && !template) return;
     saved = problem = '';
     reading = null;
     preview = false;
-    const fields = page?.frontmatter ?? {category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
+    const fields = page?.frontmatter ?? {name:'', category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
     draft = {
-      template:create && page ? {path:page.path,sha:page.sha} : null,
+      template,
       originalBody:page?.body,
       editTemplate, previous:create ? {} : fields,
-      create, slug:create ? '' : page.slug, sha:create ? null : page.sha,
+      create, slug:create ? '' : page?.slug ?? '', sha:create ? null : page?.sha ?? null,
       frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
       body:page?.body ?? ''
     };
@@ -117,14 +125,14 @@
     searchInput?.focus();
   }
 
-  function guard(event) {
+  function guard(event: BeforeUnloadEvent) {
     if (editing) {
       event.preventDefault();
       event.returnValue = true;
     }
   }
 
-  async function save(event) {
+  async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!manager || !draft || saving || signal.aborted) return;
     const {create, slug, sha, frontmatter, body} = draft;
@@ -135,7 +143,7 @@
     }
     // On edits the server merges these fields under the expected revision.
     // Avoid a JSON number round trip for unrelated, potentially large metadata.
-    const fields = {
+    const fields: Fields = {
       name:frontmatter.name.trim(), category:frontmatter.category.trim(), summary:frontmatter.summary
     };
     if (!create && !draft.editTemplate) {
@@ -147,8 +155,8 @@
             ? t('Share the player alias and description?', 'Открыть игрокам псевдоним и описание?')
             : t('Share the real name and player-visible text?', 'Открыть игрокам настоящее имя и доступный им текст?'))) return;
       fields.playerName = frontmatter.playerName;
-      for (const key of ['playerDescription','hidePortraitFromPlayers','visibility']) {
-        if (frontmatter[key] !== prev[key]) fields[key] = frontmatter[key];
+      for (const key of ['playerDescription','hidePortraitFromPlayers','visibility'] as const) {
+        if (frontmatter[key] !== prev[key]) Object.assign(fields, {[key]: frontmatter[key]});
       }
     }
     const content = draft.template && body === draft.originalBody ? body.replace(/^# .*/m, () => '# ' + fields.name) : body;
@@ -191,7 +199,7 @@
 <small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
 <h1>{campaign.name}</h1>
 <div class="tools">
-  <a href={boardPath}>{t('Investigation','Расследование')} ↗</a>
+  <a href={resolve(boardPath)}>{t('Investigation','Расследование')} ↗</a>
   {#if !draft && !settings && !saving}
     <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
   {/if}
@@ -234,7 +242,7 @@
     <label>{t('Category','Категория')}
       <input name="category" required list="categories" bind:value={draft.frontmatter.category} disabled={saving}>
       <datalist id="categories">
-        {#each new Set(['npc','character','location','faction','item','lore','event',...categories]) as option}
+        {#each new Set(['npc','character','location','faction','item','lore','event',...categories]) as option (option)}
           <option value={option}></option>
         {/each}
       </datalist>
@@ -282,7 +290,7 @@
       {/if}
     </div>
     <button type="button" data-preview aria-expanded={preview} onclick={() => preview=!preview}>{t('GM preview','Предпросмотр мастера')}</button>
-    {#if preview}<div class="wide"><Article {t} page={draft} {pages} {dossier} gm /></div>{/if}
+    {#if preview}<div class="wide"><Article {t} page={draft as ArticleData} {pages} {dossier} gm /></div>{/if}
     <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
     <button type="button" data-cancel disabled={saving} onclick={() => {
       if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
@@ -294,7 +302,7 @@
     <details>
       <summary>{t('Create from template','Создать по шаблону')} · {templates.length}</summary>
       <div class="tags">
-        {#each templates as template}
+        {#each templates as template (template.path)}
           <button data-template={template.slug} onclick={() => open(template)}>{template.frontmatter.name || template.slug}</button>
           <button data-edit-template={template.slug} onclick={() => open(template,false,true)}>{t('Edit','Изменить')} · {template.frontmatter.name || template.slug}</button>
         {/each}
@@ -309,12 +317,12 @@
     <label>{t('Category','Категория')}
       <select data-category-filter bind:value={category}>
         <option value="">{t('All categories','Все категории')}</option>
-        {#each categories as value}<option {value}>{value}</option>{/each}
+        {#each categories as value (value)}<option {value}>{value}</option>{/each}
       </select>
     </label>
   </div>
   <div class="cards">
-    {#each matches as page}
+    {#each matches as page (page.slug)}
       {#if manager}
         <article class="campaign" data-page={page.slug}>
           {@render heading(page)}
@@ -322,7 +330,7 @@
           <button data-edit onclick={() => open(page,false)}>{t('Edit','Изменить')}</button>
         </article>
       {:else}
-        <a class="campaign" data-page={page.slug} href={dossier(page.slug)}>{@render heading(page)}</a>
+        <a class="campaign" data-page={page.slug} href={resolve(dossier(page.slug))}>{@render heading(page)}</a>
       {/if}
     {:else}
       <p>{t('No matching pages.','Страницы не найдены.')}</p>
@@ -330,12 +338,12 @@
   </div>
 {/if}
 
-{#snippet heading(page)}
+{#snippet heading(page: WikiPage)}
   <small>{page.frontmatter.category}</small>
   <h3>{page.frontmatter.name}</h3>
   {#if page.frontmatter.summary}<p>{page.frontmatter.summary}</p>{/if}
   {#if page.frontmatter.tags?.length}
-    <div class="tags">{#each page.frontmatter.tags as tag}<span>#{tag}</span>{/each}</div>
+    <div class="tags">{#each page.frontmatter.tags as tag,i (i)}<span>#{tag}</span>{/each}</div>
   {/if}
 {/snippet}
 

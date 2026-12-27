@@ -21,10 +21,17 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Build static client
+      - name: Install locked dependencies
         run: |
           npm ci --ignore-scripts --no-audit
           npm --prefix m3/web ci --ignore-scripts --no-audit
+      - name: Lint, typecheck and test static client
+        run: |
+          npm --prefix m3/web run lint
+          npm --prefix m3/web run typecheck
+          npm --prefix m3/web test
+      - name: Build and verify CSP
+        run: |
           npm --prefix m3/web run build
       - name: Check both server configurations and build the isolated reader
         working-directory: m3/server
