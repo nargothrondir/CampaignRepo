@@ -6,6 +6,7 @@
   import { t } from '$lib/demo.svelte';
   let { children } = $props();
   const settings = $derived(page.url.pathname === '/settings');
+  const favorites = $derived(page.url.pathname === '/favorites');
 </script>
 
 <svelte:head><title>{t('Nightfall','Сумерки')} · CampaignRepo</title></svelte:head>
@@ -23,7 +24,9 @@
       <AppBar.Trail>
         <nav class="flex flex-wrap gap-1">
           <a data-home href={resolve('/')} aria-current={page.url.pathname==='/'?'page':undefined}
-            class="btn {!settings?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Overview','Обзор')}</a>
+            class="btn {!settings && !favorites?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Overview','Обзор')}</a>
+          <a data-favorites href={resolve('/favorites')} aria-current={favorites?'page':undefined}
+            class="btn {favorites?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Favorites','Избранное')}</a>
           <a data-settings href={resolve('/settings')} aria-current={settings?'page':undefined}
             class="btn {settings?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Settings','Настройки')}</a>
         </nav>

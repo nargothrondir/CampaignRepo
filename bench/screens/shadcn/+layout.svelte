@@ -16,8 +16,9 @@
         </svg>
         {t('Nightfall','Сумерки')}
       </div>
-      <nav class="flex gap-1">
+      <nav class="flex flex-wrap gap-1">
         <Button href="/" data-home variant={page.url.pathname === '/' ? 'secondary' : 'ghost'}>{t('Directory','Картотека')}</Button>
+        <Button href="/favorites" data-favorites variant={page.url.pathname === "/favorites" ? "secondary" : "ghost"}>{t("Favorites","Избранное")}</Button>
         <Button href="/settings" data-settings variant={page.url.pathname === '/settings' ? 'secondary' : 'ghost'}>{t('Settings','Настройки')}</Button>
       </nav>
     </div>

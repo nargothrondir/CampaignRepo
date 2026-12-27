@@ -18,6 +18,7 @@
     </strong>
     <nav>
       <a data-home href={resolve('/')} aria-current={page.url.pathname==='/'?'page':undefined}>{t('Directory','Картотека')}</a>
+      <a data-favorites href={resolve('/favorites')} aria-current={page.url.pathname==='/favorites'?'page':undefined}>{t('Starred','Избранное')}</a>
       <a data-settings href={resolve('/settings')} aria-current={page.url.pathname==='/settings'?'page':undefined}>{t('Settings','Настройки')}</a>
     </nav>
   </div>
