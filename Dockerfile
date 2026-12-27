@@ -1,4 +1,7 @@
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
+# CVE-2026-124747 affects the BusyBox family in the pinned Alpine base.
+# Keep the minimum in the image build so an outdated mirror fails closed.
+RUN apk add --no-cache --upgrade 'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
