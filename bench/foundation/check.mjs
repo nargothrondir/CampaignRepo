@@ -77,11 +77,12 @@ async function exercise(role, touch) {
     await expect(page.locator('html')).toHaveAttribute('data-theme',mode);
     await capture('dashboard');
     await page.goto(origin+'/campaigns/1/investigation');
-    const pin=page.locator('.pin').filter({hasText:role==='player'?'Сущность во Тьме':'Альбрехт'}).first();
+    const pin=page.locator('.pin').filter({hasText:'Сущность во Тьме'}).first();
     await pin.waitFor();
     await capture('board');
     await activate(pin);
     await page.locator('.dossier h1').waitFor();
+    await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
     if(role==='player'){
       assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
       await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
@@ -89,6 +90,10 @@ async function exercise(role, touch) {
     await capture('dossier');
     await page.goto(origin+'/campaigns/1');
     await page.locator('[data-wiki-search]').waitFor();
+    if(role==='player') {
+      await expect(page.locator('[data-settings],[data-edit]')).toHaveCount(0);
+      assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
+    } else await expect(page.locator('[data-page="albrecht"]')).toBeVisible();
     await capture('wiki');
     await page.keyboard.press('Control+k');
     await page.getByRole('dialog').waitFor();
