@@ -100,6 +100,17 @@ async function exercise(role, touch) {
     await capture('palette');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).not.toBeVisible();
+    if(role==='gm'){
+      await activate(page.locator('[data-page="albrecht"] [data-edit]'));
+      const portrait=page.locator('input[name="hidePortrait"]');
+      await expect(portrait).toBeVisible();
+      await expect(portrait).toBeChecked();
+      const save=page.locator('[data-save]');
+      await expect(save).toBeVisible();
+      const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
+      assert.notEqual(await fill(save),await fill(page.locator('[data-cancel]')));
+      await capture('editor');
+    }
   } finally {
     await context.close();
   }
