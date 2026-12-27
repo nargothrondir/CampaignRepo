@@ -31,16 +31,6 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
-      - run: 'CAMPAIGNREPO_DB=:memory: npm run build'
-      - name: Exercise the production server with isolated users
-        run: |
-          npx --no-install playwright install --with-deps chromium
-          cp -r public .next/standalone/
-          cp -r .next/static .next/standalone/.next/
-          mkdir -p .next/standalone/node_modules/better-sqlite3/prebuilds
-          cp "node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node" .next/standalone/node_modules/better-sqlite3/prebuilds/
-          node scripts/group-smoke.mjs
       - name: Build the legacy runtime and check the BusyBox security floor
         run: |
           docker build --tag "$CAMPAIGNREPO_IMAGE" .
@@ -50,6 +40,26 @@ jobs:
               apk info -e "$package>=1.38.0-r12"
             done
           '
+      - name: Run legacy tests with recovery tools from the tested image
+        run: |
+          tools=$(mktemp -d)
+          container=$(docker create --network=none "$CAMPAIGNREPO_IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          for tool in age age-keygen; do
+            docker cp "$container:/usr/local/bin/$tool" "$tools/$tool"
+            "$tools/$tool" --version
+          done
+          export PATH="$tools:$PATH"
+          npm test
+      - run: 'CAMPAIGNREPO_DB=:memory: npm run build'
+      - name: Exercise the production server with isolated users
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          mkdir -p .next/standalone/node_modules/better-sqlite3/prebuilds
+          cp "node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node" .next/standalone/node_modules/better-sqlite3/prebuilds/
+          node scripts/group-smoke.mjs
       - name: Check Compose startup, CLI and persistence across recreation
         run: |
           docker compose up --no-build --pull never --wait --wait-timeout 120
