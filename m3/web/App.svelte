@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AppBar } from '@skeletonlabs/skeleton-svelte';
   import { resolve } from '$app/paths';
   import type { ArticleData, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
   import { sessionChanges } from './src/session.js';
@@ -251,7 +252,7 @@
 
 {#snippet tags(values: string[] | undefined)}
   {#if values?.length}
-    <div class="tags">{#each values as tag,i (i)}<span>#{tag}</span>{/each}</div>
+    <div class="tags">{#each values as tag,i (i)}<span class="badge preset-tonal">#{tag}</span>{/each}</div>
   {/if}
 {/snippet}
 
@@ -259,14 +260,31 @@
   {#if nodes.has(key)}<a href={resolve(dossier(key))}>{nodes.get(key)?.name}</a>{/if}
 {/snippet}
 
-<header>
-  <a class="brand" href={resolve('/dashboard')}><span aria-hidden="true">✧</span> CampaignRepo</a>
-  <nav>
-    <button data-language aria-label={t('Switch to Russian', 'Перейти на английский')} onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</button>
-    <button data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')} onclick={() => {dark = !dark;if(writable)preference('cr-appearance',dark?'dark':'light')}}>{dark ? '☀' : '☾'}</button>
-    {#if user}<button data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
-  </nav>
-</header>
+<AppBar class="masthead">
+  <AppBar.Toolbar class="shell-bar">
+    <AppBar.Headline>
+      <a class="brand" href={resolve('/dashboard')}>
+        <svg aria-hidden="true" width="30" height="34" viewBox="0 0 32 36" fill="none" stroke="currentColor">
+          <path d="M16 1 31 18 16 35 1 18Z M16 6V30 M6 18H26"/>
+          <circle cx="16" cy="18" r="8"/>
+          <path d="M16 10Q5 18 16 26Q27 18 16 10" fill="currentColor"/>
+        </svg>
+        CampaignRepo
+      </a>
+    </AppBar.Headline>
+    <AppBar.Trail>
+      <nav aria-label={t('Application','Приложение')}>
+        <button class="btn" data-language aria-label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
+          onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</button>
+        <button class="btn" data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')}
+          onclick={() => {dark = !dark;if(writable)preference('cr-appearance',dark?'dark':'light')}}>
+          <span aria-hidden="true">{dark ? '☀' : '☾'}</span>
+        </button>
+        {#if user}<button class="btn" data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
+      </nav>
+    </AppBar.Trail>
+  </AppBar.Toolbar>
+</AppBar>
 <main>
   <div class="trail">
     {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
@@ -284,11 +302,11 @@
     {#if id && !portal && user && campaign?.storageBackend === 'local'}
       <a data-portal href={resolve(`campaigns/${id}`)}>{t('Campaign portal','Портал кампании')}</a>
     {/if}
-    {#if status === 'ready' && (id || !user)}<small>{t('Read only','Только чтение')}</small>{/if}
+    {#if status === 'ready' && (id || !user)}<small class="badge preset-tonal">{t('Read only','Только чтение')}</small>{/if}
   </div>
   {#if status === 'error'}
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
-    <button onclick={() => load()}>{t('Retry','Повторить')}</button>
+    <button class="btn preset-outlined" onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading' || !active}
     <p role="status">{t('Loading…','Загрузка…')}</p>
   {:else if status === 'portal' && Wiki && campaign && wiki}
@@ -300,9 +318,9 @@
     <div class="cards">
       {#each campaigns as c (c.id)}
         <div>
-        <a class="campaign" href={resolve(`campaigns/${c.id}/investigation`)}>
+        <a class="card campaign" href={resolve(`campaigns/${c.id}/investigation`)}>
           <small>{c.gameType}</small><h2>{c.name} ↗</h2>
-          {c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}
+          <span class="badge preset-tonal">{c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}</span>
         </a>
         {#if user && c.storageBackend === 'local'}
           <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Campaign portal','Портал кампании')} →</a>
@@ -320,12 +338,12 @@
     <div class="tools">
       <strong>{campaign.name}</strong>
       <form role="search" onsubmit={e => { e.preventDefault(); load(true); }}>
-        <input type="search" bind:value={query} maxlength="120" placeholder={t('Search the campaign','Поиск по кампании')} aria-label={t('Search the campaign','Поиск по кампании')}/>
-        <button>{t('Search','Найти')}</button>
+        <input class="input" type="search" bind:value={query} maxlength="120" placeholder={t('Search the campaign','Поиск по кампании')} aria-label={t('Search the campaign','Поиск по кампании')}/>
+        <button class="btn">{t('Search','Найти')}</button>
       </form>
     </div>
     {#if results}
-      <section class="results" aria-live="polite">
+      <section class="card results" aria-live="polite">
         <h2>{t('Results','Результаты')} · {results.length}</h2>
         {#each results as hit,i (i)}
           <a href={resolve(dossier(hit.slug))}>{hit.title}</a>
@@ -333,7 +351,7 @@
       </section>
     {/if}
     {#if page}
-      <article class="dossier">
+      <article class="card dossier">
         {@render avatar(nodes.get(page.slug))}
         <div>
           <small>{t('Dossier','Досье')} · {page.frontmatter.category}</small>
@@ -356,7 +374,7 @@
       <h2>{t('Dossiers','Досье')} · {board.nodes.length}</h2>
       <div class="cards">
         {#each board.nodes as node (node.slug)}
-          <a class="pin" href={resolve(dossier(node.slug))}>
+          <a class="card pin" href={resolve(dossier(node.slug))}>
             {@render avatar(node)}
             <div><small>{node.category}</small><h3>{node.name}</h3>{@render tags(node.tags)}</div>
           </a>
@@ -366,7 +384,7 @@
     <h2>{t('Notes and connections','Заметки и связи')} · {entries.length}</h2>
     <div class="cards">
       {#each entries as entry,i (i)}
-        <article class="entry" data-color={entry.color}>
+        <article class="card entry" data-color={entry.color}>
           <strong>{@render person(entry.source)}{#if entry.target} → {@render person(entry.target)}{/if}</strong>
           <p class="text">{entry.text}</p>
           {@render tags(entry.tags)}

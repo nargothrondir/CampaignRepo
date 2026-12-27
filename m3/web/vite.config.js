@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import adapter from '@sveltejs/adapter-static';
@@ -17,6 +18,7 @@ const announcer = {
 
 export default defineConfig({
   plugins: [
+    tailwindcss(),
     announcer,
     sveltekit({
       adapter: adapter({ pages:'dist', fallback:'index.html' }),

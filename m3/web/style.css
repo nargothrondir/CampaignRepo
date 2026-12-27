@@ -1,54 +1,117 @@
-:root {
-  color-scheme: light;
-  --paper:#f6f2ea; --card:#fffcf5; --ink:#23252b; --muted:#685f58;
-  --line:#d9d0c4; --accent:#8e2d39; --wash:#f1e6dc;
-  font: 16px/1.55 system-ui,sans-serif;
-  color:var(--ink); background:var(--paper);
+@import "tailwindcss" source(none);
+@import "@skeletonlabs/skeleton";
+@import "@skeletonlabs/skeleton-svelte";
+@import "@skeletonlabs/skeleton/themes/cerberus";
+
+@source "./*.svelte";
+@source "./src";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Keep document appearance independent of Skeleton's named preset on #app.
+   Apply the same overrides to the document canvas and the preset scope. */
+:root, #app[data-theme="cerberus"] {
+  --color-primary-50: #fff6f6;
+  --color-primary-100: #f5e6e6;
+  --color-primary-200: #ffafbb;
+  --color-primary-300: #ed8999;
+  --color-primary-400: #d4667c;
+  --color-primary-500: #a83e58;
+  --color-primary-600: #843348;
+  --color-primary-700: #71273b;
+  --color-primary-800: #562135;
+  --color-primary-900: #44252f;
+  --color-primary-950: #2b1a22;
+  --color-surface-50: #fffdf8;
+  --color-surface-100: #f4f0e9;
+  --color-surface-200: #d8cdbf;
+  --color-surface-300: #cdbfc0;
+  --color-surface-400: #ab999a;
+  --color-surface-500: #826f73;
+  --color-surface-600: #655959;
+  --color-surface-700: #50464e;
+  --color-surface-800: #312a31;
+  --color-surface-900: #201e24;
+  --color-surface-950: #151317;
+  --color-root-bg-light: var(--color-surface-100);
+  --color-root-bg-dark: var(--color-surface-950);
+  --typo-heading--font-family: Georgia, serif;
+  --typo-heading--font-weight: normal;
+  --typo-anchor--color-light: var(--color-primary-600);
+  --typo-anchor--color-dark: var(--color-primary-200);
+
+  /* Existing article, editor and dialog styles consume these aliases. */
+  --paper: light-dark(var(--color-root-bg-light), var(--color-root-bg-dark));
+  --card: light-dark(var(--color-surface-50), var(--color-surface-900));
+  --ink: light-dark(var(--color-surface-950), var(--color-surface-50));
+  --muted: light-dark(var(--color-surface-600), var(--color-surface-300));
+  --line: light-dark(var(--color-surface-200), var(--color-surface-700));
+  --accent: light-dark(var(--typo-anchor--color-light), var(--typo-anchor--color-dark));
+  --wash: light-dark(var(--color-primary-100), var(--color-primary-900));
 }
-:root[data-theme=dark] {
-  color-scheme:dark;
-  --paper:#141519; --card:#202126; --ink:#f6efe4; --muted:#c0b8ae;
-  --line:#414046; --accent:#ffad9d; --wash:#342931;
+:root {color-scheme:light; font:100%/1.55 system-ui,sans-serif; color:var(--ink); background:var(--paper)}
+:root[data-theme=dark] {color-scheme:dark}
+body {overflow-wrap:anywhere; color:inherit; font:inherit}
+
+/* Preserve native dialog layout and document semantics after Preflight. */
+dialog {margin:auto; padding:1rem}
+p, .prose :is(ul,ol,pre) {margin-block:1em}
+.prose :is(ul,ol) {list-style:revert; padding-inline-start:1.5rem}
+.prose :is(h4,h5,h6) {font-weight:bold; margin-block:1em}
+.prose hr {margin-block:1rem}
+a {color:var(--accent); text-decoration:underline; text-underline-offset:.22em}
+
+.masthead {
+  background:var(--color-primary-950);
+  color:var(--color-surface-50);
+  border-bottom:2px solid var(--color-warning-300);
 }
-* {box-sizing:border-box}
-body {margin:0; overflow-wrap:anywhere}
-header, main {width:min(1120px,92%); margin:auto}
-header, nav, form, .tools, .trail {display:flex; align-items:center; gap:.6rem}
-header, .tools, .trail {justify-content:space-between; flex-wrap:wrap; padding:1rem 0}
-header {border-bottom:1px solid var(--line)}
+.shell-bar, main {width:min(1120px,92%); margin-inline:auto}
+.shell-bar, nav, form, .tools, .trail {display:flex; align-items:center; gap:.6rem}
+.shell-bar, .tools, .trail {justify-content:space-between; flex-wrap:wrap; padding:1rem 0}
+.shell-bar {padding-block:.75rem}
+.shell-bar nav {flex-wrap:wrap}
+.masthead .btn {color:inherit; background:transparent; border:1px solid var(--color-surface-600)}
+.masthead .btn:hover {background:var(--color-primary-900); border-color:currentColor; filter:none}
+.masthead :focus-visible {outline-color:var(--color-warning-300)}
 main {padding-bottom:4rem}
-a {color:var(--accent); text-underline-offset:.22em}
-button, input {min-height:44px; padding:.65rem .9rem; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; font:inherit}
+button, input {min-height:44px}
 button {cursor:pointer; min-width:44px}
+button:not(.btn), input:not(.input) {
+  padding:.65rem .9rem; border:1px solid var(--line);
+  border-radius:var(--radius-base); background:var(--card); color:inherit; font:inherit;
+}
+input[type=checkbox] {appearance:auto; accent-color:var(--accent)}
 input, form, .tools>*, .pin>*, .dossier>* {min-width:0}
 input {flex:1}
 form button {background:var(--accent); color:var(--paper); border:0; font-weight:600}
-nav button {padding:.35rem; font-size:1rem}
 button:hover, .cards a:hover {border-color:var(--accent)}
 :focus-visible {outline:3px solid var(--accent); outline-offset:3px}
-h1,h2,h3,.brand,.tools strong {font-family:Georgia,serif; font-weight:normal; line-height:1.15; margin:0}
-.brand {text-decoration:none; color:inherit; font-size:clamp(1.1rem,4vw,1.5rem)}
-.brand span {color:var(--accent)}
+h1,h2,h3,.brand,.tools strong {font-family:var(--typo-heading--font-family); font-weight:var(--typo-heading--font-weight); line-height:1.15; margin:0}
+.brand {display:inline-flex; align-items:center; gap:.5rem; min-height:44px; text-decoration:none; color:inherit; font-size:clamp(1.1rem,4vw,1.5rem)}
+.brand svg {color:var(--color-warning-300)}
 h1 {font-size:clamp(2rem,6vw,4.4rem); letter-spacing:-.035em; margin:.45em 0}
 h2 {font-size:1.65rem; margin:1.5em 0 .7em}
 h3 {font-size:1.25rem; margin:.25em 0}
 .tools strong {font-size:1.5rem}
 small {font-size:.72rem; text-transform:uppercase; letter-spacing:.11em; color:var(--muted); font-weight:650}
 .trail small {margin-left:auto; color:var(--accent)}
+.cards > * {min-width:0}
 .cards {display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
 .campaign,.pin,.entry,.dossier,.results {
   display:block; background:var(--card); border:1px solid var(--line);
-  border-radius:8px; padding:1.25rem; text-decoration:none; color:inherit;
+  border-radius:var(--radius-container); padding:1.25rem; text-decoration:none; color:inherit;
 }
-.campaign {border-top:3px solid var(--accent)}
+.campaign,.dossier {border-top:3px solid var(--accent); box-shadow:var(--shadow-sm)}
 .campaign h2 {color:var(--accent)}
 .pin,.dossier {display:grid; align-items:start; gap:1rem; grid-template-columns:4rem 1fr}
 .dossier {grid-template-columns:minmax(120px,26%) 1fr; padding:clamp(1rem,4vw,3rem); gap:2rem; margin-top:1rem}
-.portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem Georgia,serif}
+.portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem var(--typo-heading--font-family)}
 .portrait img {width:100%; height:100%; object-fit:cover}
 .dossier .portrait {font-size:4rem}
 .tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.7rem}
-.tags span {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
+.tags span:not(.badge) {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
+.badge {max-width:100%; white-space:normal; font-size:.825rem}
+.tags .badge {color:var(--accent); background:var(--wash)}
 .entry {border-left:4px solid var(--line)}
 .entry[data-color=blue] {border-left-color:#487caa}
 .entry[data-color=red] {border-left-color:#c74e5a}
@@ -66,12 +129,12 @@ footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
 }
 
 .access {max-width:30rem;margin:5vh auto}
-.access form,.setup,.member {padding:1.25rem;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.access form,.setup,.member {padding:1.25rem;border:1px solid var(--line);border-radius:var(--radius-container);background:var(--card)}
 .access form,label {display:grid;gap:.5rem;min-width:0}
 .access form {gap:1rem}
 .access p {margin:0}
 label {font-size:.9rem;font-weight:600}
-label input,select {font:400 1rem system-ui,sans-serif;min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+label input:not([type=checkbox]),select {font:400 1rem system-ui,sans-serif;min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-base)}
 .setup,.member {display:flex;gap:.9rem;flex-wrap:wrap;align-items:end;margin-bottom:.6rem}
 .setup label {flex:1 1 15rem}
 .member {align-items:center}
@@ -81,7 +144,7 @@ label input,select {font:400 1rem system-ui,sans-serif;min-height:44px;width:100
 [role=alert] {color:var(--accent);font-weight:600}
 button:disabled {opacity:.65;cursor:wait}
 @media(max-width:480px){
-  nav {margin-left:auto}
+  .shell-bar nav {gap:.35rem}
   .setup button {width:100%}
 }
 .member details {width:100%}

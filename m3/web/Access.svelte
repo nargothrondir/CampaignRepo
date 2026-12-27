@@ -177,32 +177,32 @@
 {#if view === 'login'}
   <section class="access">
     <h1>{t('Sign in','Вход')}</h1>
-    <form id="login" method="post" onsubmit={authenticate}>
-      <label>{t('Email or username','Почта или имя пользователя')}<input required name="login" maxlength="254" autocomplete="username" /></label>
-      <label>{t('Password','Пароль')}<input required name="password" type="password" autocomplete="current-password" /></label>
+    <form class="card" id="login" method="post" onsubmit={authenticate}>
+      <label>{t('Email or username','Почта или имя пользователя')}<input class="input" required name="login" maxlength="254" autocomplete="username" /></label>
+      <label>{t('Password','Пароль')}<input class="input" required name="password" type="password" autocomplete="current-password" /></label>
       {@render warning()}
-      <button disabled={busy}>{t('Sign in','Войти')}</button>
+      <button class="btn" disabled={busy}>{t('Sign in','Войти')}</button>
     </form>
   </section>
 {:else if view === 'rotation'}
   <section class="access">
     <h1>{t('Change password','Смена пароля')}</h1>
-    <form id="rotation" method="post" onsubmit={authenticate}>
-      <label>{t('Current password','Текущий пароль')}<input required name="currentPassword" type="password" autocomplete="current-password" /></label>
-      <label>{t('New password','Новый пароль')}<input required name="newPassword" type="password" autocomplete="new-password" minlength="12" aria-describedby="limits" /></label>
+    <form class="card" id="rotation" method="post" onsubmit={authenticate}>
+      <label>{t('Current password','Текущий пароль')}<input class="input" required name="currentPassword" type="password" autocomplete="current-password" /></label>
+      <label>{t('New password','Новый пароль')}<input class="input" required name="newPassword" type="password" autocomplete="new-password" minlength="12" aria-describedby="limits" /></label>
       <p id="limits">{t('At least 12 characters, up to 72 UTF-8 bytes.','От 12 символов до 72 байт в UTF-8.')}</p>
       {@render warning()}
-      <button disabled={busy}>{t('Change password','Сменить пароль')}</button>
+      <button class="btn" disabled={busy}>{t('Change password','Сменить пароль')}</button>
     </form>
   </section>
 {:else if view === 'create'}
   <h2>{t('New local campaign','Новая локальная кампания')}</h2>
   <form id="create-campaign" class="setup" method="post" onsubmit={createCampaign}>
-    <label>{t('Campaign name','Название кампании')}<input name="name" required pattern=".*\S.*" /></label>
+    <label>{t('Campaign name','Название кампании')}<input class="input" name="name" required pattern=".*\S.*" /></label>
     <label>{t('Game system','Игровая система')}
-      <select name="gameType">{#each gameTypes as game (game)}<option value={game} selected={game==='Custom'}>{game}</option>{/each}</select>
+      <select class="select" name="gameType">{#each gameTypes as game (game)}<option value={game} selected={game==='Custom'}>{game}</option>{/each}</select>
     </label>
-    <button disabled={busy}>{t('Create campaign','Создать кампанию')}</button>
+    <button class="btn" disabled={busy}>{t('Create campaign','Создать кампанию')}</button>
   </form>
   {@render warning()}
 {:else if view === 'invite' && invitation}
