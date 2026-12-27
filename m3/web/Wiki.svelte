@@ -196,17 +196,18 @@
 
 <svelte:window onbeforeunload={guard} />
 
-<small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
-<h1>{campaign.name}</h1>
-<div class="tools">
-  <a href={resolve(boardPath)}>{t('Investigation','Расследование')} ↗</a>
+<div class="tools workspace">
+  <div>
+    <small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
+    <h1>{campaign.name}</h1>
+  </div>
   {#if !draft && !settings && !saving}
     <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
   {/if}
   {#if manager && !draft && !reading && !settings}
     <button data-settings onclick={()=>settings=true}>{t('Settings','Настройки')}</button>
     <button data-new-template onclick={() => open(null,true,true)}>{t('New template','Новый шаблон')}</button>
-    <button data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
+    <button class="btn" data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
   {/if}
 </div>
 
@@ -219,6 +220,7 @@
     <div class="tools">
       <button disabled={saving} onclick={() => {reading = null;close();}}>{t('All pages','Все страницы')}</button>
       <button disabled={saving} data-edit onclick={() => open(reading,false)}>{t('Edit','Изменить')}</button>
+      {@render publication(reading)}
       <button data-watch disabled={saving || watching===null} onclick={() => watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
       <button disabled={saving || problem==='delete'} data-delete onclick={remove}>{t('Delete','Удалить')}</button>
     </div>
@@ -229,8 +231,31 @@
     {/key}
   </article>
 {:else if manager && draft}
-  <h2>{draft.editTemplate && draft.create ? t('New template','Новый шаблон') : draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
   <form id="wiki-editor" class="setup" method="post" onsubmit={save}>
+    <div class="edit-actions wide">
+      <h2>{draft.editTemplate && draft.create ? t('New template','Новый шаблон') : draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
+      <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
+      <button type="button" data-cancel disabled={saving} onclick={() => {
+        if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
+      }}>{t('Cancel','Отмена')}</button>
+      {#if problem}
+        <p role="alert">
+          {#if problem === 'conflict'}
+            {t('This ID exists or the page changed. Copy your draft before reloading.', 'Идентификатор занят или страница изменилась. Скопируйте черновик перед обновлением.')}
+          {:else if problem === 'invalid'}
+            {t('Check the page ID, fields and content size.', 'Проверьте идентификатор, поля и размер страницы.')}
+          {:else if problem === 'refresh'}
+            {t('Saved. Reload to see the latest version.', 'Сохранено. Обновите страницу, чтобы увидеть новую версию.')}
+          {:else}
+            {t('Save not confirmed. Copy the draft and check the latest revision before retrying.', 'Сохранение не подтверждено. Скопируйте черновик и проверьте последнюю версию перед повтором.')}
+          {/if}
+        </p>
+      {/if}
+    </div>
+    <div class="wide revision">
+      {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
+      {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
+    </div>
     <label>{t('Name','Название')}
       <input required name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
     </label>
@@ -272,29 +297,8 @@
     <label class="wide">Markdown
       <textarea name="body" rows="14" bind:value={draft.body} disabled={saving}></textarea>
     </label>
-    <div class="wide">
-      {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
-      {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
-      {#if problem}
-        <p role="alert">
-          {#if problem === 'conflict'}
-            {t('This ID exists or the page changed. Copy your draft before reloading.', 'Идентификатор занят или страница изменилась. Скопируйте черновик перед обновлением.')}
-          {:else if problem === 'invalid'}
-            {t('Check the page ID, fields and content size.', 'Проверьте идентификатор, поля и размер страницы.')}
-          {:else if problem === 'refresh'}
-            {t('Saved. Reload to see the latest version.', 'Сохранено. Обновите страницу, чтобы увидеть новую версию.')}
-          {:else}
-            {t('Save not confirmed. Copy the draft and check the latest revision before retrying.', 'Сохранение не подтверждено. Скопируйте черновик и проверьте последнюю версию перед повтором.')}
-          {/if}
-        </p>
-      {/if}
-    </div>
     <button type="button" data-preview aria-expanded={preview} onclick={() => preview=!preview}>{t('GM preview','Предпросмотр мастера')}</button>
     {#if preview}<div class="wide"><Article {t} page={draft as ArticleData} {pages} {dossier} gm /></div>{/if}
-    <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
-    <button type="button" data-cancel disabled={saving} onclick={() => {
-      if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
-    }}>{t('Cancel','Отмена')}</button>
   </form>
 {:else}
   {#if saved}<p role="status">{t('Saved','Сохранено')} · {saved}</p>{/if}
@@ -309,8 +313,8 @@
       </div>
     </details>
   {/if}
-  <h2>{t('Pages','Страницы')} · {matches.length}</h2>
-  <div class="setup">
+  <div class="setup filters">
+    <h2 aria-live="polite">{t('Pages','Страницы')} · {matches.length}</h2>
     <label>{t('Search','Поиск')}
       <input type="search" data-wiki-search bind:this={searchInput} bind:value={query} maxlength="120">
     </label>
@@ -321,22 +325,33 @@
       </select>
     </label>
   </div>
-  <div class="cards">
+  <div class="cards directory">
     {#each matches as page (page.slug)}
       {#if manager}
         <article class="campaign" data-page={page.slug}>
-          {@render heading(page)}
+          <div>{@render heading(page)}</div>
+          {@render publication(page)}
           <button data-read onclick={() => read(page)}>{t('Read','Открыть')}</button>
           <button data-edit onclick={() => open(page,false)}>{t('Edit','Изменить')}</button>
         </article>
       {:else}
-        <a class="campaign" data-page={page.slug} href={resolve(dossier(page.slug))}>{@render heading(page)}</a>
+        <a class="campaign" data-page={page.slug} href={resolve(dossier(page.slug))}><div>{@render heading(page)}</div></a>
       {/if}
     {:else}
       <p>{t('No matching pages.','Страницы не найдены.')}</p>
     {/each}
   </div>
 {/if}
+
+{#snippet publication(item: WikiPage)}
+  {@const f = item.frontmatter}
+  {#if f.visibility === 'players' && f.approvalStatus === 'approved' && (f.playerId || !f.playerName)}
+    <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || item.slug))}
+      aria-label={t('Player view','Вид игрока')+' · '+item.frontmatter.name}>{t('Player view','Вид игрока')}</a>
+  {:else}
+    <small>{t('Unpublished','Не опубликовано')}</small>
+  {/if}
+{/snippet}
 
 {#snippet heading(page: WikiPage)}
   <small>{page.frontmatter.category}</small>
@@ -348,8 +363,47 @@
 {/snippet}
 
 <style>
+  [data-player-view] {min-height:44px;color:var(--accent);background:var(--wash)}
   .wide {flex:1 1 100%;min-width:0}
   textarea {width:100%;min-width:0;resize:vertical;color:inherit;background:var(--paper);font:1rem/1.6 monospace;padding:.75rem;border:1px solid var(--line);border-radius:6px}
   summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
-  article button {margin-top:1rem}
+  [data-new-page] {background:var(--accent);color:var(--paper)}
+  .edit-actions [role=alert] {flex-basis:100%;margin:0;font-size:.875rem}
+  @media(min-width:70rem) {
+    .directory .campaign > div:first-child {display:grid;grid-template-columns:8.5rem minmax(0,1fr) minmax(0,1.5fr) minmax(0,.65fr)}
+    .directory .tags {grid-column:4;justify-content:end}
+    .directory .campaign > :is(small,[data-player-view]) {width:10rem;text-align:center}
+  }
+  @media(max-width:640px) {
+    .directory .campaign :is(button,[data-player-view]) {padding-inline:.45rem;font-size:.875rem}
+  }
+  .workspace > div {margin-right:auto}
+  .workspace h1, .filters h2, .edit-actions h2 {margin:0}
+  .filters {padding:.5rem .75rem;align-items:center}
+  .filters label {grid-template-columns:auto minmax(0,1fr);align-items:center}
+  .filters label:first-of-type {flex-grow:3}
+  .directory {grid-template-columns:1fr;gap:0}
+  .directory .campaign {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.5rem .75rem;border-radius:0;border-top:0;box-shadow:none}
+  .directory .campaign:first-child {border-top:1px solid var(--line)}
+  .directory .campaign > div {flex:1 1 12rem;min-width:0;display:flex;align-items:center;gap:.3rem 1rem;flex-wrap:wrap}
+  .directory h3 {flex:1 1 12rem}
+  .directory > .campaign > div small {flex:0 1 8.5rem}
+  .directory p {flex:2 1 16rem;margin:0;color:var(--muted);font-size:.9rem}
+  .directory .tags {margin:0}
+  .directory .campaign:focus-within, .directory .campaign:hover {border-inline-start-color:var(--accent);background:var(--paper)}
+  .edit-actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;background:var(--card);border-bottom:1px solid var(--line);padding-block:.5rem;position:sticky;top:0;z-index:3}
+  .edit-actions h2 {margin-right:auto}
+  .edit-actions button {width:auto}
+  .revision {display:flex;gap:.25rem 1rem;flex-wrap:wrap;align-items:center;font-size:.9rem}
+  .revision footer {margin:0;min-width:0}
+  #wiki-editor {padding:.25rem 1rem 1rem;gap:.6rem 1rem}
+  #wiki-editor label {gap:.25rem}
+  @media(max-width:640px) {
+    .directory .campaign > div {flex-basis:100%}
+    .directory > .campaign > div small {flex-basis:auto}
+    .filters h2 {width:100%}
+    .edit-actions h2 {width:100%;font-size:1.1rem}
+    .edit-actions button {flex:1}
+    #wiki-editor {padding-inline:.65rem}
+  }
 </style>

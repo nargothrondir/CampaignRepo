@@ -10,7 +10,7 @@ export type Invite = {
 };
 export type Fields = {
   name: string; category: string; summary?: string; visibility?: string;
-  playerName?: string; playerDescription?: string; hidePortraitFromPlayers?: boolean;
+  playerId?: string; playerName?: string; playerDescription?: string; hidePortraitFromPlayers?: boolean;
   knownToPlayers?: boolean; keyLinks?: string[]; approvalStatus?: string; tags?: string[]; aliases?: string[];
 };
 export type ArticleData = { slug: string; body: string; frontmatter: Fields };

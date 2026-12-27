@@ -96,10 +96,8 @@ async function exercise(role, touch) {
     await activate(pin);
     await page.locator('.dossier h1').waitFor();
     await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
-    if(role==='player'){
-      assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
-      await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
-    }
+    assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
+    await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
     await capture('dossier');
     await measure('portrait',page.locator('.dossier .portrait'));
     await measure('title',page.locator('.dossier h1'));
@@ -109,6 +107,9 @@ async function exercise(role, touch) {
       await expect(page.locator('[data-settings],[data-edit]')).toHaveCount(0);
       assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
     } else await expect(page.locator('[data-page="albrecht"]')).toBeVisible();
+    await expect(page.locator('nav [aria-current="page"]')).toHaveText(touch?'Каталог':'Catalog');
+    await expect(page.locator('[data-page="council"] [data-player-view]')).toHaveCount(0);
+    if(role==='player') await expect(page.locator('[data-player-view],[data-members]')).toHaveCount(0);
     await capture('wiki');
     await measure('workspace',page.locator('main'));
     await measure('directory',page.locator('[data-page]').first().locator('..'));
@@ -119,6 +120,10 @@ async function exercise(role, touch) {
     const target=role==='gm'?page.locator('[data-page="albrecht"]'):page.locator('[data-page]').filter({hasText:'Сущность во Тьме'}).first();
     await expect(target).toBeVisible();
     await measure('result',target);
+    const filter=page.locator('[data-category-filter]');
+    await filter.selectOption('npc');
+    await expect(page.locator('[data-page]')).toHaveCount(1);
+    await filter.selectOption('');
     await search.fill('');
     await page.evaluate(()=>scrollTo(0,0));
     await page.keyboard.press('Control+k');
@@ -127,6 +132,15 @@ async function exercise(role, touch) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).not.toBeVisible();
     if(role==='gm'){
+      await activate(target.locator('[data-player-view]'));
+      await expect(page.locator('[data-projection]')).toBeVisible();
+      await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
+      assert.ok(!/albrecht/i.test(page.url()));
+      assert.ok(!/Альбрехт|Совет хранителей|Ищет старый реестр/.test(await page.locator('body').innerText()));
+      await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
+      await capture('published');
+      await activate(page.locator('[data-portal]'));
+      await expect(target).toBeVisible();
       const edit=target.locator('[data-edit]');
       await measure('edit',edit);
       await edit.scrollIntoViewIfNeeded();
@@ -156,9 +170,8 @@ async function exercise(role, touch) {
       assert.equal(initialPage.body,original);
       await body.scrollIntoViewIfNeeded();
       metrics.bodySave=await visible(save);
-      const y=await page.evaluate(()=>scrollY);
-      await save.scrollIntoViewIfNeeded();
-      metrics.extraScroll=Math.abs(await page.evaluate(()=>scrollY)-y);
+      assert.ok(metrics.initialSave && metrics.bodySave, "Save must remain visible");
+      await page.screenshot({path:'bench/foundation/'+role+'-'+mode+'-typing.png',animations:'disabled'});
       const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
       assert.notEqual(await fill(save),await fill(page.locator('[data-cancel]')));
       const write=async value=>{

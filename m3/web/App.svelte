@@ -286,24 +286,25 @@
   </AppBar.Toolbar>
 </AppBar>
 <main>
-  <div class="trail">
-    {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
-    {#if id}
-      <a class="back" href={slug ? resolve(boardPath) : resolve('/dashboard')}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
-    {/if}
-    {#if user && !id && status !== 'rotation'}
-      {#if screen === 'admin'}
-        <a href={resolve('/dashboard')}>← {t('Campaigns','Кампании')}</a>
-      {:else}
+  {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
+  {#if id || screen === 'dashboard' || status === 'accounts'}
+    <nav class="trail" aria-label={t('Sections','Разделы')}>
+      <a class={{back: !slug}} href={resolve('/dashboard')} aria-current={screen==='dashboard'?'page':undefined}>{t('Campaigns','Кампании')}</a>
+      {#if id}
+        {#if user && campaign?.storageBackend === 'local'}
+          <a data-portal href={resolve(`campaigns/${id}`)} aria-current={portal?'page':undefined}>{t('Catalog','Каталог')}</a>
+        {/if}
+        <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{t('Investigation','Расследование')}</a>
+        {#if user && campaign && ['owner','gm'].includes(campaign.role)}
+          <a data-members href={resolve(`campaigns/${id}/admin`)} aria-current={manage?'page':undefined}>{t('Members','Участники')}</a>
+        {/if}
+      {:else if user}
         <a href={resolve('/change-password')}>{t('Change password','Сменить пароль')}</a>
-        {#if user.isAdmin}<a data-accounts href={resolve('/admin')}>{t('Accounts','Аккаунты')}</a>{/if}
+        {#if user.isAdmin}<a data-accounts href={resolve('/admin')} aria-current={screen==='admin'?'page':undefined}>{t('Accounts','Аккаунты')}</a>{/if}
       {/if}
-    {/if}
-    {#if id && !portal && user && campaign?.storageBackend === 'local'}
-      <a data-portal href={resolve(`campaigns/${id}`)}>{t('Campaign portal','Портал кампании')}</a>
-    {/if}
-    {#if status === 'ready' && (id || !user)}<small class="badge preset-tonal">{t('Read only','Только чтение')}</small>{/if}
-  </div>
+    </nav>
+  {/if}
+  {#if status === 'ready' && (id || !user)}<small class="badge preset-tonal">{t('Read only','Только чтение')}</small>{/if}
   {#if status === 'error'}
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button class="btn preset-outlined" onclick={() => load()}>{t('Retry','Повторить')}</button>
@@ -323,7 +324,7 @@
           <span class="badge preset-tonal">{c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}</span>
         </a>
         {#if user && c.storageBackend === 'local'}
-          <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Campaign portal','Портал кампании')} →</a>
+          <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Catalog','Каталог')} →</a>
         {/if}
         {#if user && ['owner','gm'].includes(c.role)}
           <a class="manage" data-members href={resolve(`campaigns/${c.id}/admin`)}>{t('Members','Участники')} →</a>
@@ -351,6 +352,9 @@
       </section>
     {/if}
     {#if page}
+      {#if writable && ['gm','owner'].includes(campaign.role)}
+        <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться.')}</p>
+      {/if}
       <article class="card dossier">
         {@render avatar(nodes.get(page.slug))}
         <div>

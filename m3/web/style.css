@@ -66,10 +66,10 @@ a {color:var(--accent); text-decoration:underline; text-underline-offset:.22em}
   color:var(--color-surface-50);
   border-bottom:2px solid var(--color-warning-300);
 }
-.shell-bar, main {width:min(1120px,92%); margin-inline:auto}
+.shell-bar, main {width:calc(100% - clamp(1.5rem,5vw,6rem)); margin-inline:auto}
 .shell-bar, nav, form, .tools, .trail {display:flex; align-items:center; gap:.6rem}
-.shell-bar, .tools, .trail {justify-content:space-between; flex-wrap:wrap; padding:1rem 0}
-.shell-bar {padding-block:.75rem}
+.shell-bar, .tools {justify-content:space-between; flex-wrap:wrap; padding:.6rem 0}
+.shell-bar {padding-block:.3rem}
 .shell-bar nav {flex-wrap:wrap}
 .masthead .btn {color:inherit; background:transparent; border:1px solid var(--color-surface-600)}
 .masthead .btn:hover {background:var(--color-primary-900); border-color:currentColor; filter:none}
@@ -89,28 +89,45 @@ form button:not([type=button]) {background:var(--accent); color:var(--paper); bo
 button:hover, .cards a:hover {border-color:var(--accent)}
 :focus-visible {outline:3px solid var(--accent); outline-offset:3px}
 h1,h2,h3,.brand,.tools strong {font-family:var(--typo-heading--font-family); font-weight:var(--typo-heading--font-weight); line-height:1.15; margin:0}
-.brand {display:inline-flex; align-items:center; gap:.5rem; min-height:44px; text-decoration:none; color:inherit; font-size:clamp(1.1rem,4vw,1.5rem)}
+.brand {display:inline-flex; align-items:center; gap:.5rem; min-height:44px; text-decoration:none; color:inherit; font-size:clamp(1rem,3vw,1.25rem)}
 .brand svg {color:var(--color-warning-300)}
-h1 {font-size:clamp(2rem,6vw,4.4rem); letter-spacing:-.035em; margin:.45em 0}
-h2 {font-size:1.65rem; margin:1.5em 0 .7em}
-h3 {font-size:1.25rem; margin:.25em 0}
-.tools strong {font-size:1.5rem}
+h1 {font-size:clamp(1.45rem,2.4vw,2rem); letter-spacing:-.02em; margin:.45em 0}
+h2 {font-size:1.3rem; margin:1em 0 .5em}
+h3 {font-size:1.1rem; margin:.2em 0}
+.tools strong {font-size:1.2rem}
 small {font-size:.72rem; text-transform:uppercase; letter-spacing:.11em; color:var(--muted); font-weight:650}
-.trail small {margin-left:auto; color:var(--accent)}
+html {scroll-padding-block-start:5rem}
+html:has(#wiki-editor) {scroll-padding-block-start:8rem}
+.trail {position:sticky; top:0; z-index:2; background:var(--paper); border-bottom:1px solid var(--line); margin-bottom:.5rem; flex-wrap:wrap; gap:.15rem}
+html {scroll-padding-top:4rem}
+html:has(#wiki-editor) {scroll-padding-top:8rem}
+main:has(#wiki-editor) .trail {position:static}
+.trail a {display:flex; align-items:center; min-height:44px; padding:.35rem .8rem; border-bottom:3px solid transparent; text-decoration:none; color:inherit; font-size:.95rem}
+.trail a:hover {background:var(--card)}
+.trail [aria-current] {border-color:var(--accent); color:var(--accent); background:var(--wash); font-weight:650}
+@media(max-width:640px) {
+  .trail a {font-size:.875rem; padding-inline:.35rem}
+  html {scroll-padding-block-start:7rem}
+  html:has(#wiki-editor) {scroll-padding-top:11rem}
+}
+@media(max-height:420px) {
+  .trail {position:static}
+}
 .cards > * {min-width:0}
-.cards {display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.cards {display:grid; gap:.6rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
 .campaign,.pin,.entry,.dossier,.results {
   display:block; background:var(--card); border:1px solid var(--line);
-  border-radius:var(--radius-container); padding:1.25rem; text-decoration:none; color:inherit;
+  border-radius:var(--radius-container); padding:.8rem; text-decoration:none; color:inherit;
 }
 .campaign,.dossier {border-top:3px solid var(--accent); box-shadow:var(--shadow-sm)}
 .campaign h2 {color:var(--accent); margin-block:.6em}
-.pin,.dossier {display:grid; align-items:start; gap:1rem; grid-template-columns:4rem 1fr}
-.dossier {grid-template-columns:minmax(120px,26%) 1fr; padding:clamp(1rem,4vw,3rem); gap:2rem; margin-top:1rem}
+.pin,.dossier {display:grid; align-items:start; gap:.75rem; grid-template-columns:2.75rem minmax(0,1fr)}
+.dossier {grid-template-columns:clamp(4rem,9vw,8rem) minmax(0,1fr); padding:1rem; gap:1rem; margin-top:.5rem}
 .portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem var(--typo-heading--font-family)}
 .portrait img {width:100%; height:100%; object-fit:cover}
-.dossier .portrait {font-size:4rem}
-.tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.7rem}
+.dossier .portrait {font-size:2rem}
+.dossier .prose, [data-reading] .prose {max-width:80ch}
+.tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.35rem}
 .tags span:not(.badge) {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
 .badge {max-width:100%; white-space:normal; font-size:.825rem}
 .tags .badge {color:var(--accent); background:var(--wash)}
@@ -126,7 +143,8 @@ footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
 .results a {display:block; padding:.65rem 0; border-top:1px solid var(--line)}
 @media(max-width:640px){
   .dossier {display:block}
-  .dossier .portrait {width:6rem; margin-bottom:1rem}
+  .dossier .portrait {float:left; width:3rem; margin:0 .75rem .25rem 0}
+  .dossier .prose {clear:both}
   form {width:100%}
 }
 
@@ -149,6 +167,8 @@ button:disabled {opacity:.65;cursor:wait}
   .shell-bar {width:calc(100% - 1.5rem); gap:.4rem; padding-block:.5rem}
   .shell-bar nav {gap:.35rem}
   .shell-bar .btn {padding-inline:.45rem}
+  .brand svg {width:1.25rem}
+  .brand {gap:.25rem}
   .setup button {width:100%}
 }
 .member details {width:100%}
