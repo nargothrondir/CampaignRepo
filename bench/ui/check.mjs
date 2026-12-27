@@ -118,4 +118,4 @@ async function profile(mobile,role){
 try{
   for(const mobile of [false,true])for(const role of ['gm','player'])await profile(mobile,role);
 }finally{await browser.close();writeFileSync('bench/ui/result.json',JSON.stringify(result,null,2))}
-assert.ok(result.profiles.every(r=>!r.failure&&!r.errors.length&&!r.csp.length&&!r.overflow.length));
+assert.ok(result.profiles.every(r=>!r.failure&&!r.errors.length&&!r.csp.length&&!r.overflow.length&&!r.additional.length));
