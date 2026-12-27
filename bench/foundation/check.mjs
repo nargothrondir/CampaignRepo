@@ -105,6 +105,11 @@ async function exercise(role, touch) {
       const portrait=page.locator('input[name="hidePortrait"]');
       await expect(portrait).toBeVisible();
       await expect(portrait).toBeChecked();
+      assert.ok(await portrait.evaluate(el=>{
+        const label=el.labels[0].getBoundingClientRect();
+        const box=el.getBoundingClientRect();
+        return label.height>=44 && box.width>=20 && box.left-label.left<12;
+      }), 'Keep the portrait checkbox next to its clickable label');
       const save=page.locator('[data-save]');
       await expect(save).toBeVisible();
       const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
