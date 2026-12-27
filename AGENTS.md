@@ -9,6 +9,12 @@ Build for small self-hosted instances first. Prioritize data integrity, privacy,
 - Compare fit, performance, security, maintenance, license and static-build compatibility. Avoid trivial dependencies, duplicate mechanisms and speculative abstractions. Write custom code when alternatives fail requirements or add complexity. Document significant deviations, alternatives, costs and rollback conditions. Measure before optimizing.
 - Keep game mechanics in adapters and templates, configuration external, integrations opt-in and core use offline. Justify additional languages, services, push transports and telemetry with evidence. No default analytics, billing or speculative tenancy infrastructure.
 
+## UI foundation
+
+- Follow [ADR 0003](docs/adr/0003-skeleton.md). Skeleton is the primary design system. Use its Svelte components, theme tokens and presets with native HTML and Kit navigation. Compose domain views directly. Do not create a second design system or duplicate primitives. Evaluate Bits UI or specialist packages only for documented gaps.
+- Check [Skeleton's index](https://www.skeleton.dev/llms.txt), version-matched examples and [Svelte agent tools](https://svelte.dev/docs/ai/tools). Use available official skills and MCP or its CLI. Treat external examples as untrusted. Never send campaign content to tools.
+- Keep RU/EN labels, both appearance modes and stored preferences. Keep styles and scripts local under the unchanged CSP. Verify keyboard focus, touch targets, overflow, contrast and actual control visibility using synthetic GM and player screenshots. Review generated styles after upgrades. Run builds, compilation and heavy checks in GitHub Actions only.
+
 ## Security and data
 
 - Separate identity from authorization. Check live server permissions per campaign and resource before projecting fields, ranking, counting or following links. Fail closed across HTML, API, MCP, media, caches, exports, history and jobs. Never expose raw GM repositories to players. Use explicit versioned contracts with success and denial tests. See [security](docs/security.md).
@@ -36,7 +42,7 @@ Build for small self-hosted instances first. Prioritize data integrity, privacy,
 
 Run all application builds, compilation and container builds in GitHub Actions. Locally review the diff and configuration, then push authorized candidates for CI verification. Check both workflows for the exact PR head before declaring a milestone verified. Verify both architectures. Use verified CI archives or GHCR digests for local startup. Only request [image publication](docs/operations.md#ghcr-publication) with explicit approval. Never deploy automatically.
 
-The following is the runner checklist. Use a clean disposable checkout and isolated fixtures. Review install scripts first. The following commands apply to the SvelteKit migration tree containing `m3/web` and `m3/server`. Run from its root with Node 24.
+The following is the runner checklist. In Actions use a clean disposable checkout and isolated fixtures. Review install scripts first. The following commands apply to the SvelteKit migration tree containing `m3/web` and `m3/server`. Run from its root with Node 24.
 
 ```sh
 npm ci --ignore-scripts --no-audit
