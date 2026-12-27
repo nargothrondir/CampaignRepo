@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { t, people, ui } from '$lib/demo.svelte';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
@@ -34,7 +35,7 @@
 
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
   {#each results as person (person.id)}
-    <a data-open href="/dossier" onclick={() => ui.id = person.id} class="group rounded-xl outline-offset-4">
+    <a data-open href={resolve('/dossier')} onclick={() => ui.id = person.id} class="group rounded-xl outline-offset-4">
       <Card.Root data-person class="h-full gap-0 border transition-colors group-hover:border-rose-600 {ui.compact ? 'py-3' : 'py-6'}">
         <Card.Content class={ui.compact ? 'px-3' : 'px-6'}>
           <Profile {person}/>

@@ -2,6 +2,7 @@ set -eu
 test "$GITHUB_ACTIONS" = true
 cd m3/web
 mkdir -p src/lib
+sed -i 's|sveltekit({|sveltekit({ alias: { "$lib":"src/lib" },|' vite.config.js
 mv ./*.svelte "$RUNNER_TEMP/"
 mv src/routes "$RUNNER_TEMP/original"
 cp -R "../../bench/screens/$UI" src/routes
@@ -20,10 +21,11 @@ fi
 if [ "$UI" = skeleton ]; then
   npm install -DE --no-audit @skeletonlabs/skeleton@5.0.7 @skeletonlabs/skeleton-svelte@5.0.7
 elif [ "$UI" = shadcn ]; then
-  echo '@import "tailwindcss";' > src/lib/theme.css
+  touch src/lib/theme.css
   cp jsconfig.json tsconfig.json
-  npx --yes shadcn-svelte@1.8.2 init --preset a2r6bw --skip-preflight --base-color zinc --css src/lib/theme.css --lib-alias '$lib' --utils-alias '$lib/utils' --components-alias '$lib/components' --ui-alias '$lib/components/ui' --hooks-alias '$lib/hooks' --no-deps-install
+  printf '\r' | npx --yes shadcn-svelte@1.8.2 init --preset a2r6bw --skip-preflight --base-color zinc --css src/lib/theme.css --lib-alias '$lib' --utils-alias '$lib/utils' --components-alias '$lib/components' --ui-alias '$lib/components/ui' --hooks-alias '$lib/hooks' --no-deps-install
   test -s components.json
+  grep -q -- "--background" src/lib/theme.css
   npx --yes shadcn-svelte@1.8.2 add -y card button badge input label separator --no-deps-install
   npm install --no-audit
 fi

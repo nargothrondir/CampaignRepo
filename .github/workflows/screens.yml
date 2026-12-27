@@ -53,6 +53,10 @@ jobs:
           done
           pid=$(docker inspect -f '{{.State.Pid}}' "$id")
           docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node "$LAB/check.mjs" "$UI"
+      - name: Inspect selected screen with official Svelte MCP CLI
+        run: |
+          cd m3/web
+          npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer src/routes/favorites/+page.svelte
       - name: Dependency audit
         if: always()
         run: npm --prefix m3/web audit --audit-level=high

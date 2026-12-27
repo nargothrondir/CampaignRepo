@@ -74,6 +74,7 @@ for(const mobile of [false,true]){
    await expect(p.locator('[data-entry]')).toHaveCount(2)
    await screen('favorites')
    await click('star')
+   await expect(p.locator('body')).toContainText(mobile?'Ведёт второй':'Keeps a second')
    await expect(el('pin')).toHaveAttribute('aria-pressed','true')
    await click('favorites')
    await click('remove'); await click('remove')

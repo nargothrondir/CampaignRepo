@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { people, pin, t, ui } from '$lib/demo.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
@@ -15,7 +16,7 @@
       <li data-entry>
         <Card.Root class={ui.compact ? 'py-3' : 'py-6'}>
           <Card.Content class="flex flex-wrap items-center justify-between gap-4">
-            <a data-star href="/dossier" onclick={() => ui.id = id}
+            <a data-star href={resolve('/dossier')} onclick={() => ui.id = id}
               class="min-w-0 grow rounded-lg outline-offset-4 hover:text-rose-800 dark:hover:text-rose-300">
               <Profile {person}/>
               <p class="mt-3 text-sm text-muted-foreground">{person.place}</p>
