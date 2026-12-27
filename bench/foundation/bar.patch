@@ -15,12 +15,12 @@ index e9fac7d..1852bb2 100644
 +  {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
 +  {#if id || screen === 'dashboard' || status === 'accounts'}
 +    <nav class="trail" aria-label={t('Sections','Разделы')}>
-+      <a class:back={!slug} href={resolve('/dashboard')} aria-current={screen==='dashboard'?'page':undefined}>{t('Campaigns','Кампании')}</a>
++      <a class={{back: !slug}} href={resolve('/dashboard')} aria-current={screen==='dashboard'?'page':undefined}>{t('Campaigns','Кампании')}</a>
 +      {#if id}
 +        {#if user && campaign?.storageBackend === 'local'}
 +          <a data-portal href={resolve(`campaigns/${id}`)} aria-current={portal?'page':undefined}>{t('Catalog','Каталог')}</a>
 +        {/if}
-+        <a class:back={!!slug} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{t('Investigation','Расследование')}</a>
++        <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{t('Investigation','Расследование')}</a>
 +        {#if user && campaign && ['owner','gm'].includes(campaign.role)}
 +          <a data-members href={resolve(`campaigns/${id}/admin`)} aria-current={manage?'page':undefined}>{t('Members','Участники')}</a>
 +        {/if}

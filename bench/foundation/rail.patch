@@ -10,10 +10,10 @@ index e9fac7d..f583319 100644
 -      <a class="back" href={slug ? resolve(boardPath) : resolve('/dashboard')}>← {slug ? t('Investigation','Расследование') : t('Campaigns','Кампании')}</a>
 -    {/if}
 -    {#if user && !id && status !== 'rotation'}
-+<main class:workspace={!!id && !!campaign}>
++<main class={{workspace: !!id && !!campaign}}>
 +  {#if id && campaign}
 +    <nav class="rail" aria-label={t('Campaign','Кампания')}>
-+      <a class:back={!slug} href={resolve('/dashboard')}>← {t('Campaigns','Кампании')}</a>
++      <a class={{back: !slug}} href={resolve('/dashboard')}>← {t('Campaigns','Кампании')}</a>
 +      {#if user && campaign.storageBackend === 'local'}
 +        {#if portal}
 +          <span aria-current="page">{t('Catalog','Каталог')}</span>
@@ -21,7 +21,7 @@ index e9fac7d..f583319 100644
 +          <a data-portal href={resolve(`campaigns/${id}`)}>{t('Catalog','Каталог')}</a>
 +        {/if}
 +      {/if}
-+      <a class:back={!!slug} href={resolve(boardPath)} aria-current={board ? 'page' : undefined}>{t('Investigation','Расследование')}</a>
++      <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={board ? 'page' : undefined}>{t('Investigation','Расследование')}</a>
 +      {#if user && ['owner','gm'].includes(campaign.role)}
 +        <a data-members href={resolve(`campaigns/${id}/admin`)} aria-current={manage ? 'page' : undefined}>{t('Members','Участники')}</a>
 +      {/if}
