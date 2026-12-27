@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head><title>{t('Starred','Избранное')}</title></svelte:head>
-<section class="paper sheet" class:compact={ui.compact}>
+<section class={['paper sheet',{compact:ui.compact}]}>
   <div class="kicker">{t('Personal index','Личный указатель')}</div>
   <h1>{t('Starred','Избранное')}</h1>
   {#each favorites as p (p.id)}

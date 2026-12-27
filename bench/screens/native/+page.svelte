@@ -20,7 +20,7 @@
   </dl>
 </section>
 <input type="search" data-search bind:value={query} aria-label={t('Find by name','Поиск по имени')} placeholder={t('Find by name…','Поиск по имени…')}/>
-<div class="cards" class:compact={ui.compact}>
+<div class={['cards',{compact:ui.compact}]}>
   {#each items as p (p.id)}
     <a class="paper" data-person data-open href={resolve('/dossier')} onclick={()=>ui.id=p.id}>
       <div class="line">
