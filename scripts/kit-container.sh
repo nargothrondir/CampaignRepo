@@ -93,3 +93,7 @@ request /_app/boot.js 200 '' application/javascript
 request "$2" 200 '' text/css
 request /_app/missing.js 404
 PROBE
+
+if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+  printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+fi

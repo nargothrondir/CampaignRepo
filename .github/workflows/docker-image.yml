@@ -13,6 +13,7 @@ permissions:
 env:
   NEXT_TELEMETRY_DISABLED: "1"
   COMPOSE_PROJECT_NAME: campaignrepo-ci
+  CAMPAIGNREPO_IMAGE: campaignrepo-legacy:${{ github.sha }}
 
 jobs:
   verify:
@@ -40,9 +41,18 @@ jobs:
           mkdir -p .next/standalone/node_modules/better-sqlite3/prebuilds
           cp "node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node" .next/standalone/node_modules/better-sqlite3/prebuilds/
           node scripts/group-smoke.mjs
+      - name: Build the legacy runtime and check the BusyBox security floor
+        run: |
+          docker build --tag "$CAMPAIGNREPO_IMAGE" .
+          docker run --rm --network=none --read-only --entrypoint sh "$CAMPAIGNREPO_IMAGE" -ec '
+            for package in busybox busybox-binsh ssl_client; do
+              apk info -v "$package"
+              apk info -e "$package>=1.38.0-r12"
+            done
+          '
       - name: Check Compose startup, CLI and persistence across recreation
         run: |
-          docker compose up --build --wait --wait-timeout 120
+          docker compose up --no-build --pull never --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:3000/api/health/live
           curl -fsS http://127.0.0.1:3000/api/health/ready
           test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://other.invalid' \
@@ -56,7 +66,7 @@ jobs:
             touch /app/campaigns/.ci-marker
           '
           openssl rand -hex 24 | docker compose exec -T campaignrepo node scripts/operator.mjs bootstrap ci@example.test
-          docker compose up --force-recreate --wait --wait-timeout 120
+          docker compose up --no-build --pull never --force-recreate --wait --wait-timeout 120
           docker compose exec -T campaignrepo test -f /app/campaigns/.ci-marker
           docker compose exec -T campaignrepo node -e '
             const db = require("better-sqlite3")(process.env.CAMPAIGNREPO_DB, {readonly: true})
@@ -74,11 +84,25 @@ jobs:
           '
       - name: Scan the exact tested image without sharing the Docker socket
         run: |
-          docker image save "$(docker compose images -q campaignrepo)" -o "$RUNNER_TEMP/image.tar"
+          test "$(docker image inspect --format '{{.Id}}' "$CAMPAIGNREPO_IMAGE")" = "$(docker inspect --format '{{.Image}}' "$(docker compose ps -aq campaignrepo)")"
+          docker image save "$CAMPAIGNREPO_IMAGE" -o "$RUNNER_TEMP/image.tar"
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
             -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             --cache-dir /tmp/trivy image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Archive tested legacy image
+        run: |
+          cd "$RUNNER_TEMP"
+          mv image.tar legacy-linux-amd64.tar
+          sha256sum legacy-linux-amd64.tar > legacy-linux-amd64.tar.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: legacy-linux-amd64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/legacy-linux-amd64.tar
+            ${{ runner.temp }}/legacy-linux-amd64.tar.sha256
+          if-no-files-found: error
+          retention-days: 7
       - name: Stop disposable test services
         if: always()
         run: docker compose down --volumes

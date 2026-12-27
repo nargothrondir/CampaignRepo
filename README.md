@@ -64,7 +64,7 @@ The application uses Next.js, React, TypeScript, and SQLite. Its database holds 
 
 ## Docker
 
-Build locally with `docker compose up --build --detach --wait`. Provision the first operator with `docker compose exec campaignrepo node scripts/operator.mjs bootstrap operator@example.test`. The [operator guide](docs/operations.md) covers both required volumes, HTTPS, optional capabilities, recovery and upgrades. The image-only Compose file expects a verified CAMPAIGNREPO_IMAGE digest. No image is published by this workflow.
+Load a verified CI image as described in the [operator guide](docs/operations.md), set `CAMPAIGNREPO_IMAGE` and run `docker compose up --no-build --pull never --detach --wait`. Provision the first operator with `docker compose exec campaignrepo node scripts/operator.mjs bootstrap operator@example.test`. The [operator guide](docs/operations.md) covers both required volumes, HTTPS, optional capabilities, recovery and upgrades. Actions retains test images for seven days. No registry push or deployment is performed.
 
 ## Campaign Setup
 

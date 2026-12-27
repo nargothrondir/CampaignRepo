@@ -1,6 +1,6 @@
 services:
   campaignrepo:
-    image: "${CAMPAIGNREPO_IMAGE:?Set CAMPAIGNREPO_IMAGE to a verified image digest}"
+    image: "${CAMPAIGNREPO_IMAGE:?Set CAMPAIGNREPO_IMAGE to a verified prebuilt image}"
     init: true
     read_only: true
     cap_drop: [ALL]
