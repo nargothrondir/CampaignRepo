@@ -22,7 +22,7 @@
     <aside class="card preset-tonal space-y-5 p-5">
       <div><h2 class="mb-2 font-bold">{t('Location','Место')}</h2>{person.place}</div>
       <h2 class="mb-2 font-bold">{t('Known contact','Связь')}</h2>
-      <button type="button" data-related class="btn preset-filled-primary-500 w-full whitespace-normal" onclick={()=>ui.id=person.link}>
+      <button type="button" data-related class="btn bg-primary-900 text-white dark:bg-primary-200 dark:text-black w-full whitespace-normal" onclick={()=>ui.id=person.link}>
         {people[person.link].name} <span aria-hidden="true">→</span>
       </button>
     </aside>

@@ -31,7 +31,7 @@
     {:else}
       <div class="card preset-tonal space-y-5 p-8 text-center">
         <p>{t('Star someone in their dossier to see them here.','Отметьте звёздочкой персонажа в досье, чтобы добавить его сюда.')}</p>
-        <a class="btn preset-filled-primary-500" href={resolve('/')}>{t('Browse directory','Открыть картотеку')}</a>
+        <a class="btn bg-primary-900 text-white dark:bg-primary-200 dark:text-black" href={resolve('/')}>{t('Browse directory','Открыть картотеку')}</a>
       </div>
     {/each}
   </div>

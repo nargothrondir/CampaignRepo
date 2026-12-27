@@ -15,15 +15,15 @@
     {#each options as option (option.key)}
       <div class="flex items-center justify-between gap-2 p-5 sm:p-7">
         <Switch checked={ui[option.key]} onCheckedChange={d=>{saved=false;ui[option.key]=d.checked}}>
-          <Switch.Control {...{[option.data]:''}}><Switch.Thumb/></Switch.Control>
-          <Switch.Label>{option.label}</Switch.Label>
+          <Switch.Control><Switch.Thumb/></Switch.Control>
+          <Switch.Label {...{[option.data]:''}}>{option.label}</Switch.Label>
           <Switch.HiddenInput/>
         </Switch>
         <span class="badge preset-tonal">{option.value}</span>
       </div>
     {/each}
     <div class="flex flex-wrap items-center gap-4 p-5 sm:p-7">
-      <button type="button" data-save class="btn preset-filled-primary-500" onclick={()=>{persist();saved=true}}>
+      <button type="button" data-save class="btn bg-primary-900 text-white dark:bg-primary-200 dark:text-black" onclick={()=>{persist();saved=true}}>
         {t('Save preferences','Сохранить')}
       </button>
       <span role="status">{saved?t('Settings saved','Настройки сохранены'):''}</span>

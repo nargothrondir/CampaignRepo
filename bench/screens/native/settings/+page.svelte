@@ -14,7 +14,7 @@
   <p>{t('These preferences apply to this browser.','Настройки действуют в этом браузере.')}</p>
   <div class="line row">
     {t('Interface language','Язык интерфейса')}
-    <button data-language aria-pressed={ui.ru} onclick={()=>flip('ru')}>Русский</button>
+    <button data-language aria-pressed={ui.ru} onclick={()=>flip('ru')}>{t('Русский','English')}</button>
   </div>
   <div class="line row">
     {t('Appearance','Оформление')}

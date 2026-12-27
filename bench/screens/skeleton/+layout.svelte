@@ -9,7 +9,7 @@
   const favorites = $derived(page.url.pathname === '/favorites');
 </script>
 
-<svelte:head><title>{t('Nightfall','Сумерки')} · CampaignRepo</title></svelte:head>
+<svelte:head><title>{settings?t('Settings','Настройки'):favorites?t('Favorites','Избранное'):page.url.pathname==='/dossier'?t('Dossier','Досье'):t('Overview','Обзор')} · CampaignRepo</title></svelte:head>
 <div data-theme="cerberus" class="min-h-screen bg-surface-100 text-surface-950 dark:bg-surface-950 dark:text-surface-50">
   <AppBar class="border-b border-current/15 bg-surface-50 dark:bg-surface-900">
     <AppBar.Toolbar class="mx-auto w-full max-w-6xl grid-cols-1 gap-y-3 py-3 sm:grid-cols-[1fr_auto]">
@@ -24,11 +24,11 @@
       <AppBar.Trail>
         <nav class="flex flex-wrap gap-1">
           <a data-home href={resolve('/')} aria-current={page.url.pathname==='/'?'page':undefined}
-            class="btn {!settings && !favorites?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Overview','Обзор')}</a>
+            class="btn {!settings && !favorites?'bg-primary-900 text-white dark:bg-primary-200 dark:text-black':'hover:preset-tonal'}">{t('Overview','Обзор')}</a>
           <a data-favorites href={resolve('/favorites')} aria-current={favorites?'page':undefined}
-            class="btn {favorites?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Favorites','Избранное')}</a>
+            class="btn {favorites?'bg-primary-900 text-white dark:bg-primary-200 dark:text-black':'hover:preset-tonal'}">{t('Favorites','Избранное')}</a>
           <a data-settings href={resolve('/settings')} aria-current={settings?'page':undefined}
-            class="btn {settings?'preset-filled-primary-500':'hover:preset-tonal'}">{t('Settings','Настройки')}</a>
+            class="btn {settings?'bg-primary-900 text-white dark:bg-primary-200 dark:text-black':'hover:preset-tonal'}">{t('Settings','Настройки')}</a>
         </nav>
       </AppBar.Trail>
     </AppBar.Toolbar>

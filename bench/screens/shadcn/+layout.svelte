@@ -17,9 +17,9 @@
         {t('Nightfall','Сумерки')}
       </div>
       <nav class="flex flex-wrap gap-1">
-        <Button href="/" data-home variant={page.url.pathname === '/' ? 'secondary' : 'ghost'}>{t('Directory','Картотека')}</Button>
-        <Button href="/favorites" data-favorites variant={page.url.pathname === "/favorites" ? "secondary" : "ghost"}>{t("Favorites","Избранное")}</Button>
-        <Button href="/settings" data-settings variant={page.url.pathname === '/settings' ? 'secondary' : 'ghost'}>{t('Settings','Настройки')}</Button>
+        <Button href="/" aria-current={page.url.pathname==='/'?'page':undefined} data-home variant={page.url.pathname === '/' ? 'secondary' : 'ghost'}>{t('Directory','Картотека')}</Button>
+        <Button href="/favorites" aria-current={page.url.pathname==='/favorites'?'page':undefined} data-favorites variant={page.url.pathname === "/favorites" ? "secondary" : "ghost"}>{t("Favorites","Избранное")}</Button>
+        <Button href="/settings" aria-current={page.url.pathname==='/settings'?'page':undefined} data-settings variant={page.url.pathname === '/settings' ? 'secondary' : 'ghost'}>{t('Settings','Настройки')}</Button>
       </nav>
     </div>
   </header>

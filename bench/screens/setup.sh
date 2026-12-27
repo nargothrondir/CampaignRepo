@@ -23,7 +23,7 @@ if [ "$UI" = skeleton ]; then
 elif [ "$UI" = shadcn ]; then
   touch src/lib/theme.css
   cp jsconfig.json tsconfig.json
-  printf '\r' | npx --yes shadcn-svelte@1.8.2 init --preset a2r6bw --skip-preflight --base-color zinc --css src/lib/theme.css --lib-alias '$lib' --utils-alias '$lib/utils' --components-alias '$lib/components' --ui-alias '$lib/components/ui' --hooks-alias '$lib/hooks' --no-deps-install
+  node ../../bench/screens/init.mjs --yes shadcn-svelte@1.8.2 init --preset a2r6bw --skip-preflight --base-color zinc --css src/lib/theme.css --lib-alias '$lib' --utils-alias '$lib/utils' --components-alias '$lib/components' --ui-alias '$lib/components/ui' --hooks-alias '$lib/hooks' --no-deps-install
   test -s components.json
   grep -q -- "--background" src/lib/theme.css
   npx --yes shadcn-svelte@1.8.2 add -y card button badge input label separator --no-deps-install
