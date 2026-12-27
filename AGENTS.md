@@ -1,39 +1,61 @@
 # Working on CampaignRepo
 
-Build for a small self-hosted instance first. In descending priority protect data, privacy, long-running stability, player and GM usefulness, resource efficiency, simple operations, maintainability and future hosting options. The [discovery recommendation](docs/architecture.md) was approved for Phase 2. Do not begin a rewrite, Foundry module or service split during discovery.
+Build for small self-hosted instances first. Prioritize data integrity, privacy, long-running stability, player and GM usefulness, resource efficiency, simple operations, maintainability and future hosting, in that order. Write documentation, ADRs and commit subjects in English. Answer the owner in Russian.
 
-## Working agreements
+## Architecture and reuse
 
-- Read [the roadmap](ROADMAP.md), the relevant evidence in [the audit](docs/audit.md) and the code before changing behavior. Use English for project documentation, ADRs and commit subjects. Answer the owner in Russian.
-- Check the branch, remotes and working tree first. Preserve user changes, upstream history, [MIT license](LICENSE) and notices in source and distributed artifacts. Keep changes reviewable. Separate fixes, refactors and features. Never force-push, remove existing branches or user data, or commit credentials, private campaigns, dumps or logs.
-- Assign independent investigations to separate contexts. For parallel implementation, agree on contracts, give each agent a separate Git worktree, branch and file scope, and name one integrator. Resolve overlaps before editing. Review the actual diff and rerun checks after integration. Record dissent, evidence and unknowns. No unverified merge, remote settings change, external publication or production deployment without appropriate approval.
-- Favor the smallest change that meets the need. Reuse existing boundaries. Justify new dependencies, languages, services, push transports and telemetry with evidence. Keep optional integrations opt-in, configuration external and the base application usable offline. No default analytics, billing or speculative tenancy infrastructure.
+- Migration is in progress. In the target stack Rust is the only server runtime and owns business logic, authentication, authorization and data. SvelteKit with adapter-static builds the UI. Keep Node out of the target runtime. The legacy release remains available until parity, recovery and stability are accepted.
+- Before adding behavior, inspect the relevant code, dependencies, platform APIs and official framework documentation. Prefer native Svelte and SvelteKit state, routing, layouts and navigation. If insufficient, evaluate mature libraries in the [Svelte package catalog](https://svelte.dev/packages). In Rust start with the standard library and existing stack, then evaluate established crates.
+- Compare fit, performance, security, maintenance, license and static-build compatibility. Avoid trivial dependencies, duplicate mechanisms and speculative abstractions. Write custom code when alternatives fail requirements or add complexity. Document significant deviations, alternatives, costs and rollback conditions. Measure before optimizing.
+- Keep game mechanics in adapters and templates, configuration external, integrations opt-in and core use offline. Justify additional languages, services, push transports and telemetry with evidence. No default analytics, billing or speculative tenancy infrastructure.
 
-## Required invariants
+## Security and data
 
-- Resolve identity separately from authorization. Scope every action to a campaign and resource. Check live rights on the server before projecting fields, ranking, counting or traversing links. Deny by default on errors. Apply this to HTML, API, MCP, media, caches, exports, history and jobs. Never give players raw GM repositories. See [security tests](docs/security.md).
-- Protect personal notes by author. Do not put secrets or private player text in shared files. Treat Markdown, media, imports, remote URLs and model output as untrusted. Bound work and validate paths. Redact logs. Test security only on local or explicitly designated systems with synthetic data.
-- Preserve portable formats and unknown fields. Require expected revisions and durable writes. A pending edit can be the only copy. For schema or format changes test old fixtures, interruption, restart, backup, restore and rollback before release. Never silently resolve conflicting writes. See [migration safeguards](docs/migration.md).
-- Keep game mechanics in adapters and templates. Use explicit versioned API contracts with tests for success and denial. Record significant decisions, alternatives, cost and reversal conditions. Measure before optimizing.
+- Separate identity from authorization. Check live server permissions per campaign and resource before projecting fields, ranking, counting or following links. Fail closed across HTML, API, MCP, media, caches, exports, history and jobs. Never expose raw GM repositories to players. Use explicit versioned contracts with success and denial tests. See [security](docs/security.md).
+- Protect personal notes by author. Keep secrets and private player text out of shared files. Treat Markdown, media, imports, remote URLs and model output as untrusted. Validate paths, bound work and redact logs. Preserve CSP. Test security only on local or designated systems with synthetic data.
+- Preserve portable formats, unknown fields and pending edits. Require expected revisions and durable writes. Never silently resolve conflicts or run competing writers. For schema or format changes test old fixtures, interruption, restart, backup, restore and rollback before release. Preserve the latest state on failure. Follow [recovery safeguards](docs/migration.md).
+
+## Collaboration and tools
+
+- Check branch, remotes, worktree and relevant documentation before editing. Preserve user changes, upstream history, [MIT license](LICENSE) and distributed notices. Separate fixes, refactors and features. Never force-push, delete existing branches or user data, or commit secrets, campaigns, dumps or logs.
+- Use separate contexts for independent investigations. For parallel edits agree on contracts, separate branches, worktrees and file ownership, with one integrator. Resolve overlaps first. Review the actual diff and rerun checks after integration. Record evidence, dissent and gaps. Require independent review for permissions, synchronization, migrations and releases. Never merge unverified work. Require approval for remote settings changes, external publication and production deployment.
+- Commit each verified milestone in small logical changes. Before the first push scan the full history, then scan every outgoing range for secrets and private data. Review staged files, author metadata, internal links and workflow triggers. Keep Graphify output, fixtures with private data, credentials and local reports out of Git.
+- With publication authorized, push only the agreed feature branch to the verified remote after each verified milestone. Open or update a draft PR, check CI against the exact head and report failures or missing checks. Never push directly to main. Merging, releasing and deploying require separate approval.
+- Follow global AGENTS.md. Check installed tools and skills first. Use mise for development tools, runtimes, CLIs and compatible skills. Pin project tools in mise.toml. Manage application dependencies with npm and Cargo and their lockfiles.
+- For ports, migrations or acceleration with Rust, read the installed `rust-anything` skill. Use its MCP tools when available, otherwise its CLI. Apply only relevant steps. Whole-app migration requires explicit authorization.
+
+## Graphify
+
+- The lead and every subagent must use the installed Graphify skill before source searches for architecture or dependency analysis, nontrivial changes and cross-component work. Include worktree, revision and graph scope in delegations. Skip graph work for isolated edits requiring no such analysis.
+- Use only the assigned worktree's graph. Compare `graphify-out/graph.json` field `built_at_commit` with `git rev-parse HEAD`. Check root, hashes or manifest, staged and unstaged changes, deletions, renames and relevant untracked files. Use the local `graphify-out/refresh.py check` with its recorded interpreter when available.
+- Designate one writer to build a missing scoped graph or incrementally refresh stale inputs before analysis and after meaningful changes or integration. Prefer the helper's `update` mode. Refresh semantic links and cluster names. Verify endpoints, coverage, revision and a representative query. Preserve the last good graph on failure. Read-only agents request refresh and disclose any source-only fallback.
+- Index only reviewed tracked source, tests, technical docs and contracts. Exclude campaign repositories and data, uploads, secrets, credentials, environment files, backups, databases, logs, dependencies and generated output. Keep artifacts local and uncommitted. No external extraction without approval.
+- Use Graphify queries or paths to navigate. Verify findings against code and tests, distinguish inferred links and report revision, navigation and coverage gaps.
 
 ## Verification
 
-Use a clean disposable checkout, supported Node LTS, the lockfile and isolated data. Review install scripts before running them. Use `npm ci`, `npm run typecheck`, `npm test` and `NEXT_TELEMETRY_DISABLED=1 CAMPAIGNREPO_DB=:memory: npm run build`. The database override is for builds and isolated tests only. Use the noninteractive ESLint check in CI.
+Use a clean disposable checkout and isolated fixtures. Review install scripts first. The following commands apply to the SvelteKit migration tree containing `m3/web` and `m3/server`. Run from its root with Node 24.
 
-Add a regression test for material fixes. Exercise changed workflows under each relevant role, mobile and keyboard navigation for UI work, and local plus mocked remote storage for persistence. Use [the baseline](docs/performance.md) for performance claims. Report environment, commands, failures and gaps. Require independent review for permissions, synchronization, migrations and releases. Check container startup, readiness, redacted structured logs, persistence and recovery before publishing.
+```sh
+npm ci --ignore-scripts --no-audit
+npm --prefix m3/web ci --ignore-scripts --no-audit
+npm --prefix m3/web run lint
+npm --prefix m3/web run typecheck
+npm --prefix m3/web test
+npm --prefix m3/web run build
+python3 scripts/m5-matrix.py
+(
+  cd m3/server || exit 1
+  cargo fmt --check &&
+  cargo check --locked --no-default-features &&
+  cargo test --locked &&
+  cargo test --locked --features m5 &&
+  cargo test --locked --all-features &&
+  cargo clippy --locked --all-targets --all-features -- -D warnings &&
+  cargo build --locked --all-features --bins
+)
+```
 
-## Rust migrations
-
-For any task that ports, migrates, or accelerates existing code with Rust, read and follow
-`rust-anything`.
-Use the available `rust-anything` MCP tools when present. Otherwise use its CLI.
-Apply only the workflow steps relevant to the requested scope. Do not start a whole-app
-migration unless explicitly requested.
-
-## Graphify navigation and freshness
-
-- The lead and every subagent must use the installed Graphify skill for codebase navigation, architecture, dependency and impact analysis. Start in the assigned worktree. Check the local graph before raw searches. Never substitute a graph from another checkout. Include the worktree, revision and this requirement in every delegation.
-- Before relying on a graph, compare `graphify-out/graph.json` → `built_at_commit` with `git rev-parse HEAD`. Verify the recorded root, source hashes or manifest, staged and unstaged changes, deletions, renames and relevant untracked files. A matching commit alone is insufficient. Report coverage gaps and stale inputs. If the local helper exists, use `$(cat graphify-out/.graphify_python) graphify-out/refresh.py check`.
-- The lead designates a single graph writer. If missing, build a scoped graph. If stale, update incrementally before analysis and again after meaningful source, test, contract or documentation changes and integration. Use the scoped helper's `update` mode when available, otherwise follow Graphify's incremental workflow with the same reviewed exclusions. Refresh affected semantic links and cluster names. Verify endpoint integrity, coverage, revision and a representative query. Keep the last good graph on failure. Read-only agents request a refresh from the writer and disclose any necessary source-only fallback.
-- Index only reviewed tracked source, tests, technical documentation and contracts. Exclude campaign repositories and data, user uploads, credentials, secrets, environment files, backups, databases, logs, dependency trees and generated outputs. Keep graph artifacts local and out of commits. Never send repository content to an external extraction service without approval.
-- Use `graphify query`, `path`, `def`, `callers` or `importers` as appropriate. Verify significant findings against the cited code and tests. Distinguish inferred links from explicit evidence. Return the graph revision, navigation used and relevant gaps to the integrator.
+- Run all three web checks before the full static build including CSP processing. ESLint checks JS, TypeScript and Svelte. Keep noImplicitAny enabled and use the recommended Svelte rules without component exceptions. Run Kit sync and svelte-check through the typecheck script. Node tests cover route parameters and CSP build safeguards. Keep browser rehearsals separate. Root `npm run lint`, `npm run typecheck` and `npm test` cover legacy code. The matrix checks inventory only.
+- Follow the isolated browser recipes in `docs/m3/README.md` and `docs/m5/README.md` for `node scripts/m3-compare.mjs` and `node scripts/m5-compare.mjs "$ref"`. Prepare the pinned reference checkout and network isolation first. Default Rust builds are read-only. Keep write rehearsals synthetic. See `docs/m5/kit-static.md` for rollback and `.github/workflows/kit-static.yml` for the release build and container probe.
+- Add regression tests for material fixes. Exercise relevant roles, mobile and keyboard UI, local and mocked remote persistence. Report environment, commands, failures and gaps. Use a [measured baseline](docs/performance.md). Verify startup, readiness, redacted structured logs, persistence and recovery before publication.

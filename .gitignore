@@ -23,3 +23,6 @@ exports/
 *.age
 .env.*
 !.env.example
+
+# Worktree-local Graphify indexes and reports
+/graphify-out/
