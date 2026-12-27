@@ -7,7 +7,7 @@ mv ./*.svelte "$RUNNER_TEMP/"
 mv src/routes "$RUNNER_TEMP/original"
 cp -R "../../bench/screens/$UI" src/routes
 cp "$RUNNER_TEMP/original/+layout.js" src/routes/
-cp ../../bench/screens/demo.svelte.ts src/lib/
+cp ../../bench/screens/demo.svelte.ts.in src/lib/demo.svelte.ts
 sed -n '/^#svelte-announcer {/,/^}/p' style.css > src/lib/announce.css
 sed -i '0,/<script[^>]*>/s||&\n  import "$lib/announce.css";\n  import {ui as trialPrefs} from "$lib/demo.svelte.js";\n  $effect(() => {document.documentElement.lang = trialPrefs.ru ? "ru":"en";document.documentElement.classList.toggle("dark", trialPrefs.dark)});|' src/routes/+layout.svelte
 sed -i "s|demo.svelte'|demo.svelte.js'|g" $(find src/routes -name '*.svelte')
