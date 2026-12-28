@@ -13,6 +13,7 @@ try {
   const res=await fetch(origin+'/api/'+path,{method,redirect:'error',signal:AbortSignal.timeout(10000),
    headers:{origin,cookie:sessions[user]||'','content-type':'application/json'},body:JSON.stringify(data)});
   assert.equal(res.status,status,method+' '+path+' returned '+res.status);
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
   if(res.headers.has('set-cookie'))sessions[user]=res.headers.get('set-cookie').split(';')[0];
   if(status===200)return res.json();
  }
@@ -27,6 +28,9 @@ try {
  const search=(q,preview=false)=>api('player','search?campaignId=1&'+(preview?'mode=player&':'')+'q='+encodeURIComponent(q));
  const clean=v=>assert.doesNotMatch(JSON.stringify(v),/Кассиан|Уловка|Закрытый замысел|Сапфир|Настоящее имя|north|entityId|lastEditedBy|"sha"|Альбрехт|Совет хранителей/u);
  async function hidden(){
+  await api('player',root+'export',403);
+  const board=await api('player',root+'investigation');clean(board);
+  assert.doesNotMatch(JSON.stringify(board),/Странник/);
   const v=await api('player',wiki);clean(v);assert.doesNotMatch(JSON.stringify(v),/Странник|Проводник/);
   assert.equal((await search('Странник')).results.length,0);
   await api('player',path,404);return v.pages.length;
@@ -35,6 +39,10 @@ try {
  const reveal={sha:first.sha,frontmatter:{visibility:'players',playerName:fm.playerName},body};
  await api('player',path,403,reveal,'PUT');
  await api('gm',path,409,{...reveal,frontmatter:{visibility:'players'}},'PUT');
+ const snapshot=async()=> (await api('gm',wiki)).pages.filter(p=>['north','signal'].includes(p.slug));
+ const original=await snapshot();
+ await api('gm',path,422,{...reveal,frontmatter:{visibility:'players',playerName:'сИГНаЛ'}},'PUT');
+ assert.deepEqual(await snapshot(),original);await hidden();
  const second=await api('gm',path,200,reveal,'PUT');
  await api('gm',path,409,reveal,'PUT');
  const world=await api('player',wiki);clean(world);
@@ -43,6 +51,9 @@ try {
  assert.ok(mask);assert.equal(mask.body,'');assert.equal(mask.frontmatter.summary,'Проводник');
  assert.ok(world.pages.find(p=>p.slug==='signal').body.includes(mask.slug));
  const publicPath=pages+'/'+mask.slug;
+ await api('player',root+'export',403);
+ await api('player',publicPath+'/history',403);
+ const board=await api('player',root+'investigation');clean(board);assert.match(JSON.stringify(board),/Странник/);
  clean(await api('player',publicPath));await api('player',path,404);
  assert.deepEqual(await api('gm',wiki+'?mode=player'),world);
  for(const q of ['Кассиан','Сапфир','Уловка','замысел','Настоящее имя'])assert.equal((await search(q)).results.length,0);
