@@ -25,7 +25,7 @@ jobs:
           cp m3/web/src/{app.html,params.js} lab/src/
           sed -i 's/lang="en"/lang="ru"/' lab/src/app.html
           cp m3/web/src/routes/+layout.js lab/src/routes/
-          cp bench/patterns/{+page.svelte,Lab.svelte,people.ts,lab.css} lab/src/routes/
+          cp bench/patterns/+page.svelte bench/patterns/workspace/{Lab.svelte,people.ts,lab.css} lab/src/routes/
           npm --prefix lab ci --ignore-scripts --no-audit
           npm ci --ignore-scripts --no-audit
           npm install --prefix bench/patterns --ignore-scripts --no-audit --no-save axe-core@4.14.1
@@ -43,7 +43,7 @@ jobs:
           cd lab
           node portable.mjs
       - name: Exercise both layouts and offline copy
-        run: node bench/patterns/compare.mjs
+        run: node bench/patterns/workspace/compare.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

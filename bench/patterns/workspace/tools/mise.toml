@@ -1,0 +1,9 @@
+[skills.svelte-code-writer]
+source = "github:sveltejs/ai-tools"
+path = "tools/skills/svelte-code-writer"
+ref = "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b"
+
+[skills.svelte-core-bestpractices]
+source = "github:sveltejs/ai-tools"
+path = "tools/skills/svelte-core-bestpractices"
+ref = "0b1b4fca5d3000b15ca0c05ae6528b419f3f108b"
