@@ -1,0 +1,55 @@
+// Standalone contract rehearsal. Never accept a server address or human credentials.
+import {spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+const child=spawn(process.execPath,['scripts/m52-preview.mjs'],{stdio:['ignore','pipe','inherit']});
+try {
+ const [line]=await Promise.race([once(child.stdout,'data',{signal:AbortSignal.timeout(45000)}),once(child,'exit').then(()=>{throw Error('Fixture startup failed')})]);
+ const [,origin,file]=line.toString().match(/^(http:\/\/127\.0\.0\.1:\d+)\/login (\/tmp\/campaignrepo-m5-[A-Za-z0-9]+\/demo\.txt) pid /);
+ const sessions={};
+ async function api(user,path,status=200,data,method=data?'POST':'GET'){
+  const res=await fetch(origin+'/api/'+path,{method,redirect:'error',signal:AbortSignal.timeout(10000),
+   headers:{origin,cookie:sessions[user]||'','content-type':'application/json'},body:JSON.stringify(data)});
+  assert.equal(res.status,status,method+' '+path+' returned '+res.status);
+  if(res.headers.has('set-cookie'))sessions[user]=res.headers.get('set-cookie').split(';')[0];
+  if(status===200)return res.json();
+ }
+ for(const row of readFileSync(file,'utf8').trim().split('\n')){
+  const [login,password]=row.split(/\s+/);await api(login,'auth/login',200,{login,password});
+ }
+ const root='campaigns/1/',pages=root+'pages',path=pages+'/north',wiki=root+'wiki';
+ const fm={category:'npc',name:'Кассиан',playerName:'Странник',playerDescription:'Проводник',visibility:'gm',approvalStatus:'approved',hidePortraitFromPlayers:true,tags:['Уловка'],aliases:['Сапфир']};
+ const body='Закрытый замысел';
+ const first=await api('gm',pages,200,{slug:'north',frontmatter:fm,body});
+ await api('gm',pages,200,{slug:'signal',frontmatter:{name:'Сигнал',category:'npc',visibility:'players'},body:'У берега [[north|Настоящее имя]]'});
+ const search=q=>api('player','search?campaignId=1&mode=player&q='+encodeURIComponent(q));
+ const clean=v=>assert.doesNotMatch(JSON.stringify(v),/Кассиан|Уловка|Закрытый замысел|Сапфир|Настоящее имя|north|entityId|lastEditedBy|"sha"|Альбрехт|Совет хранителей/u);
+ async function hidden(){
+  const v=await api('player',wiki);clean(v);assert.doesNotMatch(JSON.stringify(v),/Странник|Проводник/);
+  assert.equal((await search('Странник')).results.length,0);
+  await api('player',path,404);return v.pages.length;
+ }
+ const before=await hidden();
+ const reveal={sha:first.sha,frontmatter:{visibility:'players',playerName:fm.playerName},body};
+ await api('player',path,403,reveal,'PUT');
+ await api('gm',path,409,{...reveal,frontmatter:{visibility:'players'}},'PUT');
+ const second=await api('gm',path,200,reveal,'PUT');
+ await api('gm',path,409,reveal,'PUT');
+ const world=await api('player',wiki);clean(world);
+ assert.equal(world.pages.length,before+1);
+ const mask=world.pages.find(p=>p.frontmatter.name==='Странник');
+ assert.ok(mask);assert.equal(mask.body,'');assert.equal(mask.frontmatter.summary,'Проводник');
+ assert.ok(world.pages.find(p=>p.slug==='signal').body.includes(mask.slug));
+ const publicPath=pages+'/'+mask.slug;
+ clean(await api('player',publicPath));await api('player',path,404);
+ assert.deepEqual(await api('gm',wiki+'?mode=player'),world);
+ assert.equal((await search('Кассиан')).results.length,0);
+ const found=await search('Странник');clean(found);assert.ok(found.results.some(p=>p.title==='Странник'));
+ await api('gm',path,200,{...reveal,sha:second.sha,frontmatter:{visibility:'gm',playerName:fm.playerName}},'PUT');
+ assert.equal(await hidden(),before);await api('player',publicPath,404);
+ const final=(await api('gm',wiki)).pages.find(p=>p.slug==='north');
+ assert.equal(final.body.trim(),body);assert.equal(final.frontmatter.playerName,fm.playerName);
+ console.log('Rust projection, aliases, links, search, write denial, conflicts and withdrawal passed');
+}finally{if(child.exitCode===null)child.kill('SIGTERM')}
