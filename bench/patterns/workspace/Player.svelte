@@ -60,6 +60,7 @@
    <Heading name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail>
     {#if previous.length}<button class="btn btn-sm" data-prev onclick={()=>visit(previous.pop()!,false)}><ArrowLeft size={16}/> Назад</button>{/if}
    </Heading>
+   <!-- svelte-ignore a11y_no_noninteractive_tabindex (A scrollable region without links needs a tab stop for keyboard scrolling, WCAG 2.1.1.) -->
    <div class="reader" role="region" aria-label={page.name} bind:clientHeight={readerHeight} tabindex={articleHeight>readerHeight?0:-1}>
     <article bind:clientHeight={articleHeight}>
      <p>{page.summary}</p>

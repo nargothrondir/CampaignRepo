@@ -222,7 +222,8 @@ main{flex:1}
 
 .lab.side .desk{display:grid;grid-template-columns:1fr 10px 288px;grid-template-rows:minmax(0,1fr)}
 .lab.side .divider.right{background:linear-gradient(to left,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
-.lab .reference [data-visit]{margin-top:16px}
+.lab .reference [data-visit]{margin-top:16px;background:var(--tone);color:var(--a)}
+.lab .reference [data-visit]:hover{background:var(--a);color:var(--on)}
 .lab .actions [data-prev]{margin-left:auto}
 .lab .reader article>p:first-child{margin-top:0}
 .lab .tools [data-theme-mode]{max-width:132px}
