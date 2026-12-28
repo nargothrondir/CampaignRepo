@@ -9,6 +9,16 @@ const csp="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-act
 const browser=await chromium.launch();
 const findings=[],stats=[];
 async function run(pattern,mobile,dark,portable=false){
+ const reveal=async locator=>{
+   await locator.scrollIntoViewIfNeeded();
+   await expect(locator).toBeInViewport({ratio:0.99});
+   const clear=()=>locator.evaluate(n=>{
+     const b=n.getBoundingClientRect();
+     return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+   });
+   if(!await clear())await locator.evaluate(n=>n.scrollIntoView({block:'center'}));
+   assert.ok(await clear(),'Fact is occluded');
+ };
  const name=[pattern,mobile?'mobile':'desktop',dark?'dark':'light'].join('-');
  const ctx=await browser.newContext({locale:'ru-RU',viewport:mobile?{width:390,height:844}:{width:1440,height:960},colorScheme:dark?'dark':'light',hasTouch:mobile,isMobile:mobile,serviceWorkers:'block'});
  const page=await ctx.newPage();
@@ -42,7 +52,7 @@ async function run(pattern,mobile,dark,portable=false){
     const report=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
     return report.violations.map(v=>[v.id,v.nodes[0].target,v.nodes[0].failureSummary]);
    });
-   const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('main,.reader,.results,.actions,.bar,article,aside')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.tagName));
+   const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('main,.reader,.results,.actions,.bar,article,aside,.targets,.inset,.sheet')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.tagName));
    if(issues.length||overflow.length){console.log(file,JSON.stringify({issues,overflow}));findings.push(file)}
  };
  const mark=async stage=>{
@@ -59,7 +69,7 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el('[data-'+pattern+']')).toHaveAttribute('aria-pressed','true');
    if(!portable)await page.evaluate(axe.source);
    await check('index');
-   if(pattern==='a'&&!mobile)await expect(el('[data-id="0"]')).toHaveAttribute('aria-current','true');
+   if(pattern!=='b'&&!mobile)await expect(el('[data-id="0"]')).toHaveAttribute('aria-current','true');
    await mark('initial');
    await hit('[data-search]');await page.keyboard.insertText('Мира');
    await el('[data-filter]').selectOption('Причал');
@@ -78,15 +88,14 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el(fact)).toContainText('Указывает путь');
    const proof=el(pattern==='a'?'[data-private]':'[data-linked-note]');
    await expect(proof).toContainText('Дважды гасил');
-   await proof.scrollIntoViewIfNeeded();
-   await expect(proof).toBeInViewport({ratio:0.99});
+   await reveal(proof);
    await check('link');
    await hit(pattern==='a'?'[data-back]':'[data-close]');
    await expect(el('[data-link="0"]')).toBeFocused();
    await expect(el('[data-title]')).toHaveText('Мира Венн');
    await mark('relation');
    await hit('[data-link="0"]');
-   if(pattern==='b')await hit('[data-full]');
+   if(pattern!=='a')await hit('[data-full]');
    await expect(el('[data-title]')).toHaveText('Элиас Норд');
    await hit('[data-back]');
    await expect(el('[data-title]')).toHaveText('Мира Венн');
@@ -102,7 +111,14 @@ async function run(pattern,mobile,dark,portable=false){
    let blocked=false;
    page.on('dialog',async d=>{blocked=true;await d.dismiss()});
    await hit('[data-link="0"]');
-   if(pattern==='b'){await expect(el('[data-fact]')).toBeVisible();await hit('[data-close]')}
+   if(pattern!=='a'){
+     await expect(proof).toContainText('Дважды гасил');
+     await reveal(proof);
+     await expect(el('[data-note]')).toHaveValue('Черновик');
+     await check('draft');
+     await page.keyboard.press('Escape');
+     await expect(el('[data-link="0"]')).toBeFocused();
+   }else await check('draft');
    assert.equal(blocked,pattern==='a');
    await expect(el('[data-note]')).toHaveValue('Черновик');
    await el('[data-note]').fill('Новая запись мастера');await hit('[data-cancel]');
@@ -124,8 +140,7 @@ async function run(pattern,mobile,dark,portable=false){
    await mark('prepareLong');
    await check('long');
    await hit('[data-link="0"]');
-   await proof.scrollIntoViewIfNeeded();
-   await expect(proof).toBeInViewport({ratio:0.99});
+   await reveal(proof);
    await hit(pattern==='a'?'[data-back]':'[data-close]');
    await expect(el('[data-link="0"]')).toBeFocused();
    await mark('longRelation');
@@ -139,26 +154,35 @@ async function run(pattern,mobile,dark,portable=false){
    await mark('preparePlayer');
    await el('[data-link="0"]').press('Enter');
    await expect(el(fact)).toContainText('Указывает путь');
-   await el(fact).scrollIntoViewIfNeeded();
-   await expect(el(fact)).toBeInViewport({ratio:0.99});
+   await reveal(el(fact));
+   await expect(el('[data-linked-note],[data-private]')).toHaveCount(0);
+   assert.ok(!hidden.test(await el('body').innerText()));
    await el(pattern==='a'?'[data-back]':'[data-close]').press('Enter');
    await expect(el('[data-link="0"]')).toBeFocused();
    await mark('playerKeyboard');
+   await hit('[data-link="3"]');
+   await expect(el(fact)).toContainText('Командует судном');
+   await reveal(el(fact));
+   await hit(pattern==='a'?'[data-back]':'[data-close]');
+   await expect(el('[data-link="3"]')).toBeFocused();
+   await mark('lastPublic');
    await hit('[data-dark]');
    await expect(el('[data-dark]')).toHaveAttribute('aria-pressed',String(!dark));
-   await hit('[data-'+(pattern==='a'?'b':'a')+']');
-   await expect(el('[data-search]')).toBeVisible();
    await page.setViewportSize({width:320,height:700});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320px detail');
+   await hit('[data-back]');
    await expect(el('[data-search]')).toBeVisible();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320px catalog');
+   await hit('[data-'+({a:'b',b:'c',c:'a'}[pattern])+']');
+   await expect(el('[data-search]')).toBeVisible();
    assert.deepEqual(await page.evaluate(()=>window.violations),[]);
  }catch(e){
    await page.screenshot({path:'results/'+name+'-error.png'});throw e;
  }finally{await ctx.close()}
 }
 try{
- for(const p of ['a','b'])for(const mobile of [false,true])for(const dark of [false,true])await run(p,mobile,dark);
- await run('a',false,false,true);await run('b',true,true,true);
+ for(const p of ['a','b','c'])for(const mobile of [false,true])for(const dark of [false,true])await run(p,mobile,dark);
+ for(const p of ['a','b','c'])for(const mobile of [false,true])await run(p,mobile,mobile,true);
  assert.deepEqual(findings,[]);
 }finally{
  fs.writeFileSync('results/metrics.json',JSON.stringify({stats,findings},null,2));

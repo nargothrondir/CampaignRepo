@@ -4,7 +4,10 @@
   import { people, links, type Person } from './people';
   import './lab.css';
 
-  let book=$state(location.hash==='#b'), dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
+  type Layout='a'|'b'|'c';
+  let layout=$state<Layout>(location.hash==='#b'?'b':location.hash==='#a'?'a':'c');
+  const book=$derived(layout==='b'), combined=$derived(layout==='c');
+  let dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
   let player=$state(false), preview=$state(false), editing=$state(false);
   let query=$state(''), place=$state(''), id=$state(0), detail=$state(false);
   let inspect=$state<number|null>(null), previous=$state<number[]>([]);
@@ -25,9 +28,10 @@
     el?.focus({preventScroll:true});
     if(scroll)el?.scrollIntoView({block:'nearest'});
   }
-  function reset(nextBook:boolean,nextPlayer:boolean){
+  function reset(nextLayout:Layout,nextPlayer:boolean){
+    if(nextLayout===layout && nextPlayer===player)return;
     if(!approve())return;
-    book=nextBook;player=nextPlayer;preview=editing=detail=false;
+    layout=nextLayout;player=nextPlayer;preview=editing=detail=false;
     query=place=status='';id=0;inspect=null;previous=[];
     window.scrollTo(0,0);if(catalog)catalog.scrollTop=0;
     focus('[data-search]');
@@ -42,7 +46,10 @@
   let top=0;
   function follow(key:number){
     top=article?.scrollTop??0;
-    if(book){inspect=key;focus('[data-close]')}
+    if(book||combined){
+      if(inspect===key){back();return}
+      inspect=key;focus('[data-close]');
+    }
     else select(key,true);
   }
   async function back(){
@@ -74,8 +81,8 @@
   }
 </script>
 
-<svelte:window onbeforeunload={guard} />
-<div data-theme="cerberus" class={['lab',{book,dark,detail,preview}]}>
+<svelte:window onbeforeunload={guard} onkeydown={e=>{if(e.key==='Escape'&&inspect!==null){e.preventDefault();back()}}} />
+<div data-theme="cerberus" class={['lab',{book,combined,dark,detail,preview}]}>
 <AppBar class="banner">
  <AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand">
@@ -87,10 +94,11 @@
     <button class="btn primary" data-return onclick={project}>← Вернуться к досье</button>
    {:else}
     <div class="btn-group" role="group" aria-label="Компоновка">
-     <button class="btn" data-a aria-pressed={!book} onclick={()=>reset(false,player)}>A · Реестр</button>
-     <button class="btn" data-b aria-pressed={book} onclick={()=>reset(true,player)}>B · Журнал</button>
+     <button class="btn" data-a aria-label="A · Реестр" aria-pressed={layout==='a'} onclick={()=>reset('a',player)}>A<span> · Реестр</span></button>
+     <button class="btn" data-b aria-label="B · Журнал" aria-pressed={book} onclick={()=>reset('b',player)}>B<span> · Журнал</span></button>
+     <button class="btn" data-c aria-label="C · Стол" aria-pressed={combined} onclick={()=>reset('c',player)}>C<span> · Стол</span></button>
     </div>
-    <button class="btn role" data-role onclick={()=>reset(book,!player)} aria-label={player?'Игрок. Перейти к мастеру':'Мастер. Перейти к игроку'}>{player?'Игрок':'Мастер'} ⇄</button>
+    <button class="btn role" data-role onclick={()=>reset(layout,!player)} aria-label={player?'Игрок. Перейти к мастеру':'Мастер. Перейти к игроку'}>{player?'Игрок':'Мастер'} ⇄</button>
    {/if}
    <button class="btn theme" data-dark aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}>{dark?'☀':'☾'}</button>
   </AppBar.Trail>
@@ -134,11 +142,34 @@
     {/if}
   </div>
   <div class="sheet">
-   <article>
+   <article class={{paired:combined && inspect!==null}}>
     <div class="identity">
      {@render portrait(person)}
      <div><small>{person.job}  ·  {person.place}</small><h2 tabindex="-1" data-title>{title(person)}</h2></div>
     </div>
+    {#if combined && !preview}
+     <section class="edges" aria-label="Связи">
+      <h3>Связи · {related.length}</h3>
+      <div class="targets">
+       {#each related as edge (edge.p.id)}
+        <button class="btn" data-link={edge.p.id} aria-expanded={inspect===edge.p.id} onclick={()=>follow(edge.p.id)}>
+         <strong>{title(edge.p)}</strong>
+         <small>{edge.what}{edge.secret?' · Скрыто':''}</small>
+        </button>
+       {:else}<p>Нет доступных связей.</p>{/each}
+      </div>
+     </section>
+     {#each related.filter(edge=>edge.p.id===inspect) as edge (edge.p.id)}
+      <aside class="reference" aria-label="Справка по связи">
+       <div class="refbar"><h3>Справка</h3><button class="btn" data-close onclick={back}>× Закрыть</button></div>
+       <div class="who">{@render portrait(edge.p)}<div><strong>{title(edge.p)}</strong><small>{edge.p.job} · {edge.p.place}</small></div></div>
+       <p><b>{edge.what}</b><br/>{edge.hint}</p>
+       <p data-fact>{edge.p.story}</p>
+       {#if !player}<p class="private" data-linked-note>Только мастер · {edge.p.note}</p>{/if}
+       <button class="btn" data-full onclick={()=>select(edge.p.id,true)}>Открыть досье →</button>
+      </aside>
+     {/each}
+    {/if}
     {#if editing}
      <form id="draft" onsubmit={save}>
       <label>Только мастер · заметка<textarea class="textarea" required data-note rows="4" bind:value={note}></textarea></label>
@@ -155,6 +186,7 @@
      {/if}
     {/if}
    </article>
+   {#if !combined || preview}
    <aside aria-label="Связи">
     <h3>Связи · {related.length}</h3>
     {#each related as edge (edge.p.id)}
@@ -178,6 +210,7 @@
       <p>Нет доступных связей.</p>
     {/each}
    </aside>
+   {/if}
   </div>
  </section>
 </main>

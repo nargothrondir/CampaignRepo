@@ -158,3 +158,45 @@ footer{color:var(--quiet);font-size:13px;text-align:center;padding:6px;border-to
 .lab .input::placeholder{color:var(--quiet);opacity:1}
 .lab .face{background:transparent}
 .lab .inset .btn{white-space:normal}
+
+/* The experiment switch is shared across all three layouts. */
+.lab .btn-group .btn{gap:0;min-width:44px}
+@media(max-width:1050px){.lab .brand span{display:none}}
+@media(max-width:620px){.lab .btn-group button span{display:none}}
+.lab.combined{
+ --ink:light-dark(#142d38,#e8f4fa);--accent:light-dark(#00675e,#82e5d2);
+ --on:light-dark(#fff,#102f30);--tone:light-dark(#d9f2ec,#184541);
+ --quiet:light-dark(#495e6b,#b6cbd6);--ground:light-dark(#eef3f5,#0d1920);
+ --paper:light-dark(#fff,#162731);--rule:light-dark(#cedbe0,#38525e)
+}
+.combined .sheet{max-width:1380px;margin:20px auto;padding:0 20px}
+.combined article{padding:24px}
+.combined .identity{margin:0 0 16px;padding-bottom:16px;gap:14px}
+.combined .identity .face{width:56px;height:56px}
+.combined h2{font-size:clamp(1.6rem,2.4vw,2.2rem)}
+.combined .edges{margin-bottom:22px}
+.combined .edges h3,.combined .refbar h3{color:var(--quiet)}
+.targets,.refbar,.who{display:flex;gap:8px;align-items:center}
+.targets{flex-wrap:wrap}
+.lab .targets .btn{display:grid;text-align:left;justify-items:start;gap:1px;background:var(--ground);border-color:var(--rule);padding:7px 11px;white-space:normal;min-width:0}
+.lab .targets small{font-size:.8rem}
+.lab .targets .btn[aria-expanded=true]{background:var(--tone);border-color:var(--accent);color:var(--accent)}
+.lab .reference{background:var(--ground);padding:16px;display:flex;flex-direction:column;gap:14px;align-items:stretch;margin-bottom:16px}
+.lab .reference p{font-size:.93rem;margin:0}
+.reference .private{padding:10px;color:var(--ink)}
+.refbar{justify-content:space-between}
+.lab .refbar h3{margin:0}
+.lab .reference .btn{display:flex;justify-content:center;padding:8px 12px;white-space:normal}
+@media(min-width:1120px){
+ .combined article.paired{display:grid;grid-template-columns:minmax(0,1fr) clamp(290px,24vw,380px);column-gap:24px;align-content:start;align-items:start}
+ .paired>*{grid-column:1;min-width:0}
+ .paired .reference{grid-column:2;grid-row:1/span 4;position:sticky;top:85px;max-height:calc(100dvh - 210px);overflow:auto;margin:0}
+}
+@media(max-width:760px){
+ .combined .sheet{padding:0 10px;margin:12px auto}
+ .combined article{padding:14px}
+ .lab .targets .btn{flex:1 1 8rem;padding:6px 8px}
+ .combined .identity{margin-bottom:12px;padding-bottom:12px}
+ .combined .edges{margin-bottom:14px}
+ .lab .reference{padding:12px;gap:10px}
+}
