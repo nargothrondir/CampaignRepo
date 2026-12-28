@@ -68,9 +68,9 @@ async function run(pattern,mobile,dark,portable=false){
   if(!mobile){
    await el('[data-search]').clear();
    await el('[type=range]').press('ArrowRight');
-   await hit('[data-menu]');await expect(el('nav')).toBeHidden();await hit('[data-menu]');
-   await hit('[data-focus]');await expect(el('nav')).toBeHidden();await hit('[data-focus]');
-   await expect(el('nav')).toHaveCSS('width','276px');
+   await hit('[data-menu]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
+   await hit('[data-focus]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-focus]');
+   await expect(el('.workspace nav')).toHaveCSS('width','276px');
   }
   await check('read');
   const pos=()=>el('.reader').evaluate(n=>[n.scrollTop,n.scrollHeight,n.clientHeight]);
@@ -108,7 +108,8 @@ async function run(pattern,mobile,dark,portable=false){
   }
   await hit('[data-back]');await expect(el('#filter')).toHaveValue('Леон Мар-Вега');
   await hit('#dismiss');await expect(el('[data-all]')).toBeFocused();
-  assert.deepEqual(await state(),draft);
+  const returned=await state();
+  if(JSON.stringify(returned)!==JSON.stringify(draft)){console.log('draft mismatch',draft.slice(1),returned.slice(1));findings.push(name+' draft')}
   const actions=await page.evaluate(()=>window.actions);
   stats.push({name,portable,actions,reader:before,draftChars:text.length,selection:draft.slice(1)});
   await hit('[data-cancel]');await check('discard');await page.keyboard.press('Escape');

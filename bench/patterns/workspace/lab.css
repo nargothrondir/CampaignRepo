@@ -24,7 +24,7 @@
 .lab .banner{padding:0;background:var(--bg);color:var(--ink);border-bottom:1px solid var(--rule)}
 .lab .bar,.lab .tools,.brand,.line,.actions,.head,.targets,.width,.lab strong,.lab h2{display:flex;align-items:center;gap:9px}
 .lab .bar,.line{justify-content:space-between;padding:8px 16px}
-.lab .tools{gap:3px}
+.lab .tools{gap:3px;flex-direction:row}
 .brand{font-weight:700;letter-spacing:-.025em}.brand svg{color:var(--a);width:24px;height:24px}
 .brand span,.label,.head span,.width,.lab small,.line>span{font:normal 13px/1.4 system-ui,sans-serif;color:var(--dim);letter-spacing:0}
 .brand span,.label span{margin-left:10px}
@@ -39,10 +39,10 @@
 .lab [aria-busy=true]:disabled{opacity:1;cursor:progress}
 .lab :focus-visible{outline:3px solid var(--a);outline-offset:2px}
 .lab .results button:focus-visible{outline-offset:-3px}
-.workspace,main,nav,.editing,.picker:not([hidden]),.lab dialog:modal,.side dialog{display:flex;min-height:0;min-width:0;flex-direction:column}
+.workspace,main,.workspace nav,.editing,.picker:not([hidden]),.lab dialog:modal,.side dialog{display:flex;min-height:0;min-width:0;flex-direction:column}
 .workspace{flex:1;flex-direction:row}
 .workspace nav{flex:0 0 var(--width);background:var(--nav);border-right:1px solid var(--rule)}
-.fold nav,.zoom nav,.zoom .banner,.zoom .shortcut{display:none}
+.fold .workspace nav,.zoom .workspace nav,.zoom .banner,.zoom .shortcut{display:none}
 .line{min-height:50px}.width{padding:14px;border-top:1px solid var(--rule)}
 .width input{flex:1;width:0;accent-color:var(--a)}
 .lab input[type=search]{background:var(--bg);border:1px solid var(--dim);border-radius:var(--radius-base);margin:2px 12px 12px;padding:8px 12px;min-width:0;width:auto;font-size:13px}
@@ -94,8 +94,8 @@ main{flex:1}
 .reference small{color:var(--a);display:block;margin-bottom:6px}
 @media(max-width:1100px){.side .shortcut:last-child,.side .head span,.side .label span{display:none}.side{--pad:16px}}
 @media(max-width:900px){
- .lab .brand,.lab:not(.detail) main,.detail nav,.width,.label span,.lab [data-focus],.targets .shortcut:last-child{display:none}
- .lab:not(.detail) nav{display:flex;flex:1}.lab .banner{display:block}
+ .lab .brand,.lab:not(.detail) main,.detail .workspace nav,.width,.label span,.lab [data-focus],.targets .shortcut:last-child{display:none}
+ .lab:not(.detail) .workspace nav{display:flex;flex:1}.lab .banner{display:block}
  .lab .bar{padding:4px 6px}.lab .tools{width:100%;justify-content:space-between;gap:0}
  .lab :is(.btn,.btn-icon){font-size:13px;min-height:44px}.lab .btn-icon{width:44px;font-size:20px}.lab .btn{padding:6px 9px}
  .actions{padding:4px 8px;gap:2px}.actions small{font-size:11px;max-width:86px}
