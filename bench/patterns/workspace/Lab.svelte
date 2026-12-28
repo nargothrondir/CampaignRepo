@@ -170,7 +170,7 @@
    </div>
    <div class="head"><h1>{title(current)}</h1><span>{current.role}</span></div>
    <div class="targets">
-    <Tip class="btn btn-sm preset-tonal tool" data-all label={`Связи ${edges.length} · Связи персонажа`} description="Связи персонажа" onclick={e=>open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">Связи </span>{edges.length}</Tip>
+    <Tip class="btn btn-sm preset-tonal tool" data-all label={`Связи ${edges.length} · Связи персонажа`} description="Связи персонажа" onclick={e=>open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">Связи {edges.length}</span><span class="compact-count">{edges.length}</span></Tip>
     {#each edges.slice(0,2) as p (p.id)}
      <button class="btn btn-sm shortcut" onclick={e=>open(p.id,e.currentTarget)}>{title(p)} <ArrowUpRight size={15}/></button>
     {/each}

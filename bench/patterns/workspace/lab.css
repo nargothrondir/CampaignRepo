@@ -204,6 +204,7 @@ main{flex:1}
 @media(max-width:1100px){.lab.side{--pad:16px}.side .actions small{display:none}}
 @media(max-width:900px),(pointer:coarse){
  .lab .touch{display:inline}
+ .lab .compact-count{display:none}
  .lab .tool,.lab .tools select{min-height:44px;min-width:44px}
 }
 @media(max-width:900px){
