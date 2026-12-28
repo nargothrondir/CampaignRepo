@@ -32,3 +32,20 @@ export const chapters=[
  ['Открытые вопросы','Кто изменил карту? Почему дозорные пропустили груз без проверки? На следующей встрече стоит сверить печати и расспросить команду о сигналах с берега.']
 ];
 export const notes = people.map(p=> (p.id?'Работает на совет. Проверить алиби до следующей встречи.':'Скрывает второй маршрут через рифы. Обменяет ключ на обещание вывести брата из города.')+'\n\n'+chapters.map(c=>c.join('\n')).join('\n\n'));
+
+// Synthetic allowlist. Never pass a GM entry to the reader.
+export const approved=(id:number)=>id!==4;
+export const initial=people.map(p=>!p.secret&&p.id!==3&&approved(p.id));
+export const publicName=(p:typeof people[number])=>p.alias||p.name;
+export function project(flags:boolean[]){
+ const visible=people.filter(p=>approved(p.id)&&flags[p.id]);
+ return visible.map(p=>{
+  const targets=p.alias?[]:p.id===1?[0,2,3,40]:p.id===2?[1,3]:[];
+  return {
+   name:publicName(p),
+   summary:p.alias?'Голос за дверью склада. Обещает провести через гавань до рассвета.':p.role+' · '+p.fact,
+   story:p.id===1&&!p.alias?chapters:[],
+   mentions:visible.filter(x=>targets.includes(x.id)).map(publicName)
+  };
+ });
+}

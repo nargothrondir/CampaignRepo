@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-const names=['inter','literata','ibm-plex-sans','source-serif-4'];
+const names=['inter','literata'];
 let css='',js='',licenses='';
 const sizes={};
 for(const name of names){

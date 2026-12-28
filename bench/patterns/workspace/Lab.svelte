@@ -1,24 +1,51 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
  import {tick} from 'svelte';
- import {people,notes,chapters} from './people';
+ import {people,notes,chapters,initial,project,approved,publicName} from './people';
+ import Type from './Type.svelte';
+ import Player from './Player.svelte';
  import './lab.css';
- const icons={menu:'M3 4h18v16H3zM10 4v16',focus:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
+ const icons={hidden:'M2 2l20 20M9 5q7-2 13 7l-3 3M5 7l-3 5q6 9 14 6M9 9a4 4 0 0 0 6 6',menu:'M3 4h18v16H3zM10 4v16',focus:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
  eye:'M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  pen:'M4 16 16 4l4 4L8 20H4zM13 7l4 4',lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
  mark:'M12 2 22 8v8l-10 6-10-6V8zM2 8l10 6 10-6M12 14v8M12 2v6'};
- let book=$state(location.hash==='#archive'),dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
+ let book=$state(location.hash==='#sans'),dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
  let mobile=$state(innerWidth<=900),detail=$state(false),fold=$state(false),zoom=$state(false),size=$state(2);
  let id=$state(0),q=$state(''),term=$state(''),player=$state(false),edit=$state(false),busy=$state(false),msg=$state('');
  let saved=$state([...notes]),draft=$state(''),ref=$state(-1),panel=$state(false),discard=$state(false);
- let modal:HTMLDialogElement,reader:HTMLElement,editor=$state<HTMLTextAreaElement>();
+ let modal=$state<HTMLDialogElement>() as HTMLDialogElement,reader=$state<HTMLElement>() as HTMLElement,editor=$state<HTMLTextAreaElement>();
  let origin:HTMLElement|null=null,last:HTMLElement|null=null;
- const title=(p:typeof people[number])=>player&&p.alias?p.alias:p.name;
- const allowed=$derived(people.filter(p=>!player||!p.secret));
+ let scale=$state(16),shown=$state([...initial]),subject=$state(-1),notice=$state('');
+ const world=$derived(project(shown));
+ const candidate=$derived(people[subject]);
+ const projection=$derived(subject<0?undefined:project(shown.map((v,i)=>i===subject||v)).find(p=>p.name===publicName(candidate)));
+ const impact=$derived(projection?project(shown.map((v,i)=>i===subject||v)).filter(p=>p.mentions.includes(projection!.name)):[]);
+ let confirmBox=$state<HTMLDialogElement>() as HTMLDialogElement;
+ function hint(i:number){
+  const status=!approved(i)?'Не утверждён':shown[i]?'Открыт игрокам · Скрыть':'Скрыт · Настроить публикацию';
+  return people[i].name+' · '+status;
+ }
+ async function review(i:number){
+  if(player||busy||edit||subject>=0)return;
+  if(panel)close();
+  subject=i;
+  await tick();
+  confirmBox.showModal();
+  confirmBox.querySelector<HTMLButtonElement>('[data-abort]')?.focus({preventScroll:true});
+ }
+ function apply(){
+  if(!candidate||!projection||player||edit||!approved(subject))return;
+  shown[subject]=!shown[subject];
+  notice=candidate.name+(shown[subject]?' теперь доступен игрокам':' скрыт от игроков');
+  confirmBox.close();
+ }
+ const title=(p:typeof people[number])=>p.name;
+ const allowed=people;
  const matches=(s:string,t:string)=>s.toLowerCase().includes(t.trim().toLowerCase());
  const rows=$derived(allowed.filter(p=>matches(title(p)+' '+p.role,q)));
  const current=$derived(people[id]),dirty=$derived(edit&&draft!==saved[id]);
- const edges=$derived(allowed.filter(p=>p.id!==id&&(!player||p.id!==39)));
+ const projectionForCurrent=$derived(project(shown.map((v,i)=>i===id||v)).find(p=>p.name===publicName(current)));
+ const edges=$derived(allowed.filter(p=>p.id!==id));
  const links=$derived(edges.filter(p=>matches(title(p)+' '+p.verb,term)));
  const selected=$derived(people[ref]);
  const side=$derived(panel&&!discard&&!mobile);
@@ -40,13 +67,16 @@
   panel=false;discard=false;ref=-1;
   origin?.focus({preventScroll:true});
  }
- let gm={q:'',id:0,top:0};
+ let top=0;
  async function toggle(){
+  if(edit)return;
   if(panel)close();
-  if(!player)gm={q,id,top:reader.scrollTop};
-  player=!player;q=player?'':gm.q;msg='';edit=false;
-  if(!player)id=gm.id;
-  await tick();reader.scrollTop=player?0:gm.top;
+  if(!player)top=reader.scrollTop;
+  player=!player;
+  if(!player){
+   await tick();reader.scrollTop=top;
+   document.querySelector<HTMLButtonElement>('[data-view]')?.focus({preventScroll:true});
+  }
  }
  async function save(){
   if(!dirty||busy)return;
@@ -61,22 +91,25 @@
 {#snippet icon(key:keyof typeof icons)}
  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d={icons[key]}/></svg>
 {/snippet}
-<div class={['lab','paper',{book,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
+{#if player}
+ <Player pages={world} initial={publicName(current)} bind:book bind:dark bind:scale back={{label:'К мастеру',action:toggle}}/>
+{:else}
+<div data-scale={scale} class={['lab','paper',{book,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand">{@render icon('mark')} CampaignRepo <span> / &nbsp; Северный прилив</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-    <button class="btn btn-sm" aria-pressed={!book} data-edition onclick={()=>book=false}>Издание</button>
-    <button class="btn btn-sm" aria-pressed={book} data-archive onclick={()=>book=true}>Архив</button>
-    <button class="btn-icon btn-icon-sm" title="Тёмная тема" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16" fill="currentColor"/></svg></button>
-    <button data-view class="btn btn-sm" disabled={dirty||current.secret} aria-pressed={player} onclick={toggle}>{@render icon('eye')}{player?'К мастеру':current.secret?'Скрыто от игроков':'Глазами игрока'}</button>
+    <Type bind:book bind:dark bind:scale/>
+    <button data-view class="btn btn-sm" disabled={edit} onclick={toggle}>{@render icon('eye')}Глазами игрока</button>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
   <nav aria-label="Каталог">
    <div class="line"><strong>Персонажи</strong><span>{rows.length}</span></div>
    <input type="search" data-search aria-label="Поиск в каталоге" placeholder="Поиск по имени или роли" bind:value={q}/>
+   {#if notice}<small class="notice" role="status">{notice}</small>{/if}
    <div class="results">
     {#each rows as p (p.id)}
+     <div class="entry" data-tip={hint(p.id)}>
      <button data-id={p.id} aria-current={p.id===id} disabled={dirty&&p.id!==id} onclick={()=>{
       if(panel)close();
       if(id!==p.id){edit=false;id=p.id;msg='';reader.scrollTop=0}
@@ -84,8 +117,11 @@
      }}>
 
       <span class="identity">{title(p)}<small>{p.role}</small></span>
-      {#if p.secret}{@render icon('lock')}<span class="sr-only">Только мастер</span>{/if}
      </button>
+     <button class="btn-icon btn-icon-sm eye" data-eye={p.id} data-muted={!shown[p.id]} title={hint(p.id)} aria-label={hint(p.id)} aria-haspopup="dialog" disabled={edit} onclick={()=>review(p.id)}>
+      {@render icon(shown[p.id]?'eye':'hidden')}
+     </button>
+     </div>
     {:else}<p>Ничего не найдено</p>{/each}
    </div>
    <button class="grip" popovertarget="widths" title="Нажмите для выбора ширины каталога" aria-label="Ширина каталога" data-grip><span></span></button>
@@ -98,7 +134,7 @@
    <div class="actions">
     <button class="btn-icon btn-icon-sm" title="Каталог" data-menu disabled={mobile&&edit} aria-label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}>{@render icon('menu')}</button>
     <button data-focus class="btn-icon btn-icon-sm" aria-pressed={zoom} aria-label="Концентрация" title="Концентрация" onclick={()=>zoom=!zoom}>{@render icon('focus')}</button>
-    <div class="label">{player?'Вид игрока':'Мастер'} <span> / &nbsp; Досье</span></div>
+    <div class="label">Мастер <span> / &nbsp; {shown[id]?'Открыто':'Скрыто'}</span></div>
     {#if edit}
      <button class="btn btn-sm" disabled={busy} data-cancel onclick={e=>{if(dirty)void open(-1,e.currentTarget,true);else edit=false}}>Отмена</button>
      <button class="btn btn-sm preset-filled-primary-500 mainbtn" data-save aria-busy={busy} disabled={!dirty||busy} onclick={save}>{busy?'Сохраняю…':'Сохранить'}</button>
@@ -124,13 +160,43 @@
     <article>
      {#if !player}<section><strong>{@render icon('lock')} Только мастер</strong>
       <p>{saved[id].split('\n')[0]}</p><details><summary>Полный текст заметок</summary><p>{saved[id]}</p></details></section>{/if}
-     {#key player}<details open><summary class="public">{@render icon('eye')}{current.secret?'Закрытое досье':'Видно игрокам'} <span aria-hidden="true">⌄</span></summary>
+     {#if current.alias}
+      <div class="alias">{@render icon('eye')}{shown[id]?'Для игроков':'При публикации'} · {current.alias}</div>
+      <p>{projectionForCurrent?.summary}</p>
+      <h3>Записи мастера</h3>
+     {/if}
      <p>{current.fact}</p>
      {#each chapters as chapter (chapter[0])}<h3>{chapter[0]}</h3><p>{chapter[1]}</p>{/each}
-     </details>{/key}
+
     </article>
    </div>
   </main>
+  <dialog class="publish" bind:this={confirmBox} aria-labelledby="pubTitle" onclose={()=>subject=-1}>
+   {#if candidate}
+    <h2 id="pubTitle">{!projection?'Сначала требуется утверждение':shown[subject]?'Скрыть персонажа?':'Открыть игрокам?'}</h2>
+    <p>{candidate.name} · {candidate.role}</p>
+    {#if projection}
+     {#if shown[subject]}
+      <p>«{projection.name}» исчезнет из каталога, поиска и упоминаний. Уже прочитанные сведения отозвать нельзя.</p>
+     {:else}
+      <section class="release">
+       <strong>Так увидят игроки</strong>
+       <h3>{projection.name}</h3><p>{projection.summary}</p>
+       {#if projection.mentions.length}<p>{projection.mentions.join(' · ')}</p>{/if}
+       {#if projection.story.length}<details><summary>Текст целиком</summary>{#each projection.story as part (part[0])}<h3>{part[0]}</h3><p>{part[1]}</p>{/each}</details>{/if}
+      </section>
+      <p>{candidate.alias?'Только публичное имя и описание.':'Будет раскрыто настоящее имя.'} Портрета нет. Заметки и граф мастера остаются закрытыми.</p>
+     {/if}
+     {#if impact.length}<p>Упоминания в досье · {impact.map(p=>p.name).join(', ')}</p>{/if}
+    {:else}
+     <p>Публикация недоступна. Изменение видимости не утверждает материал.</p>
+    {/if}
+    <div class="line">
+     <button class="btn btn-sm" data-abort onclick={()=>confirmBox.close()}>{projection?'Отмена':'Закрыть'}</button>
+     {#if projection}<button class="btn btn-sm mainbtn preset-filled-primary-500" data-apply onclick={apply}>{shown[subject]?'Скрыть':'Открыть игрокам'}</button>{/if}
+    </div>
+   {/if}
+  </dialog>
   <dialog bind:this={modal} aria-label={discard?'Сбросить изменения?':'Справка по связям'} oncancel={e=>{e.preventDefault();close()}}>
    {#if discard}
     <h2>Сбросить изменения?</h2><p>Текущий черновик будет потерян.</p>
@@ -158,3 +224,4 @@
   </dialog>
  </div>
 </div>
+{/if}
