@@ -75,6 +75,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   }
   await page.evaluate(()=>document.querySelectorAll('[id^=probe-]').forEach(n=>n.remove()));
   await check('index');
+  const catalog=await el('nav .results').first().evaluate(n=>Array.from(n.children).filter(b=>b.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom).length);
   const eye=i=>el('[data-eye="'+i+'"]');
   await eye(3).press('Enter');await expect(el('[data-abort]')).toBeFocused();
   await expect(el('.publish')).toContainText('Кай Велл');
@@ -97,7 +98,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    return el('.world nav .results button').count();
   }
   await clean();
-  assert.equal(await lookup('Кай Велл'),1);
+  assert.equal(await lookup('Кай Велл'),3); // Page plus two published mentions.
   await search.fill('');
   await hit('.world nav .results button:nth-child(2)');
   const mentioned=el('.mentions button');
@@ -114,7 +115,6 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(mentioned).toHaveCount(2);
   await expect(el('.mentions')).not.toContainText('Кай Велл');
   await hit('[data-leave]');
-  const catalog=await el('nav .results').first().evaluate(n=>Array.from(n.children).filter(b=>b.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom).length);
   if(!mobile){
    await el('[data-search]').fill('Кай');
    await hit('[data-edit]');await el('textarea').fill('не терять');
@@ -250,7 +250,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(mentioned).toHaveCount(1);await hit('[data-leave]');
   await hit('[data-eye="0"]');await expect(el('.release')).toContainText('Серая чайка');
   await expect(el('.release')).not.toContainText('Мира Вейл');await check('masked');
-  await hit('[data-apply]');await hit('[data-view]');assert.equal(await lookup('Серая чайка'),1);
+  await hit('[data-apply]');await hit('[data-view]');assert.equal(await lookup('Серая чайка'),2); // Alias and one published mention.
   assert.deepEqual(await page.evaluate(()=>window.violations),[]);
   if(portable){
    await page.goto(pathToFileURL('results/player.html').href+'#'+pattern);
