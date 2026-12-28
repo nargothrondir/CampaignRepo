@@ -1,9 +1,11 @@
 <script lang="ts">
  import {tick,type Snippet} from 'svelte';
- import {ArrowLeft,ArrowUpRight,X} from '@lucide/svelte';
+ import {ArrowLeft,ArrowUpRight,RotateCcw,X} from '@lucide/svelte';
  import Divider from './Divider.svelte';
  let {items,selected=$bindable(),side,close,children}:
  {items:{name:string,summary:string}[],selected:number,side:boolean,close:()=>void,children:Snippet<[number]>}=$props();
+ import Tip from './Tip.svelte';
+ let divider=$state<Divider>();
  let dialog=$state<HTMLDialogElement>(),term=$state('');
  let last:HTMLElement|undefined;
  const rows=$derived(items.map((p,index)=>({...p,index})).filter(p=>(p.name+' '+p.summary).toLowerCase().includes(term.trim().toLowerCase())));
@@ -15,10 +17,11 @@
   document.getElementById(target>=0?'dismiss':'filter')?.focus({preventScroll:true});
  });
 </script>
-{#if side}<Divider right collapse={close}/>{/if}
+{#if side}<Divider bind:this={divider} right collapse={close}/>{/if}
 <dialog id="context" bind:this={dialog} aria-label="Справка по связям" oncancel={e=>{e.preventDefault();close()}}>
  <div class="line">
   {#if selected>=0}<button class="btn btn-sm" data-back onclick={async()=>{selected=-1;await tick();(last??document.getElementById('filter'))?.focus({preventScroll:true})}}><ArrowLeft size={16}/> Все связи</button>{:else}<strong>Связи · {items.length}</strong>{/if}
+  {#if side}<Tip class="btn-icon btn-icon-sm" data-reset-context label="Вернуть ширину связей 288 px" onclick={()=>divider?.reset()}><RotateCcw size={16}/></Tip>{/if}
   <button class="btn-icon btn-icon-sm" id="dismiss" aria-label="Закрыть справку" onclick={close}><X size={18}/></button>
  </div>
  <div hidden={selected>=0} class="picker">

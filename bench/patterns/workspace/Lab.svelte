@@ -94,7 +94,7 @@
   if(modal.open)modal.close();
   panel=false;discard=false;ref=-1;
   const trigger=origin;
-  void tick().then(()=>trigger?.focus({preventScroll:true}));
+  void tick().then(()=>(trigger?.getClientRects().length?trigger:document.querySelector<HTMLElement>('[data-all]'))?.focus({preventScroll:true}));
   const restore=returnScroll,field=editor;
   returnScroll=undefined;
   if(field&&restore!==undefined)void tick().then(()=>{
@@ -231,9 +231,8 @@
   {#if panel&&!discard}
    <Context {items} bind:selected={ref} {side} {close}>
     {#snippet children(index:number)}
-     {@const p=edges[index]}
-     <small>{p.verb}</small><h2>{p.name}</h2><p>{p.role}</p><p>{p.fact}</p>
-     <section><strong><LockKeyhole size={16}/> Только мастер</strong><p>{saved[p.id].split('\n')[0]}</p></section>
+     <small>{edges[index].verb}</small><h2>{edges[index].name}</h2><p>{edges[index].role}</p><p>{edges[index].fact}</p>
+     <section><strong><LockKeyhole size={16}/> Только мастер</strong><p>{saved[edges[index].id].split('\n')[0]}</p></section>
     {/snippet}
    </Context>
   {/if}

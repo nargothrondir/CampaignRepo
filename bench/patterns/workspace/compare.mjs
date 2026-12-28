@@ -55,7 +55,11 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await expect(root).toHaveCSS('color-scheme',current);
    await page.emulateMedia({colorScheme:other});await expect(root).toHaveCSS('color-scheme',other);
    await chooser.selectOption(current);await expect(root).toHaveCSS('color-scheme',current);
-   await chooser.selectOption(other);await page.emulateMedia({colorScheme:current});await expect(root).toHaveCSS('color-scheme',other);
+   await chooser.selectOption(other);
+   if(!portable&&!mobile&&!short&&!dark&&page.url().startsWith(origin)){
+    await page.reload();await expect(chooser).toHaveValue(other);
+   }
+   await page.emulateMedia({colorScheme:current});await expect(root).toHaveCSS('color-scheme',other);
    await chooser.selectOption('system');await expect(root).toHaveCSS('color-scheme',current);
   }
   await el('[data-search]').waitFor();await theme();
@@ -156,7 +160,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await hit('[data-grip]');await el('[type=range]').fill('276');
    await check('width');await page.keyboard.press('Escape');
    await hit('[data-menu]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
-   await hit('[data-focus]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-focus]');
+   await hit('[data-menu]');await hit('[data-focus]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
    await expect(el('.workspace nav')).toHaveCSS('width','276px');
   }
   await page.evaluate(()=>document.fonts.ready);
@@ -318,7 +322,8 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    if(!mobile){
     await centered();
     const right=el('.divider.right');
-    await expect(right).toHaveAttribute('aria-valuenow',standalone?(portable?'260':'288'):'320');
+    if(!standalone)await expect(right).toHaveAttribute('aria-valuenow','320');
+    await hit('[data-reset-context]');await expect(right).toHaveAttribute('aria-valuenow','288');
     await right.press('Home');await expect(right).toHaveAttribute('aria-valuenow','252');
     await right.press('ArrowLeft');await expect(right).toHaveAttribute('aria-valuenow','260');
     await right.press('Enter');await expect(el('[data-all]')).toBeFocused();

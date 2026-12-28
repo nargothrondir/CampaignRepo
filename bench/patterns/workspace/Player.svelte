@@ -19,7 +19,7 @@
  function close(){
   panel=false;
   const trigger=origin;
-  void tick().then(()=>trigger?.focus({preventScroll:true}));
+  void tick().then(()=>(trigger?.getClientRects().length?trigger:document.querySelector<HTMLElement>('[data-all]'))?.focus({preventScroll:true}));
  }
  const rows=$derived(pages.filter(p=>([p.name,p.summary,...p.story.flat(),...p.mentions].join(' ')).toLowerCase().includes(q.trim().toLowerCase())));
  const page=$derived(pages.find(p=>p.name===(chosen||initial))??pages[0]);
@@ -70,9 +70,8 @@
  {#if panel}
   <Context {items} bind:selected {side} {close}>
    {#snippet children(index:number)}
-    {@const p=items[index]}
-    <h2>{p.name}</h2><p>{p.summary}</p>
-    <button class="btn btn-sm preset-tonal" data-visit onclick={()=>visit(p.name)}>Открыть досье</button>
+    <h2>{items[index].name}</h2><p>{items[index].summary}</p>
+    <button class="btn btn-sm preset-tonal" data-visit onclick={()=>visit(items[index].name)}>Открыть досье</button>
    {/snippet}
   </Context>
  {/if}

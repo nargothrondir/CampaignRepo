@@ -8,7 +8,7 @@
 </script>
 <svelte:window bind:innerWidth={width}/>
 <div class="actions">
- <Tip class="btn btn-sm tool" data-menu aria-controls="catalog" disabled={busy} label="Каталог" aria-expanded={width>900&&!fold&&!zoom} onclick={()=>{if(width<=900)detail=false;else if(zoom)zoom=false;else fold=!fold}}><PanelLeft size={18}/><span class="touch">Каталог</span></Tip>
+ <Tip class="btn btn-sm tool" data-menu aria-controls="catalog" disabled={busy} label="Каталог" aria-expanded={width>900&&!fold&&!zoom} onclick={()=>{if(width<=900)detail=false;else if(zoom){zoom=false;fold=false}else fold=!fold}}><PanelLeft size={18}/><span class="touch">Каталог</span></Tip>
  <Tip data-focus class="btn btn-sm tool" aria-pressed={zoom} label={zoom?'Выйти из концентрации':'Концентрация'} onclick={()=>{if(active)close();zoom=!zoom}}>{#if zoom}<Minimize size={18}/>{:else}<Maximize size={18}/>{/if}</Tip>
  {@render children()}
 </div>

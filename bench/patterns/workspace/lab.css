@@ -169,7 +169,8 @@ main{flex:1}
  width:100%;padding-inline:max(var(--pad),calc((100% - var(--measure))/2));text-align:left;max-width:none;margin-inline:0;
 }
 .lab main .reader{padding-inline:0}
-.lab .reader article,
+.lab .reader article{max-width:none;width:min(var(--measure),calc(100cqi - 2 * var(--pad)));margin-inline:auto}
+.lab [data-reset-context]{margin-left:auto}
 .lab .tool svg,.lab .tools svg{flex:none}
 .lab main .actions,.lab .targets{overflow:visible}
 .lab main .reader{scrollbar-gutter:stable both-edges}

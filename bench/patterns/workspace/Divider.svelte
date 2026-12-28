@@ -22,6 +22,7 @@
  function persist(){
   try{localStorage.setItem(key,String(preferred))}catch{/* Session-only when storage is unavailable. */}
  }
+ export function reset(){change(initial);persist()}
  function keys(e:KeyboardEvent){
   const step=e.shiftKey?24:8;
   const sizes:Record<string,number>={Home:min,End:ceiling,ArrowUp:width+step,ArrowDown:width-step,ArrowLeft:width+(right?step:-step),ArrowRight:width+(right?-step:step)};
@@ -41,7 +42,7 @@
   return ()=>{window.removeEventListener('resize',fit);split.destroy(true)};
  });
 </script>
-<div class="divider" class:right bind:this={gutter} role="slider" aria-controls={right?'context':'catalog'} aria-orientation="horizontal" tabindex="0"
+<div class={['divider',{right}]} bind:this={gutter} role="slider" aria-controls={right?'context':'catalog'} aria-orientation="horizontal" tabindex="0"
  aria-label={right?'Ширина связей':'Ширина каталога'} aria-valuemin={min} aria-valuemax={ceiling} aria-valuenow={width} aria-valuetext={width+' пикселей'}
  aria-describedby={right?'context-help':'width-help'} onkeydown={keys}></div>
 {#if right}
@@ -51,7 +52,7 @@
 <span id="width-help" hidden>Потяните или используйте стрелки. Enter сворачивает каталог.</span>
 <div id="widths" popover="auto">
  <label>Ширина каталога · {width} px<input type="range" {min} max={ceiling} value={width} oninput={e=>change(e.currentTarget.valueAsNumber)} onchange={persist}/></label>
- <button class="btn btn-sm" onclick={()=>{change(240);persist()}}>Вернуть 240 px</button>
+ <button class="btn btn-sm" onclick={reset}>Вернуть 240 px</button>
 </div>
 
 {/if}
