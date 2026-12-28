@@ -13,7 +13,7 @@ for(const name of names){
   const range=part==='latin'?'U+0000-00FF,U+2000-206F,U+20AC,U+2122,U+2190-2199,U+2212,U+FEFF,U+FFFD':'U+0400-045F,U+0490-0491,U+04B0-04B1,U+20BD,U+2116';
   fs.writeFileSync('lab/src/routes/'+file,bytes);
   css+='@font-face{font-family:"'+name+'";font-style:normal;font-weight:400 600;font-display:swap;unicode-range:'+range+';src:url("./'+file+'") format("woff2")}\n';
-  js+='document.fonts.add(new FontFace("'+name+'",Uint8Array.from(atob("'+bytes.toString('base64')+'"),c=>c.charCodeAt(0)),{weight:"400 600",unicodeRange:"'+range+'"}));\n';
+  js+='globalThis.document.fonts.add(new globalThis.FontFace("'+name+'",Uint8Array.from(atob("'+bytes.toString('base64')+'"),c=>c.charCodeAt(0)),{weight:"400 600",unicodeRange:"'+range+'"}));\n';
  }
 }
 fs.writeFileSync('results/font-bytes.json',JSON.stringify(sizes,null,2));
