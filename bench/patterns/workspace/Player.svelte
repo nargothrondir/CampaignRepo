@@ -23,6 +23,7 @@
  }
  const rows=$derived(pages.filter(p=>([p.name,p.summary,...p.story.flat(),...p.mentions].join(' ')).toLowerCase().includes(q.trim().toLowerCase())));
  const page=$derived(pages.find(p=>p.name===(chosen||initial))??pages[0]);
+ let readerHeight=$state(0),articleHeight=$state(0);
  let previous=$state<string[]>([]);
  async function visit(name:string,record=true){
   panel=false;
@@ -59,8 +60,8 @@
    <Heading name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail>
     {#if previous.length}<button class="btn btn-sm" data-prev onclick={()=>visit(previous.pop()!,false)}><ArrowLeft size={16}/> Назад</button>{/if}
    </Heading>
-   <div class="reader" role="region" aria-label={page.name} tabindex="-1">
-    <article>
+   <div class="reader" role="region" aria-label={page.name} bind:clientHeight={readerHeight} tabindex={articleHeight>readerHeight?0:-1}>
+    <article bind:clientHeight={articleHeight}>
      <p>{page.summary}</p>
      {#each page.story as part (part[0])}<h2>{part[0]}</h2><p>{part[1]}</p>{/each}
     </article>

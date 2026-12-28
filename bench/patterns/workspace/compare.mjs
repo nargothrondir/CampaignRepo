@@ -314,10 +314,18 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    for(const q of ['Мира Вейл','Смотрительница','Арден Торн','Тея Брин-Вега','Работает на совет'])assert.equal(await lookup(q),0);
    assert.equal(await lookup('мерной цепью'),1);await search.fill('');
    await hit('.world nav .results button:nth-child(2)');
-   await clean();await centered();await check(standalone?'world':'player');
-   if(!standalone){
-    const geometry=await measure();assert.deepEqual(geometry,gm);
+   if(standalone&&!mobile){
+    await hit('[data-grip]');await el('[type=range]').fill('276');await page.keyboard.press('Escape');
    }
+   await clean();await centered();await check(standalone?'world':'player');
+   const reader=el('.world .reader');
+   await expect(reader).toHaveAttribute('tabindex','0');
+   if(!mobile){
+    await el('.shortcut').last().focus();await page.keyboard.press('Tab');await expect(reader).toBeFocused();
+    await page.keyboard.press('PageDown');await expect.poll(()=>reader.evaluate(n=>n.scrollTop)).toBeGreaterThan(0);
+    await reader.evaluate(n=>n.scrollTop=0);
+   }
+   assert.deepEqual(await measure(),gm);
    await hit('[data-all]');await clean();
    if(!mobile){
     await centered();
@@ -328,6 +336,9 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await right.press('ArrowLeft');await expect(right).toHaveAttribute('aria-valuenow','260');
     await right.press('Enter');await expect(el('[data-all]')).toBeFocused();
     await hit('[data-all]');await expect(right).toHaveAttribute('aria-valuenow','260');
+    await right.press('Shift+ArrowLeft');await right.press('Shift+ArrowLeft');await right.press('ArrowLeft');
+    await expect(right).toHaveAttribute('aria-valuenow','316');
+    await hit('[data-reset-context]');await centered();
    }
    await check(standalone?'world-links':'player-links');
    await expect(mentioned).toHaveCount(2);

@@ -91,6 +91,8 @@ main{flex:1}
 .lab.side dialog#context{height:100%;position:static;width:100%;margin:0;max-height:none;border-left:1px solid var(--rule);border-radius:0;background:var(--nav)}
 .picker:not([hidden]){flex:1}
 .picker button{justify-content:space-between}
+.picker button svg{flex:none}
+.world .picker .identity{flex:1;text-align:left}
 .reference{padding:10px 20px 30px;font:var(--body)}
 .reference section{margin-top:20px;padding:10px 12px}
 .reference small{color:var(--a);display:block;margin-bottom:6px}
@@ -180,7 +182,7 @@ main{flex:1}
 .lab .reference h2,.lab .release h3,.lab .publish h2{font-family:var(--ui);font-weight:600}
 .lab .editing textarea{font:var(--body);padding-inline:0 10px}
 .lab .editing textarea:focus-visible{box-shadow:-7px 0 var(--bg),-10px 0 var(--a)}
-.lab .tools .fontsize{display:flex;gap:4px;align-items:center;font:500 14px/20px var(--ui)}
+.lab .tools .fontsize{margin-right:4px;display:flex;gap:4px;align-items:center;font:500 14px/20px var(--ui)}
 .lab .tools select{height:34px;background:var(--nav);color:var(--ink);padding-inline:5px;border-radius:6px}
 .lab .tool{padding-inline:8px;min-width:34px;justify-content:center}
 .lab .tools [data-view] svg{display:block}
