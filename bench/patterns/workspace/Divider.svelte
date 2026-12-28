@@ -40,8 +40,9 @@
 </script>
 <div class="divider" bind:this={gutter} role="slider" aria-controls="catalog" aria-orientation="horizontal" tabindex="0"
  aria-label="Ширина каталога" aria-valuemin={min} aria-valuemax={ceiling} aria-valuenow={width} aria-valuetext={width+' пикселей'}
- aria-description="Потяните или используйте стрелки. Enter сворачивает каталог" onkeydown={keys}></div>
+ aria-describedby="width-help" onkeydown={keys}></div>
 <Tip class="adjust btn-icon btn-icon-sm" label="Настроить ширину каталога" popovertarget="widths" data-grip><Settings2 size={16}/></Tip>
+<span id="width-help" hidden>Потяните или используйте стрелки. Enter сворачивает каталог.</span>
 <div id="widths" popover="auto">
  <label>Ширина каталога · {width} px<input type="range" {min} max={ceiling} value={width} oninput={e=>change(e.currentTarget.valueAsNumber)} onchange={persist}/></label>
  <button class="btn btn-sm" onclick={()=>{change(240);persist()}}>Вернуть 240 px</button>
