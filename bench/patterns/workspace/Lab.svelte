@@ -113,16 +113,17 @@
    {#if edit}
     <label class="editing"><strong>{@render icon('lock')} Только мастер · Заметки</strong>
      <textarea bind:this={editor} readonly={busy} bind:value={draft}></textarea>
-     <small role="status">{busy?'Сохранение…':dirty?'Черновик · Сохраните или отмените изменения':'Сохранение только до перезагрузки'}</small>
+     <small role="status">{busy?'Сохранение…':dirty?'Черновик · Для предпросмотра сохраните или отмените правки':'Сохранение только до перезагрузки'}</small>
     </label>
    {/if}
-   <div class="reader" role="region" aria-label="Текст досье" tabindex={player ? 0 : -1} bind:this={reader} hidden={edit}>
+   <div class="reader" role="region" aria-label="Текст досье" bind:this={reader} hidden={edit}>
     <article>
      {#if !player}<section><strong>{@render icon('lock')} Только мастер</strong>
       <p>{saved[id].split('\n')[0]}</p><details><summary>Полный текст заметок</summary><p>{saved[id]}</p></details></section>{/if}
-     <h2>{@render icon('eye')}{current.secret?'Закрытое досье':'Видно игрокам'}</h2>
+     {#key player}<details open><summary class="public">{@render icon('eye')}{current.secret?'Закрытое досье':'Видно игрокам'} <span aria-hidden="true">⌄</span></summary>
      <p>{current.fact}</p>
      {#each chapters as chapter (chapter[0])}<h3>{chapter[0]}</h3><p>{chapter[1]}</p>{/each}
+     </details>{/key}
     </article>
    </div>
   </main>

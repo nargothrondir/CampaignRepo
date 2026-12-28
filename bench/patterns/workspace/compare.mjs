@@ -126,8 +126,8 @@ async function run(pattern,mobile,dark,portable=false){
   await hit('[data-edit]');await expect(ta).toHaveValue(text);await ta.fill('потерять');await hit('[data-cancel]');await hit('[data-drop]');
   await expect(el('section>p')).toContainText('ТЕСТ');
   await hit('[data-view]');await check('player');
-  await el('.reader').focus();
-  await expect(el('.reader')).toBeFocused();
+  await el('summary.public').focus();
+  await expect(el('summary.public')).toBeFocused();
   await page.keyboard.press('PageDown');
   await expect.poll(async()=>(await pos())[0]).toBeGreaterThan(0);
   await hit('[data-all]');
