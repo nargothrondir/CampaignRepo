@@ -5,7 +5,7 @@
  import Type from './Type.svelte';
  import Player from './Player.svelte';
  import './lab.css';
- import {Box,Eye,EyeOff,Link2,LockKeyhole,Maximize,Minimize,PanelLeft,Pencil,X,ArrowLeft,ArrowUpRight} from '@lucide/svelte';
+ import {Box,ScanEye,Eye,EyeOff,Link2,LockKeyhole,Maximize,Minimize,PanelLeft,Pencil,X,ArrowLeft,ArrowUpRight} from '@lucide/svelte';
  import Divider from './Divider.svelte';
  import Tip from './Tip.svelte';
  let dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
@@ -85,7 +85,11 @@
    if(!mobile&&modal.open)modal.close();
   }
  }
+ // A taller viewport may clamp scrollTop while the reference panel is open.
+ let returnScroll:number|undefined;
+ function resumeEditing(){returnScroll=undefined}
  async function open(target:number,button:HTMLElement,reset=false){
+  if(!panel)returnScroll=editor?.scrollTop;
   origin=button;ref=target;discard=reset;term='';panel=true;last=null;
   await tick();
   if(mobile||reset)modal.showModal();
@@ -95,6 +99,11 @@
   if(modal.open)modal.close();
   panel=false;discard=false;ref=-1;
   origin?.focus({preventScroll:true});
+  const restore=returnScroll,field=editor;
+  returnScroll=undefined;
+  if(field&&restore!==undefined)void tick().then(()=>{
+   if(editor===field&&!panel)field.scrollTop=restore;
+  });
  }
  let top=0;
  async function toggle(){
@@ -126,7 +135,7 @@
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
   <AppBar.Trail class="tools">
     <Type bind:dark bind:scale/>
-    <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={edit||unknown>=0} onclick={toggle}><Eye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
+    <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={edit||unknown>=0} onclick={toggle}><ScanEye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
@@ -177,7 +186,7 @@
    </div>
    {#if edit}
     <label class="editing"><strong><LockKeyhole size={16}/> Только мастер · Заметки <span class="length">{draft.length} зн.</span></strong>
-     <textarea aria-label="Текст заметки мастера" bind:this={editor} readonly={busy} bind:value={draft}></textarea>
+     <textarea onfocus={resumeEditing} onwheel={resumeEditing} onpointerdown={resumeEditing} aria-label="Текст заметки мастера" bind:this={editor} readonly={busy} bind:value={draft}></textarea>
      <small role="status">{busy?'Сохранение…':dirty?'Черновик · Для предпросмотра сохраните или отмените правки':'Сохранение только до перезагрузки'}</small>
     </label>
    {/if}

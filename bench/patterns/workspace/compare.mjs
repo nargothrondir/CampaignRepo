@@ -159,6 +159,12 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    assert.ok(layout.every(d=>d<2),JSON.stringify(layout));
   }
   await centered();await check('read');
+  if(mobile)for(const selector of ['[data-menu]','[data-edit]']){
+   assert.ok(await el(selector).evaluate(button=>{
+    const b=button.getBoundingClientRect(),label=button.querySelector('.touch').getBoundingClientRect();
+    return label.right<=b.right && label.left>=b.left && b.right<=innerWidth;
+   }),selector+' must contain its touch label');
+  }
   if(!mobile){
    await page.setViewportSize({width:1920,height:1080});
    await centered();await check('wide');
