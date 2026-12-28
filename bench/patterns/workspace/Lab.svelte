@@ -11,7 +11,7 @@
  let mobile=$state(innerWidth<=900),detail=$state(false),fold=$state(false),zoom=$state(false),size=$state(2);
  let id=$state(0),q=$state(''),term=$state(''),player=$state(false),edit=$state(false),busy=$state(false),msg=$state('');
  let saved=$state([...notes]),draft=$state(''),ref=$state(-1),panel=$state(false),discard=$state(false);
- let modal:HTMLDialogElement,reader:HTMLElement,editor:HTMLTextAreaElement;
+ let modal:HTMLDialogElement,reader:HTMLElement,editor=$state<HTMLTextAreaElement>();
  let origin:HTMLElement|null=null,last:HTMLElement|null=null;
  const title=(p:typeof people[number])=>player&&p.alias?p.alias:p.name;
  const allowed=$derived(people.filter(p=>!player||!p.secret));
@@ -40,11 +40,13 @@
   panel=false;discard=false;ref=-1;
   origin?.focus({preventScroll:true});
  }
- function toggle(){
+ let gm={q:'',id:0,top:0};
+ async function toggle(){
   if(panel)close();
-  player=!player;q='';msg='';edit=false;
-  if(current.secret)id=0;
-  reader.scrollTop=0;
+  if(!player)gm={q,id,top:reader.scrollTop};
+  player=!player;q=player?'':gm.q;msg='';edit=false;
+  if(!player)id=gm.id;
+  await tick();reader.scrollTop=player?0:gm.top;
  }
  async function save(){
   if(!dirty||busy)return;
@@ -52,7 +54,7 @@
   saved[id]=draft;busy=false;edit=false;msg='Сохранено в макете';
  }
  async function start(){
-  msg='';draft=saved[id];edit=true;await tick();editor.focus({preventScroll:true});
+  detail=true;msg='';draft=saved[id];edit=true;await tick();editor?.focus({preventScroll:true});
  }
 </script>
 <svelte:window onresize={resize} onkeydown={e=>{if(e.key==='Escape'&&side)close()}} onbeforeunload={e=>{if(dirty)e.preventDefault()}}/>
@@ -66,7 +68,7 @@
     <button class="btn btn-sm" aria-pressed={!paper} data-grid onclick={()=>paper=false}>Контур</button>
     <button class="btn btn-sm" aria-pressed={paper} data-paper onclick={()=>paper=true}>Бумага</button>
     <button class="btn-icon btn-icon-sm" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}>◐</button>
-    <button data-view class="btn btn-sm" disabled={dirty} aria-pressed={player} onclick={toggle}>{@render icon('eye')}{player?'К мастеру':'Глазами игрока'}</button>
+    <button data-view class="btn btn-sm" disabled={dirty||current.secret} aria-pressed={player} onclick={toggle}>{@render icon('eye')}{player?'К мастеру':current.secret?'Скрыто от игроков':'Глазами игрока'}</button>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
@@ -90,7 +92,7 @@
   </nav>
   <main>
    <div class="actions">
-    <button class="btn-icon btn-icon-sm" data-menu aria-label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}>{@render icon('menu')}</button>
+    <button class="btn-icon btn-icon-sm" data-menu disabled={mobile&&edit} aria-label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}>{@render icon('menu')}</button>
     <button data-focus class="btn-icon btn-icon-sm" aria-pressed={zoom} aria-label="Концентрация" title="Концентрация" onclick={()=>zoom=!zoom}>{@render icon('focus')}</button>
     <div class="label">{player?'Вид игрока':'Мастер'} <span> / &nbsp; Досье</span></div>
     {#if edit}
@@ -131,7 +133,7 @@
     <button class="btn btn-sm preset-filled-error-500 danger" data-drop onclick={()=>{close();edit=false;draft=''}}>Сбросить</button></div>
    {:else if panel}
     <div class="line">
-     {#if ref>=0}<button class="btn btn-sm" data-back onclick={async()=>{ref=-1;await tick();last?.focus({preventScroll:true})}}>← Все связи</button>{:else}<strong>Связи · {edges.length}</strong>{/if}
+     {#if ref>=0}<button class="btn btn-sm" data-back onclick={async()=>{ref=-1;await tick();(last??document.getElementById('filter'))?.focus({preventScroll:true})}}>← Все связи</button>{:else}<strong>Связи · {edges.length}</strong>{/if}
      <button class="btn-icon btn-icon-sm" id="dismiss" aria-label="Закрыть справку" onclick={close}>×</button>
     </div>
     <div hidden={ref>=0} class="picker">

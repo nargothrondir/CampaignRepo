@@ -52,6 +52,17 @@ async function run(pattern,mobile,dark,portable=false){
   await expect(el('[data-'+pattern+']')).toHaveAttribute('aria-pressed','true');
   if(!portable)await page.evaluate(axe.source);
   await check('index');
+  if(!mobile){
+   await el('[data-search]').fill('Кай');
+   await hit('[data-edit]');await el('textarea').fill('не терять');
+   await page.setViewportSize({width:390,height:844});
+   await expect(el('[data-save]')).toBeInViewport({ratio:1});
+   await expect(el('[data-menu]')).toBeDisabled();
+   await expect(el('textarea')).toHaveValue('не терять');
+   await page.setViewportSize({width:1200,height:675});
+   await expect(el('[data-search]')).toHaveValue('Кай');
+   await hit('[data-cancel]');await hit('[data-drop]');
+  }
   await el('[data-search]').fill('Мира');
   await hit('[data-id="0"]');
   if(!mobile){
