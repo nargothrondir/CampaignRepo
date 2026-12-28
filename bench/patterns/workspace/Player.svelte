@@ -33,7 +33,7 @@
   <div class="results">
    {#each rows as p (p.name)}
     <button aria-current={p===page} onclick={()=>visit(p.name)}><span class="identity">{p.name}<small>{p.summary}</small></span></button>
-   {:else if q}<p>Ничего не найдено</p>{/each}
+   {:else}{#if q}<p>Ничего не найдено</p>{/if}{/each}
   </div>
  </nav>
  <main>
