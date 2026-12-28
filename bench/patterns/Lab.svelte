@@ -141,9 +141,9 @@
     </div>
     {#if editing}
      <form id="draft" onsubmit={save}>
-      <label>Только мастер · личная запись<textarea class="textarea" required data-note rows="4" bind:value={note}></textarea></label>
+      <label>Только мастер · заметка<textarea class="textarea" required data-note rows="4" bind:value={note}></textarea></label>
       {#if person.story}
-       <label>Игроки · {person.alias}<textarea class="textarea" required rows="4" bind:value={story}></textarea></label>
+       <label>Игроки · {person.alias}<textarea data-public class="textarea" required rows="4" bind:value={story}></textarea></label>
       {/if}
      </form>
     {:else}
@@ -161,7 +161,7 @@
      {#if preview}
       <p><b>{title(edge.p)}</b> · {edge.what}</p>
      {:else}
-      <button data-link={edge.p.id} onclick={()=>follow(edge.p.id)}>
+      <button data-link={edge.p.id} aria-expanded={book?inspect===edge.p.id:undefined} onclick={()=>follow(edge.p.id)}>
        {@render portrait(edge.p)}
        <span><strong>{title(edge.p)}</strong><small>{edge.what}{edge.secret?' · Скрыто':''}</small></span><span aria-hidden="true">↗</span>
       </button>
@@ -169,8 +169,8 @@
        <div class="inset card">
         <button class="btn" data-close onclick={back}>× Закрыть</button>
         <p>{edge.hint}</p><p data-fact>{edge.p.story}</p>
-        {#if !player}<p>Только мастер · {edge.p.note}</p>{/if}
-        <button class="btn" onclick={()=>select(edge.p.id,true)}>Открыть досье →</button>
+        {#if !player}<p data-linked-note>Только мастер · {edge.p.note}</p>{/if}
+        <button class="btn" data-full onclick={()=>select(edge.p.id,true)}>Открыть досье →</button>
        </div>
       {/if}
      {/if}
@@ -185,7 +185,7 @@
 </div>
 
 {#snippet portrait(p:Person)}
- <Avatar aria-hidden="true" class="face">
+ <Avatar aria-hidden="true" class={["face","ink"+(p.id%3)]}>
   <Avatar.Fallback class="initials">{title(p).split(' ').slice(0,2).map(s=>s[0]).join('')}</Avatar.Fallback>
  </Avatar>
 {/snippet}
