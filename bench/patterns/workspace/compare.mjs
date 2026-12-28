@@ -8,9 +8,10 @@ const origin='http://localhost:3703';
 const csp="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
 const browser=await chromium.launch();
 const findings=[],stats=[];
-async function run(pattern,mobile,dark,portable=false){
- const name=[pattern,mobile?'mobile':'desktop',dark?'dark':'light'].join('-');
- const ctx=await browser.newContext({locale:'ru-RU',viewport:mobile?{width:390,height:844}:{width:1200,height:675},colorScheme:dark?'dark':'light',hasTouch:mobile,isMobile:mobile,serviceWorkers:'block'});
+async function run(pattern,mobile,dark,portable=false,short=false){
+ const height=short?550:675;
+ const name=[pattern,short?'compact':mobile?'mobile':'desktop',dark?'dark':'light'].join('-');
+ const ctx=await browser.newContext({locale:'ru-RU',viewport:mobile?{width:390,height:844}:{width:1200,height},colorScheme:dark?'dark':'light',hasTouch:mobile,isMobile:mobile,serviceWorkers:'block'});
  const page=await ctx.newPage();
  page.setDefaultTimeout(4500);
  page.on('pageerror',e=>{findings.push(e.message);console.log('Page error',e.message)});
@@ -51,7 +52,30 @@ async function run(pattern,mobile,dark,portable=false){
   await el('[data-search]').waitFor();
   await expect(el('[data-'+pattern+']')).toHaveAttribute('aria-pressed','true');
   if(!portable)await page.evaluate(axe.source);
+  const sample='Ёж Щука йод съёмка Дд Лл Жж Цц Чч Ээ Яя Ъъ ьы Юю Фф';
+  await page.evaluate(async sample=>{
+   const lab=document.querySelector('.lab');
+   for(const key of ['ui','serif']){
+    const n=document.createElement('span');n.id='probe-'+key;n.textContent=sample;
+    (key==='ui'?lab:document.querySelector('article')).append(n);
+    if(key==='serif'&&document.querySelector('main').offsetWidth===0)lab.append(n);
+    n.className='probe-'+key;
+   }
+   await document.fonts.ready;
+  },sample);
+  const cdp=await ctx.newCDPSession(page);
+  await cdp.send('DOM.enable');await cdp.send('CSS.enable');
+  const {root}=await cdp.send('DOM.getDocument');
+  const families=[];
+  for(const selector of ['#probe-ui','#probe-serif']){
+   const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector});
+   const {fonts}=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+   families.push(fonts.map(f=>f.familyName));
+   if(!fonts.length||fonts.some(f=>!f.isCustomFont)){console.log(name,selector,fonts);findings.push(name+' fallback')}
+  }
+  await page.evaluate(()=>document.querySelectorAll('[id^=probe-]').forEach(n=>n.remove()));
   await check('index');
+  const catalog=await el('nav .results').first().evaluate(n=>Array.from(n.children).filter(b=>b.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom).length);
   if(!mobile){
    await el('[data-search]').fill('Кай');
    await hit('[data-edit]');await el('textarea').fill('не терять');
@@ -59,7 +83,7 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el('[data-save]')).toBeInViewport({ratio:1});
    await expect(el('[data-menu]')).toBeDisabled();
    await expect(el('textarea')).toHaveValue('не терять');
-   await page.setViewportSize({width:1200,height:675});
+   await page.setViewportSize({width:1200,height});
    await expect(el('[data-search]')).toHaveValue('Кай');
    await hit('[data-cancel]');await hit('[data-drop]');
   }
@@ -67,12 +91,19 @@ async function run(pattern,mobile,dark,portable=false){
   await hit('[data-id="0"]');
   if(!mobile){
    await el('[data-search]').clear();
-   await el('[type=range]').press('ArrowRight');
+   await hit('[data-grip]');await el('[type=range]').press('ArrowRight');
+   await check('width');await page.keyboard.press('Escape');
    await hit('[data-menu]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
    await hit('[data-focus]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-focus]');
    await expect(el('.workspace nav')).toHaveCSS('width','276px');
   }
+  await page.evaluate(()=>document.fonts.ready);
   await check('read');
+  const lines=await el('article h3+p').first().evaluate(n=>{
+   const line={};const r=new Range();
+   for(let i=0;i<n.textContent.length;i++){r.setStart(n.firstChild,i);r.setEnd(n.firstChild,i+1);const y=r.getBoundingClientRect().top;line[y]=(line[y]||0)+1}
+   return Object.values(line);
+  });
   const pos=()=>el('.reader').evaluate(n=>[n.scrollTop,n.scrollHeight,n.clientHeight]);
   await el('.reader').evaluate(n=>n.scrollTop=610);
   const before=await pos();assert.ok(before[0]>0);
@@ -80,7 +111,8 @@ async function run(pattern,mobile,dark,portable=false){
   await hit('#dismiss');assert.deepEqual(await pos(),before);
   await hit('[data-edit]');
   await expect(el('[data-save]')).toBeDisabled();
-  const ta=el('textarea'),text='ТЕСТ '+await ta.inputValue();
+  const ta=el('textarea'),text='ТЕСТ '+await ta.inputValue()+'\n\n## Ёж и Щука\n[[Архив|дело]] **ключ**  \n- [ ] запись\n';
+  const editorHeight=await ta.evaluate(n=>n.clientHeight);
   await ta.fill(text);
   await ta.evaluate(n=>{n.setSelectionRange(910,936);n.scrollTop=550});
   const state=()=>ta.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,n.scrollTop]);
@@ -108,7 +140,7 @@ async function run(pattern,mobile,dark,portable=false){
    await visible();
    await page.setViewportSize({width:390,height:844});
    await expect(el('dialog:modal .reference')).toBeVisible();
-   await page.setViewportSize({width:1200,height:675});
+   await page.setViewportSize({width:1200,height});
    await expect(el('.side .reference')).toBeVisible();
    await expect(el('[type=range]')).toHaveValue('3');
   }
@@ -117,7 +149,7 @@ async function run(pattern,mobile,dark,portable=false){
   const returned=await state();
   if(JSON.stringify(returned)!==JSON.stringify(draft)){console.log('draft mismatch',draft.slice(1),returned.slice(1));findings.push(name+' draft')}
   const actions=await page.evaluate(()=>window.actions);
-  stats.push({name,portable,actions,reader:before,draftChars:text.length,selection:draft.slice(1)});
+  stats.push({name,portable,actions,catalog,lines,families,editorHeight,reader:before,draftChars:text.length,selection:draft.slice(1)});
   await hit('[data-cancel]');await check('discard');await page.keyboard.press('Escape');
   await expect(ta).toHaveValue(text);await visible();await hit('[data-save]');
   await expect(save).toHaveAttribute('aria-busy','true');
@@ -138,9 +170,10 @@ async function run(pattern,mobile,dark,portable=false){
  }catch(e){console.log(name,String(e).slice(0,450));await page.screenshot({path:'results/'+name+'-error.png'});throw e}
  finally{await ctx.close()}
 }
-for(const pattern of ['grid','paper'])for(const mobile of [false,true]){
+for(const pattern of ['edition','archive'])for(const mobile of [false,true]){
  for(const dark of [false,true])await run(pattern,mobile,dark);
  await run(pattern,mobile,false,true);
+ if(!mobile)for(const dark of [false,true])await run(pattern,false,dark,false,true);
 }
 await browser.close();
 fs.writeFileSync('results/metrics.json',JSON.stringify(stats,null,2));

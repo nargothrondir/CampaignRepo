@@ -1,5 +1,5 @@
 <script lang="ts">
- import {Avatar,AppBar} from '@skeletonlabs/skeleton-svelte';
+ import {AppBar} from '@skeletonlabs/skeleton-svelte';
  import {tick} from 'svelte';
  import {people,notes,chapters} from './people';
  import './lab.css';
@@ -7,7 +7,7 @@
  eye:'M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  pen:'M4 16 16 4l4 4L8 20H4zM13 7l4 4',lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
  mark:'M12 2 22 8v8l-10 6-10-6V8zM2 8l10 6 10-6M12 14v8M12 2v6'};
- let paper=$state(location.hash==='#paper'),dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
+ let book=$state(location.hash==='#archive'),dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
  let mobile=$state(innerWidth<=900),detail=$state(false),fold=$state(false),zoom=$state(false),size=$state(2);
  let id=$state(0),q=$state(''),term=$state(''),player=$state(false),edit=$state(false),busy=$state(false),msg=$state('');
  let saved=$state([...notes]),draft=$state(''),ref=$state(-1),panel=$state(false),discard=$state(false);
@@ -61,13 +61,13 @@
 {#snippet icon(key:keyof typeof icons)}
  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d={icons[key]}/></svg>
 {/snippet}
-<div class={['lab',{paper,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
+<div class={['lab','paper',{book,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand">{@render icon('mark')} CampaignRepo <span> / &nbsp; Северный прилив</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-    <button class="btn btn-sm" aria-pressed={!paper} data-grid onclick={()=>paper=false}>Контур</button>
-    <button class="btn btn-sm" aria-pressed={paper} data-paper onclick={()=>paper=true}>Бумага</button>
-    <button class="btn-icon btn-icon-sm" title="Тёмная тема" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}>◐</button>
+    <button class="btn btn-sm" aria-pressed={!book} data-edition onclick={()=>book=false}>Издание</button>
+    <button class="btn btn-sm" aria-pressed={book} data-archive onclick={()=>book=true}>Архив</button>
+    <button class="btn-icon btn-icon-sm" title="Тёмная тема" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16" fill="currentColor"/></svg></button>
     <button data-view class="btn btn-sm" disabled={dirty||current.secret} aria-pressed={player} onclick={toggle}>{@render icon('eye')}{player?'К мастеру':current.secret?'Скрыто от игроков':'Глазами игрока'}</button>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
@@ -82,13 +82,17 @@
       if(id!==p.id){edit=false;id=p.id;msg='';reader.scrollTop=0}
       detail=true;
      }}>
-      <Avatar aria-hidden="true" class={['face','t'+p.id%4]}><Avatar.Fallback class="initials">{title(p).split(' ').map(s=>s[0]).join('')}</Avatar.Fallback></Avatar>
-      <span>{title(p)}<small>{p.role}</small></span>
+
+      <span class="identity">{title(p)}<small>{p.role}</small></span>
       {#if p.secret}{@render icon('lock')}<span class="sr-only">Только мастер</span>{/if}
      </button>
     {:else}<p>Ничего не найдено</p>{/each}
    </div>
-   <label class="width">Ширина<input type="range" min="1" max="4" aria-valuetext={(168+size*36)+' px'} bind:value={size}/>{168+size*36}</label>
+   <button class="grip" popovertarget="widths" title="Ширина каталога" aria-label="Ширина каталога" data-grip><span></span></button>
+   <div id="widths" popover="auto">
+    <label>Ширина каталога · {168+size*36} px<input type="range" min="1" max="4" aria-valuetext={(168+size*36)+' px'} bind:value={size}/></label>
+    <div>{#each [1,2,3,4] as step (step)}<button class="btn btn-sm" aria-pressed={size===step} onclick={()=>size=step}>{168+step*36}</button>{/each}</div>
+   </div>
   </nav>
   <main>
    <div class="actions">
@@ -111,8 +115,8 @@
     {/each}
    </div>
    {#if edit}
-    <label class="editing"><strong>{@render icon('lock')} Только мастер · Заметки</strong>
-     <textarea bind:this={editor} readonly={busy} bind:value={draft}></textarea>
+    <label class="editing"><strong>{@render icon('lock')} Только мастер · Заметки <span class="length">{draft.length} зн.</span></strong>
+     <textarea aria-label="Текст заметки мастера" bind:this={editor} readonly={busy} bind:value={draft}></textarea>
      <small role="status">{busy?'Сохранение…':dirty?'Черновик · Для предпросмотра сохраните или отмените правки':'Сохранение только до перезагрузки'}</small>
     </label>
    {/if}
@@ -141,7 +145,7 @@
      <input id="filter" type="search" placeholder="Имя или связь" aria-label="Поиск связи" bind:value={term}/>
      <div class="results">
       {#each links as p (p.id)}
-       <button data-link={p.id} onclick={async e=>{last=e.currentTarget;ref=p.id;await tick();document.getElementById('dismiss')?.focus()}}><span>{title(p)}<small>{p.verb}</small></span>↗</button>
+       <button data-link={p.id} onclick={async e=>{last=e.currentTarget;ref=p.id;await tick();document.getElementById('dismiss')?.focus()}}><span class="identity">{title(p)}<small>{p.verb}</small></span>↗</button>
       {:else}<p>Ничего не найдено</p>{/each}
      </div>
     </div>
