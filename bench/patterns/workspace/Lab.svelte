@@ -1,7 +1,7 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
  import {tick} from 'svelte';
- import {people,notes,chapters,initial,project,approved,publicName} from './people';
+ import {people,notes,chapters,publicStory,initial,project,approved,publicName} from './people';
  import Type from './Type.svelte';
  import Player from './Player.svelte';
  import './lab.css';
@@ -92,14 +92,14 @@
  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d={icons[key]}/></svg>
 {/snippet}
 {#if player}
- <Player pages={world} initial={publicName(current)} bind:book bind:dark bind:scale back={{label:'К мастеру',action:toggle}}/>
+ <Player pages={world} initial={shown[id]?publicName(current):''} bind:book bind:dark bind:scale back={{label:'К мастеру',action:toggle}}/>
 {:else}
 <div data-scale={scale} class={['lab','paper',{book,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand">{@render icon('mark')} CampaignRepo <span> / &nbsp; Северный прилив</span></AppBar.Headline>
   <AppBar.Trail class="tools">
     <Type bind:book bind:dark bind:scale/>
-    <button data-view class="btn btn-sm" disabled={edit} onclick={toggle}>{@render icon('eye')}Глазами игрока</button>
+    <button data-view class="btn btn-sm" disabled={edit} onclick={toggle}>{@render icon('eye')}{shown[id]?'Глазами игрока':'Обзор мира игрока'}</button>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
@@ -166,7 +166,7 @@
       <h3>Записи мастера</h3>
      {/if}
      <p>{current.fact}</p>
-     {#each chapters as chapter (chapter[0])}<h3>{chapter[0]}</h3><p>{chapter[1]}</p>{/each}
+     {#each (current.alias?chapters:id===1?publicStory:[]) as chapter (chapter[0])}<h3>{chapter[0]}</h3><p>{chapter[1]}</p>{/each}
 
     </article>
    </div>

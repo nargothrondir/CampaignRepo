@@ -90,14 +90,14 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   const world=el('.world'),search=el('.world input[type=search]');
   async function clean(){
    const dom=await world.evaluate(n=>n.outerHTML);
-   assert.doesNotMatch(dom,/Мира Вейл|Смотрительница порта|ТЕСТ|Только мастер|Видно игрокам|Глазами игрока|Скрыто|Арден Торн|Тея Брин-Вега|Скрывает второй маршрут|Работает на совет|data-eye|data-id=|data-link|data-edit|data-all/);
+   assert.doesNotMatch(dom,/Дождь заглушал|Мира Вейл|Смотрительница порта|ТЕСТ|Только мастер|Видно игрокам|Глазами игрока|Скрыто|Арден Торн|Тея Брин-Вега|Скрывает второй маршрут|Работает на совет|data-eye|data-id=|data-link|data-edit|data-all/);
   }
   async function lookup(value){
    await search.fill(value);
    return el('.world nav .results button').count();
   }
   await clean();
-  assert.equal(await lookup('Кай Велл'),4);
+  assert.equal(await lookup('Кай Велл'),1);
   await search.fill('');
   await hit('.world nav .results button:nth-child(2)');
   const mentioned=el('.mentions button');
@@ -107,7 +107,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await hit('[data-eye="3"]');await check('withdraw');await hit('[data-apply]');
   await expect(eye(3)).toHaveAttribute('data-muted','true');
   await hit('[data-view]');await clean();
-  assert.equal(await lookup('Кай Велл'),3);
+  assert.equal(await lookup('Кай Велл'),0);
   await expect(el('.world nav .results button').filter({hasText:/^Кай ВеллЛоцман/})).toHaveCount(0);
   await search.fill('');
   await hit('.world nav .results button:nth-child(2)');
@@ -231,7 +231,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await check('alias');
    if(mobile)await hit('[data-index]');
    for(const q of ['Мира Вейл','Смотрительница','Арден Торн','Тея Брин-Вега','Работает на совет'])assert.equal(await lookup(q),0);
-   await search.fill('');
+   assert.equal(await lookup('мерной цепью'),1);await search.fill('');
    await hit('.world nav .results button:nth-child(2)');
    await clean();await check('player');
    await expect(mentioned).toHaveCount(2);

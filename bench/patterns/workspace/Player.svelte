@@ -7,7 +7,7 @@
  let {pages,initial='',back,book=$bindable(location.hash==='#sans'),dark=$bindable(matchMedia('(prefers-color-scheme:dark)').matches),scale=$bindable(16)}:
  {pages:Page[],initial?:string,back?:{label:string,action:()=>void},book?:boolean,dark?:boolean,scale?:number}=$props();
  let q=$state(''),chosen=$state(''),detail=$state(false),expanded=$state(false);
- const rows=$derived(pages.filter(p=>(p.name+' '+p.summary).toLowerCase().includes(q.trim().toLowerCase())));
+ const rows=$derived(pages.filter(p=>([p.name,p.summary,...p.story.flat(),...p.mentions].join(' ')).toLowerCase().includes(q.trim().toLowerCase())));
  const page=$derived(pages.find(p=>p.name===(chosen||initial))??pages[0]);
  let previous=$state<string[]>([]);
  async function visit(name:string,record=true){

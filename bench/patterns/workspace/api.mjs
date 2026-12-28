@@ -24,7 +24,7 @@ try {
  const body='Закрытый замысел';
  const first=await api('gm',pages,200,{slug:'north',frontmatter:fm,body});
  await api('gm',pages,200,{slug:'signal',frontmatter:{name:'Сигнал',category:'npc',visibility:'players'},body:'У берега [[north|Настоящее имя]]'});
- const search=q=>api('player','search?campaignId=1&mode=player&q='+encodeURIComponent(q));
+ const search=(q,preview=false)=>api('player','search?campaignId=1&'+(preview?'mode=player&':'')+'q='+encodeURIComponent(q));
  const clean=v=>assert.doesNotMatch(JSON.stringify(v),/Кассиан|Уловка|Закрытый замысел|Сапфир|Настоящее имя|north|entityId|lastEditedBy|"sha"|Альбрехт|Совет хранителей/u);
  async function hidden(){
   const v=await api('player',wiki);clean(v);assert.doesNotMatch(JSON.stringify(v),/Странник|Проводник/);
@@ -45,7 +45,8 @@ try {
  const publicPath=pages+'/'+mask.slug;
  clean(await api('player',publicPath));await api('player',path,404);
  assert.deepEqual(await api('gm',wiki+'?mode=player'),world);
- assert.equal((await search('Кассиан')).results.length,0);
+ for(const q of ['Кассиан','Сапфир','Уловка','замысел','Настоящее имя'])assert.equal((await search(q)).results.length,0);
+ assert.deepEqual(await search('Странник',true),await search('Странник'));
  const found=await search('Странник');clean(found);assert.ok(found.results.some(p=>p.title==='Странник'));
  await api('gm',path,200,{...reveal,sha:second.sha,frontmatter:{visibility:'gm',playerName:fm.playerName}},'PUT');
  assert.equal(await hidden(),before);await api('player',publicPath,404);
