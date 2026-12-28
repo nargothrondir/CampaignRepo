@@ -35,7 +35,7 @@
 .lab button,.lab summary{cursor:pointer}
 .lab :is(.btn,.btn-icon){font:500 14px/20px var(--ui);border-radius:var(--radius-base);min-height:34px;gap:6px;color:var(--ink)}
 .lab .btn{padding:6px 11px}.lab .btn-icon{width:34px;font-size:19px}
-.lab button:hover:enabled,.lab button[aria-pressed=true],.lab [data-all]{background:var(--tone);color:var(--a)}
+.lab button:hover:enabled,.lab button[aria-pressed=true],.lab [data-all][aria-expanded=true]{background:var(--tone);color:var(--a)}
 .lab .mainbtn,.lab .mainbtn:hover:enabled{background:var(--color-primary-500);color:var(--on)}
 .lab .danger,.lab .danger:hover:enabled{background:#ab2435;color:white}
 .lab :is(.mainbtn,.danger):hover:enabled{filter:brightness(.87)}
@@ -43,7 +43,7 @@
 .lab [aria-busy=true]:disabled{opacity:1;cursor:progress}
 .lab :focus-visible{outline:3px solid var(--a);outline-offset:2px}
 .lab .reader:focus-visible,.lab .results button:focus-visible{outline-offset:-3px}
-.workspace,main,.workspace nav,.editing,.picker:not([hidden]),.lab dialog:modal,.side dialog:not(.publish){display:flex;min-height:0;min-width:0;flex-direction:column}
+.workspace,main,.workspace nav,.editing,.picker:not([hidden]),.lab dialog:modal,.side dialog#context{display:flex;min-height:0;min-width:0;flex-direction:column}
 .workspace{flex:1;flex-direction:row}
 .workspace nav{flex:0 0 auto;background:var(--nav);border-right:1px solid var(--rule)}
 .fold .workspace nav,.zoom .workspace nav,.zoom .banner,.zoom .shortcut{display:none}
@@ -88,7 +88,7 @@ main{flex:1}
 .lab dialog::backdrop{background:#08132570}
 .lab dialog h2{margin:0;font:var(--title);font-size:22px}
 .lab dialog:has(.picker){padding:0;gap:0}
-.lab.side dialog:not(.publish){height:100%;position:static;width:clamp(252px,24vw,360px);margin:0;max-height:none;border-left:1px solid var(--rule);border-radius:0;background:var(--nav)}
+.lab.side dialog#context{height:100%;position:static;width:100%;margin:0;max-height:none;border-left:1px solid var(--rule);border-radius:0;background:var(--nav)}
 .picker:not([hidden]){flex:1}
 .picker button{justify-content:space-between}
 .reference{padding:10px 20px 30px;font:var(--body)}
@@ -143,10 +143,7 @@ main{flex:1}
 .lab .world{min-width:0}
 .world .identity{min-width:0}
 .world .identity small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.world article.reader{margin-top:12px;padding-block:0 24px;font:var(--body)}
-.world .reader>*{max-width:690px}
-.world .mentions{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
-.world .mentions .btn{background:var(--tone);color:var(--a)}
+
 .world .reader:focus-visible{outline-offset:-3px}
 @media(max-width:900px){
  .lab .entry .eye{width:44px;height:44px}
@@ -156,9 +153,9 @@ main{flex:1}
  .lab .tools [data-view] svg{display:none}
  .lab .tools [data-view]{font-size:12px}
  .lab .tools [data-view],.lab .tools [data-leave]{margin-left:auto}
- .world .actions{justify-content:space-between}
+
  .lab .entry .eye:focus-visible{outline-offset:-3px}
- .world article.reader{margin-top:6px}
+
 }
 
 /* The writing measure is relative to main, after both side panels. */
@@ -172,7 +169,7 @@ main{flex:1}
  width:100%;padding-inline:max(var(--pad),calc((100% - var(--measure))/2));text-align:left;max-width:none;margin-inline:0;
 }
 .lab main .reader{padding-inline:0}
-.lab .reader article,.world .reader>.story{max-width:none;width:min(var(--measure),calc(100cqi - 2 * var(--pad)));margin-inline:auto}
+.lab .reader article,
 .lab .tool svg,.lab .tools svg{flex:none}
 .lab main .actions,.lab .targets{overflow:visible}
 .lab main .reader{scrollbar-gutter:stable both-edges}
@@ -193,7 +190,7 @@ main{flex:1}
 .lab .adjust,.lab .divider{display:none}
 @media(min-width:901px){
  .lab:not(.fold):not(.zoom) .workspace{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:240px 10px 1fr}
- .lab:not(.fold):not(.zoom) .divider{display:grid;place-items:center;cursor:col-resize;touch-action:none;background:linear-gradient(to right,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
+ .lab:not(.fold):not(.zoom) .divider,.lab.side .divider.right{display:grid;place-items:center;cursor:col-resize;touch-action:none;background:linear-gradient(to right,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
  .divider::after{content:'';height:36px;width:3px;border-radius:3px;background:var(--dim)}
  .lab .divider:is(:focus-visible,:hover)::after{background:var(--a);width:5px;height:64px}
  .workspace nav{border:0}
@@ -216,6 +213,22 @@ main{flex:1}
  .lab main .actions .tool{flex:none;width:max-content;gap:5px}
  .lab main .actions small{min-width:0;overflow-wrap:anywhere}
  .lab .targets{flex-wrap:wrap}
- .world .actions{justify-content:space-between}
+
 }
 @media(max-width:370px){.lab .shortcut{display:none}.lab [data-view] svg{display:none}}
+
+.lab.side .desk{display:grid;grid-template-columns:1fr 10px 288px;grid-template-rows:minmax(0,1fr)}
+.lab.side .divider.right{background:linear-gradient(to left,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
+.lab .reference [data-visit]{margin-top:16px}
+.lab .actions [data-prev]{margin-left:auto}
+.lab .reader article>p:first-child{margin-top:0}
+.lab .tools [data-theme-mode]{max-width:132px}
+@media(max-width:420px){
+ .lab .tools .fontsize{margin:0}
+ .lab .tools [data-theme-mode]{max-width:114px;font-size:12px}
+ .lab .tools .fontsize svg,.lab .tools [data-view] svg{display:none}
+}
+@media(max-width:365px){
+ .lab .tools [data-theme-mode]{max-width:104px}
+ .lab .tools [data-view]{max-width:125px;white-space:normal}
+}

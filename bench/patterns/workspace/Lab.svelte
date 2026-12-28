@@ -2,18 +2,21 @@
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
  import {tick,onDestroy} from 'svelte';
  import {people,notes,chapters,publicStory,initial,project,approved,publicName} from './people';
- import Type from './Type.svelte';
+ import Heading from './Heading.svelte';
+ import Context from './Context.svelte';
+ import Type,{Appearance} from './Type.svelte';
  import Player from './Player.svelte';
  import './lab.css';
- import {Box,ScanEye,Eye,EyeOff,Link2,LockKeyhole,Maximize,Minimize,PanelLeft,Pencil,X,ArrowLeft,ArrowUpRight} from '@lucide/svelte';
+ import {Box,ScanEye,Eye,EyeOff,LockKeyhole,Pencil} from '@lucide/svelte';
  import Divider from './Divider.svelte';
  import Tip from './Tip.svelte';
- let dark=$state(matchMedia('(prefers-color-scheme:dark)').matches);
+ const appearance=new Appearance();
+ let viewport=$state(innerWidth);
  let mobile=$state(innerWidth<=900),detail=$state(false),fold=$state(false),zoom=$state(false);
- let id=$state(0),q=$state(''),term=$state(''),player=$state(false),edit=$state(false),busy=$state(false),msg=$state('');
+ let id=$state(0),q=$state(''),player=$state(false),edit=$state(false),busy=$state(false),msg=$state('');
  let saved=$state([...notes]),draft=$state(''),ref=$state(-1),panel=$state(false),discard=$state(false);
  let modal=$state<HTMLDialogElement>() as HTMLDialogElement,reader=$state<HTMLElement>() as HTMLElement,editor=$state<HTMLTextAreaElement>();
- let origin:HTMLElement|null=null,last:HTMLElement|null=null;
+ let origin:HTMLElement|null=null;
  let scale=$state(16),shown=$state([...initial]),subject=$state(-1),notice=$state('');
  const world=$derived(project(shown));
  const candidate=$derived(people[subject]);
@@ -75,30 +78,23 @@
  const current=$derived(people[id]),dirty=$derived(edit&&draft!==saved[id]);
  const projectionForCurrent=$derived(project(shown.map((v,i)=>i===id||v)).find(p=>p.name===publicName(current)));
  const edges=$derived(allowed.filter(p=>p.id!==id));
- const links=$derived(edges.filter(p=>matches(title(p)+' '+p.verb,term)));
- const selected=$derived(people[ref]);
- const side=$derived(panel&&!discard&&!mobile);
- function resize(){
-  mobile=window.innerWidth<=900;
-  if(panel&&!discard){
-   if(mobile&&!modal.open)modal.showModal();
-   if(!mobile&&modal.open)modal.close();
-  }
- }
+ const items=$derived(edges.map(p=>({name:p.name,summary:p.verb})));
+ const side=$derived(panel&&!discard&&viewport>=1100);
+ function resize(){viewport=innerWidth;mobile=viewport<=900}
  // A taller viewport may clamp scrollTop while the reference panel is open.
  let returnScroll:number|undefined;
  function resumeEditing(){returnScroll=undefined}
  async function open(target:number,button:HTMLElement,reset=false){
   if(!panel)returnScroll=editor?.scrollTop;
-  origin=button;ref=target;discard=reset;term='';panel=true;last=null;
+  origin=button;ref=target;discard=reset;panel=true;
   await tick();
-  if(mobile||reset)modal.showModal();
-  else document.getElementById(target>=0?'dismiss':'filter')?.focus({preventScroll:true});
+  if(reset)modal.showModal();
  }
  function close(){
   if(modal.open)modal.close();
   panel=false;discard=false;ref=-1;
-  origin?.focus({preventScroll:true});
+  const trigger=origin;
+  void tick().then(()=>trigger?.focus({preventScroll:true}));
   const restore=returnScroll,field=editor;
   returnScroll=undefined;
   if(field&&restore!==undefined)void tick().then(()=>{
@@ -128,13 +124,13 @@
 <svelte:window onresize={resize} onkeydown={e=>{if(e.key==='Escape'&&side&&!confirmBox.open)close()}} onbeforeunload={e=>{if(dirty)e.preventDefault()}}/>
 
 {#if player}
- <Player pages={world} initial={shown[id]?publicName(current):''} bind:dark bind:scale back={{label:'К мастеру',action:toggle}}/>
+ <Player pages={world} initial={shown[id]?publicName(current):''} {appearance} bind:scale back={{label:'К мастеру',action:toggle}}/>
 {:else}
-<div data-scale={scale} class={['lab','paper',{dark,fold,zoom,detail,side,player}]} data-theme="cerberus">
+<div data-scale={scale} class={['lab','paper',{dark:appearance.dark,fold,zoom,detail,side,player}]} data-theme="cerberus">
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-    <Type bind:dark bind:scale/>
+    <Type {appearance} bind:scale/>
     <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={edit||unknown>=0} onclick={toggle}><ScanEye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
@@ -162,28 +158,19 @@
     {:else}<p>Ничего не найдено</p>{/each}
    </div>
   </nav>
-  <Divider key="edition.catalog.width" {collapse}/>
+  <Divider {collapse}/>
   <div class="desk">
   <main>
-   <div class="actions">
-    <Tip class="btn btn-sm tool" data-menu aria-controls="catalog" disabled={busy} label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}><PanelLeft size={18}/><span class="touch">Каталог</span></Tip>
-    <Tip data-focus class="btn btn-sm tool" aria-pressed={zoom} label={zoom?'Выйти из концентрации':'Концентрация'} onclick={()=>zoom=!zoom}>{#if zoom}<Minimize size={18}/>{:else}<Maximize size={18}/>{/if}</Tip>
+   <Heading name={title(current)} subtitle={current.role} {items} active={panel&&!discard} {open} {close} {busy} bind:fold bind:zoom bind:detail>
     <div class="label">Мастер <span> / &nbsp; {unknown===id?'Проверить':shown[id]?'Открыто':'Скрыто'}</span></div>
     {#if edit}
      <button class="btn btn-sm" disabled={busy} data-cancel onclick={e=>{if(dirty)void open(-1,e.currentTarget,true);else edit=false}}>Отмена</button>
      <button class="btn btn-sm preset-filled-primary-500 mainbtn" data-save aria-busy={busy} disabled={!dirty||busy} onclick={save}>{busy?'Сохраняю…':'Сохранить'}</button>
     {:else if !player}
      <small role="status">{msg}</small>
-     <Tip data-edit class="btn btn-sm preset-filled-primary-500 mainbtn tool" disabled={unknown===id} label="Править заметки" onclick={start}><Pencil size={17}/><span class="touch">Править</span></Tip>
+     <Tip data-edit class="btn btn-sm tool" disabled={unknown===id} label="Править заметки" onclick={start}><Pencil size={17}/><span class="touch">Править</span></Tip>
     {/if}
-   </div>
-   <div class="head"><h1>{title(current)}</h1><span>{current.role}</span></div>
-   <div class="targets">
-    <Tip class="btn btn-sm preset-tonal tool" data-all label={`Связи ${edges.length} · Связи персонажа`} description="Связи персонажа" onclick={e=>open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">Связи {edges.length}</span><span class="compact-count">{edges.length}</span></Tip>
-    {#each edges.slice(0,2) as p (p.id)}
-     <button class="btn btn-sm shortcut" onclick={e=>open(p.id,e.currentTarget)}>{title(p)} <ArrowUpRight size={15}/></button>
-    {/each}
-   </div>
+   </Heading>
    {#if edit}
     <label class="editing"><strong><LockKeyhole size={16}/> Только мастер · Заметки <span class="length">{draft.length} зн.</span></strong>
      <textarea onfocus={resumeEditing} onwheel={resumeEditing} onpointerdown={resumeEditing} aria-label="Текст заметки мастера" bind:this={editor} readonly={busy} bind:value={draft}></textarea>
@@ -234,31 +221,22 @@
     </div>
    {/if}
   </dialog>
-  <dialog bind:this={modal} aria-label={discard?'Сбросить изменения?':'Справка по связям'} oncancel={e=>{e.preventDefault();close()}}>
+  <dialog class="reset" bind:this={modal} aria-label="Сбросить изменения?" oncancel={e=>{e.preventDefault();close()}}>
    {#if discard}
     <h2>Сбросить изменения?</h2><p>Текущий черновик будет потерян.</p>
     <div class="line"><button class="btn btn-sm" data-keep onclick={close}>К тексту</button>
     <button class="btn btn-sm preset-filled-error-500 danger" data-drop onclick={()=>{close();edit=false;draft=''}}>Сбросить</button></div>
-   {:else if panel}
-    <div class="line">
-     {#if ref>=0}<button class="btn btn-sm" data-back onclick={async()=>{ref=-1;await tick();(last??document.getElementById('filter'))?.focus({preventScroll:true})}}><ArrowLeft size={16}/> Все связи</button>{:else}<strong>Связи · {edges.length}</strong>{/if}
-     <button class="btn-icon btn-icon-sm" id="dismiss" aria-label="Закрыть справку" onclick={close}><X size={18}/></button>
-    </div>
-    <div hidden={ref>=0} class="picker">
-     <input id="filter" type="search" placeholder="Имя или связь" aria-label="Поиск связи" bind:value={term}/>
-     <div class="results">
-      {#each links as p (p.id)}
-       <button data-link={p.id} onclick={async e=>{last=e.currentTarget;ref=p.id;await tick();document.getElementById('dismiss')?.focus()}}><span class="identity">{title(p)}<small>{p.verb}</small></span><ArrowUpRight size={15}/></button>
-      {:else}<p>Ничего не найдено</p>{/each}
-     </div>
-    </div>
-    {#if ref>=0}
-     <div class="reference"><small>{selected.verb}</small><h2>{title(selected)}</h2><p>{selected.role}</p><p>{selected.fact}</p>
-      {#if !player}<section><strong><LockKeyhole size={16}/> Только мастер</strong><p>{saved[ref].split('\n')[0]}</p></section>{/if}
-     </div>
-    {/if}
    {/if}
   </dialog>
+  {#if panel&&!discard}
+   <Context {items} bind:selected={ref} {side} {close}>
+    {#snippet children(index:number)}
+     {@const p=edges[index]}
+     <small>{p.verb}</small><h2>{p.name}</h2><p>{p.role}</p><p>{p.fact}</p>
+     <section><strong><LockKeyhole size={16}/> Только мастер</strong><p>{saved[p.id].split('\n')[0]}</p></section>
+    {/snippet}
+   </Context>
+  {/if}
   </div>
  </div>
 </div>

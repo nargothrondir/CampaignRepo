@@ -1,31 +1,44 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
- import {PanelLeft,ArrowLeft,ArrowUpRight} from '@lucide/svelte';
+ import {Box,ArrowLeft} from '@lucide/svelte';
  import Divider from './Divider.svelte';
- import Tip from './Tip.svelte';
+ import Heading from './Heading.svelte';
+ import Context from './Context.svelte';
  import {tick} from 'svelte';
- import Type from './Type.svelte';
+ import Type,{Appearance} from './Type.svelte';
  import './lab.css';
  type Page={name:string,summary:string,story:string[][],mentions:string[]};
- let {pages,initial='',back,dark=$bindable(matchMedia('(prefers-color-scheme:dark)').matches),scale=$bindable(16)}:
- {pages:Page[],initial?:string,back?:{label:string,action:()=>void},dark?:boolean,scale?:number}=$props();
- let q=$state(''),chosen=$state(''),detail=$state(false),expanded=$state(false);
+ let {pages,initial='',back,appearance=new Appearance(),scale=$bindable(16)}:
+ {pages:Page[],initial?:string,back?:{label:string,action:()=>void},appearance?:Appearance,scale?:number}=$props();
+ let q=$state(''),chosen=$state(''),detail=$state(false),fold=$state(false),zoom=$state(false);
+ let viewport=$state(innerWidth),panel=$state(false),selected=$state(-1);
+ let origin:HTMLElement|undefined;
+ const side=$derived(panel&&viewport>=1100);
+ const items=$derived(pages.filter(p=>page?.mentions.includes(p.name)));
+ function open(index:number,button:HTMLElement){origin=button;selected=index;panel=true}
+ function close(){
+  panel=false;
+  const trigger=origin;
+  void tick().then(()=>trigger?.focus({preventScroll:true}));
+ }
  const rows=$derived(pages.filter(p=>([p.name,p.summary,...p.story.flat(),...p.mentions].join(' ')).toLowerCase().includes(q.trim().toLowerCase())));
  const page=$derived(pages.find(p=>p.name===(chosen||initial))??pages[0]);
  let previous=$state<string[]>([]);
  async function visit(name:string,record=true){
+  panel=false;
   if(record&&page&&page.name!==name)previous.push(page.name);
   chosen=name;detail=true;
   await tick();
-  const article=document.querySelector('.world article');
+  const article=document.querySelector('.world .reader');
   if(article instanceof HTMLElement){article.scrollTop=0;article.focus({preventScroll:true})}
  }
 </script>
-<div class={['lab','paper','world',{dark,detail,fold:expanded}]} data-theme="cerberus" data-scale={scale}>
+<svelte:window bind:innerWidth={viewport} onkeydown={e=>{if(e.key==='Escape'&&side)close()}}/>
+<div class={['lab','paper','world',{dark:appearance.dark,detail,fold,zoom,side}]} data-theme="cerberus" data-scale={scale}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
-  <AppBar.Headline class="brand">CampaignRepo <span>/ &nbsp; Северный прилив</span></AppBar.Headline>
+  <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span>/ &nbsp; Северный прилив</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-   <Type bind:dark bind:scale/>
+   <Type {appearance} bind:scale/>
    {#if back}<button class="btn btn-sm" data-leave onclick={back.action}>{back.label}</button>{/if}
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
@@ -39,27 +52,30 @@
    {:else}{#if q}<p>Ничего не найдено</p>{/if}{/each}
   </div>
  </nav>
- <Divider key="edition.reader.width" collapse={()=>{expanded=true;document.querySelector<HTMLButtonElement>('[data-index]')?.focus()}}/>
+ <Divider collapse={()=>{fold=true;document.querySelector<HTMLButtonElement>('[data-menu]')?.focus()}}/>
+ <div class="desk">
  <main>
   {#if page}
-   <div class="actions">
-    <Tip class="btn btn-sm tool" data-index aria-controls="catalog" aria-expanded={!expanded} label={expanded?'Показать каталог':'Персонажи'} onclick={()=>{if(innerWidth<=900)detail=false;else expanded=!expanded}}><PanelLeft size={18}/><span class="touch">Персонажи</span></Tip>
+   <Heading name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail>
     {#if previous.length}<button class="btn btn-sm" data-prev onclick={()=>visit(previous.pop()!,false)}><ArrowLeft size={16}/> Назад</button>{/if}
+   </Heading>
+   <div class="reader" role="region" aria-label={page.name} tabindex="-1">
+    <article>
+     <p>{page.summary}</p>
+     {#each page.story as part (part[0])}<h2>{part[0]}</h2><p>{part[1]}</p>{/each}
+    </article>
    </div>
-   <article class="reader" aria-label={page.name} tabindex="-1">
-    <div class="story"><h1>{page.name}</h1>
-    <p>{page.summary}</p>
-    {#if page.mentions.length}
-     <div class="mentions">
-      {#each page.mentions as name (name)}
-       <button class="btn btn-sm preset-tonal" onclick={()=>visit(name)}>{name} <ArrowUpRight size={14}/></button>
-      {/each}
-     </div>
-    {/if}
-    {#each page.story as part (part[0])}<h2>{part[0]}</h2><p>{part[1]}</p>{/each}
-    </div>
-   </article>
   {:else}<h1>Северный прилив</h1>{/if}
  </main>
+ {#if panel}
+  <Context {items} bind:selected {side} {close}>
+   {#snippet children(index:number)}
+    {@const p=items[index]}
+    <h2>{p.name}</h2><p>{p.summary}</p>
+    <button class="btn btn-sm preset-tonal" data-visit onclick={()=>visit(p.name)}>Открыть досье</button>
+   {/snippet}
+  </Context>
+ {/if}
+ </div>
  </div>
 </div>
