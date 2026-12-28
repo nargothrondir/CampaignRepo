@@ -21,7 +21,7 @@
  }
  function keys(e:KeyboardEvent){
   const step=e.shiftKey?24:8;
-  const sizes:Record<string,number>={Home:min,End:ceiling,ArrowLeft:width-step,ArrowRight:width+step};
+  const sizes:Record<string,number>={Home:min,End:ceiling,ArrowUp:width+step,ArrowDown:width-step,ArrowLeft:width-step,ArrowRight:width+step};
   if(e.key==='Enter'){e.preventDefault();collapse()}
   else if(Object.hasOwn(sizes,e.key)){e.preventDefault();change(sizes[e.key]);persist()}
  }
@@ -37,7 +37,7 @@
   return ()=>{window.removeEventListener('resize',fit);split.destroy(true)};
  });
 </script>
-<div class="divider" bind:this={gutter} role="separator" aria-controls="catalog" aria-orientation="vertical" tabindex="0"
+<div class="divider" bind:this={gutter} role="slider" aria-controls="catalog" aria-orientation="horizontal" tabindex="0"
  aria-label="Ширина каталога" aria-valuemin={min} aria-valuemax={ceiling} aria-valuenow={width} aria-valuetext={width+' пикселей'}
  title="Потяните или используйте стрелки. Enter сворачивает каталог" onkeydown={keys}></div>
 <button class="adjust btn-icon btn-icon-sm" aria-label="Настроить ширину каталога" title="Настроить ширину каталога" popovertarget="widths" data-grip><Settings2 size={16}/></button>
