@@ -92,6 +92,12 @@ async function run(pattern,mobile,dark,portable=false){
    assert.ok(await save.evaluate(n=>{const b=n.getBoundingClientRect();return n.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))}));
   }
   await visible();
+  if(!mobile){
+   const color=()=>save.evaluate(n=>getComputedStyle(n).filter);
+   await page.mouse.move(0,0);const normal=await color();
+   await save.hover();await expect.poll(color).not.toBe(normal);
+   await page.mouse.move(0,0);
+  }
   await check('draft');
   await page.evaluate(()=>window.actions=0);
   await hit('[data-all]');await expect(el('[data-link]')).toHaveCount(40);
@@ -119,7 +125,12 @@ async function run(pattern,mobile,dark,portable=false){
   await expect(el('section>p')).toContainText('ТЕСТ');
   await hit('[data-edit]');await expect(ta).toHaveValue(text);await ta.fill('потерять');await hit('[data-cancel]');await hit('[data-drop]');
   await expect(el('section>p')).toContainText('ТЕСТ');
-  await hit('[data-view]');await check('player');await hit('[data-all]');
+  await hit('[data-view]');await check('player');
+  await el('.reader').focus();
+  await expect(el('.reader')).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect.poll(async()=>(await pos())[0]).toBeGreaterThan(0);
+  await hit('[data-all]');
   await expect(el('[data-link]')).toHaveCount(38);
   await expect(el('body')).not.toContainText(/Мира Вейл|ТЕСТ|Только мастер|Тея Брин-Вега/);
   await expect(el('[data-edit]')).toHaveCount(0);

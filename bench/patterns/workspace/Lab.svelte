@@ -67,7 +67,7 @@
   <AppBar.Trail class="tools">
     <button class="btn btn-sm" aria-pressed={!paper} data-grid onclick={()=>paper=false}>Контур</button>
     <button class="btn btn-sm" aria-pressed={paper} data-paper onclick={()=>paper=true}>Бумага</button>
-    <button class="btn-icon btn-icon-sm" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}>◐</button>
+    <button class="btn-icon btn-icon-sm" title="Тёмная тема" aria-label="Тёмная тема" aria-pressed={dark} onclick={()=>dark=!dark}>◐</button>
     <button data-view class="btn btn-sm" disabled={dirty||current.secret} aria-pressed={player} onclick={toggle}>{@render icon('eye')}{player?'К мастеру':current.secret?'Скрыто от игроков':'Глазами игрока'}</button>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
@@ -92,7 +92,7 @@
   </nav>
   <main>
    <div class="actions">
-    <button class="btn-icon btn-icon-sm" data-menu disabled={mobile&&edit} aria-label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}>{@render icon('menu')}</button>
+    <button class="btn-icon btn-icon-sm" title="Каталог" data-menu disabled={mobile&&edit} aria-label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}>{@render icon('menu')}</button>
     <button data-focus class="btn-icon btn-icon-sm" aria-pressed={zoom} aria-label="Концентрация" title="Концентрация" onclick={()=>zoom=!zoom}>{@render icon('focus')}</button>
     <div class="label">{player?'Вид игрока':'Мастер'} <span> / &nbsp; Досье</span></div>
     {#if edit}
@@ -116,7 +116,7 @@
      <small role="status">{busy?'Сохранение…':dirty?'Черновик · Сохраните или отмените изменения':'Сохранение только до перезагрузки'}</small>
     </label>
    {/if}
-   <div class="reader" bind:this={reader} hidden={edit}>
+   <div class="reader" role="region" aria-label="Текст досье" tabindex={player ? 0 : -1} bind:this={reader} hidden={edit}>
     <article>
      {#if !player}<section><strong>{@render icon('lock')} Только мастер</strong>
       <p>{saved[id].split('\n')[0]}</p><details><summary>Полный текст заметок</summary><p>{saved[id]}</p></details></section>{/if}
