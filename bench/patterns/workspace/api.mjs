@@ -1,6 +1,6 @@
 // Standalone contract rehearsal. Never accept a server address or human credentials.
 import {spawn} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -43,6 +43,11 @@ try {
  const original=await snapshot();
  await api('gm',path,422,{...reveal,frontmatter:{visibility:'players',playerName:'сИГНаЛ'}},'PUT');
  assert.deepEqual(await snapshot(),original);await hidden();
+ // Refuse writes only in this random disposable fixture.
+ const marker=file.replace(/demo\.txt$/,'clone.sqlite.maintenance');
+ writeFileSync(marker,'',{flag:'wx',mode:0o600});
+ try{await api('gm',path,503,reveal,'PUT')}finally{unlinkSync(marker)}
+ assert.deepEqual(await snapshot(),original);await hidden();
  const second=await api('gm',path,200,reveal,'PUT');
  await api('gm',path,409,reveal,'PUT');
  const world=await api('player',wiki);clean(world);
@@ -63,5 +68,5 @@ try {
  assert.equal(await hidden(),before);await api('player',publicPath,404);
  const final=(await api('gm',wiki)).pages.find(p=>p.slug==='north');
  assert.equal(final.body.trim(),body);assert.equal(final.frontmatter.playerName,fm.playerName);
- console.log('Rust projection, aliases, links, search, write denial, conflicts and withdrawal passed');
+ console.log('Rust projection, maintenance refusal, alias collision, no-store, export denial, aliases, links, search, write denial, conflicts and withdrawal passed');
 }finally{if(child.exitCode===null)child.kill('SIGTERM')}

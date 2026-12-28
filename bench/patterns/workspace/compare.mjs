@@ -120,7 +120,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await hit('[data-edit]');await el('textarea').fill('не терять');
    await page.setViewportSize({width:390,height:844});
    await expect(el('[data-save]')).toBeInViewport({ratio:1});
-   await expect(el('[data-menu]')).toBeDisabled();
+   await hit('[data-menu]');await expect(el('[data-return]')).toBeVisible();await hit('[data-return]');
    await expect(el('textarea')).toHaveValue('не терять');
    await page.setViewportSize({width:1200,height});
    await expect(el('[data-search]')).toHaveValue('Кай');
@@ -139,6 +139,10 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await gutter.press('Home');await expect(gutter).toHaveAttribute('aria-valuenow','210');
    await gutter.press('End');await expect(gutter).toHaveAttribute('aria-valuenow','372');
    await gutter.press('ArrowLeft');await expect(gutter).toHaveAttribute('aria-valuenow','364');
+   await page.setViewportSize({width:950,height});await expect(gutter).toHaveAttribute('aria-valuenow','294');
+   await page.setViewportSize({width:1200,height});await expect(gutter).toHaveAttribute('aria-valuenow','364');
+   await gutter.press('Enter');await expect(el('[data-menu]')).toBeFocused();
+   await page.keyboard.press('Enter');await expect(gutter).toBeVisible();
    await hit('[data-grip]');await el('[type=range]').fill('276');
    await check('width');await page.keyboard.press('Escape');
    await hit('[data-menu]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
@@ -229,14 +233,17 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.mouse.move(0,0);
   }
   await check('draft');
-  if(!mobile){
+  if(mobile){await hit('[data-menu]');await el('[data-search]').clear()}
+  {
    await hit('[data-eye="3"]');
    await expect(el('[data-abort]')).toBeFocused();
    await hit('[data-apply]');await expect(eye(3)).toHaveAttribute('data-muted','true');
    await expect(eye(3)).toHaveAttribute('data-muted','false');
-   assert.deepEqual(await state(),draft);
+   await expect(eye(3)).toBeFocused();
+   if(!mobile)assert.deepEqual(await state(),draft);
    await hit('[data-eye="3"]');await hit('[data-apply]');
    await expect(eye(3)).toHaveAttribute('data-muted','true');
+   if(mobile)await hit('[data-return]');
    assert.deepEqual(await state(),draft);
   }
   await page.evaluate(()=>window.actions=0);
@@ -301,10 +308,12 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await hit('[data-edit]');await ta.fill('Сохранить этот текст');
     await hit('[data-eye="3"]');await hit('[data-apply]');
     await expect(el('[role=alert]')).toBeVisible();
-    assert.ok(await eye(3).getAttribute('data-muted')==='true');
+    await expect(eye(3)).not.toHaveAttribute('data-muted','false');
     await page.screenshot({path:'results/rejection-'+failure+'.png'});
     if(['stale','offline'].includes(failure)){
      await expect(eye(3)).toContainText('?');
+     await hit('[data-abort]');await expect(eye(3)).toContainText('?');
+     await hit('[data-eye="3"]');
      await hit('[data-apply]');
      await expect(eye(3)).toHaveAttribute('data-muted',failure==='offline'?'false':'true');
     }else await hit('[data-abort]');

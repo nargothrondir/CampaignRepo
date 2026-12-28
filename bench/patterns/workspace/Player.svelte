@@ -15,7 +15,7 @@
  let previous=$state<string[]>([]);
  async function visit(name:string,record=true){
   if(record&&page&&page.name!==name)previous.push(page.name);
-  chosen=name;detail=true;expanded=false;
+  chosen=name;detail=true;
   await tick();
   const article=document.querySelector('.world article');
   if(article instanceof HTMLElement){article.scrollTop=0;article.focus({preventScroll:true})}
@@ -43,7 +43,7 @@
  <main>
   {#if page}
    <div class="actions">
-    <Tip class="btn btn-sm tool" data-index label={expanded?'Показать каталог':'Персонажи'} onclick={()=>{if(innerWidth<=900)detail=false;else expanded=!expanded}}><PanelLeft size={18}/><span class="touch">Персонажи</span></Tip>
+    <Tip class="btn btn-sm tool" data-index aria-controls="catalog" aria-expanded={!expanded} label={expanded?'Показать каталог':'Персонажи'} onclick={()=>{if(innerWidth<=900)detail=false;else expanded=!expanded}}><PanelLeft size={18}/><span class="touch">Персонажи</span></Tip>
     {#if previous.length}<button class="btn btn-sm" data-prev onclick={()=>visit(previous.pop()!,false)}><ArrowLeft size={16}/> Назад</button>{/if}
    </div>
    <article class="reader" aria-label={page.name} tabindex="-1">

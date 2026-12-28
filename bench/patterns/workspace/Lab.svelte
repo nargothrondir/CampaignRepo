@@ -41,7 +41,7 @@
  async function apply(){
   if(!candidate||!projection||player||busy||pending||(edit&&subject===id)||!approved(subject))return;
   const target=subject,checking=unknown===target;
-  pending=true;failure='';
+  pending=true;failure='';notice='';
   await new Promise(resolve=>setTimeout(resolve,450));
   pending=false;
   if(!checking){
@@ -63,7 +63,7 @@
   shown[target]=confirmed[target];unknown=-1;
   notice=(shown[target]?'Открыто · ':'Скрыто · ')+candidate.name;
   clearTimeout(timer);timer=setTimeout(()=>notice='',3500);
-  confirmBox.close();
+  await tick();confirmBox.close();
  }
  function collapse(){
   fold=true;document.querySelector<HTMLButtonElement>('[data-menu]')?.focus();
@@ -126,12 +126,13 @@
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
   <AppBar.Trail class="tools">
     <Type bind:dark bind:scale/>
-    <Tip data-view label={shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={edit||unknown>=0} onclick={toggle}><Eye size={18}/><span class="touch">Предпросмотр</span></Tip>
+    <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={edit||unknown>=0} onclick={toggle}><Eye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
   <nav id="catalog" aria-label="Каталог">
    <div class="line"><span class="catalog-title" role="status">{notice||'Персонажи'}</span><span>{rows.length}</span></div>
+   {#if edit&&mobile}<button class="btn btn-sm preset-tonal" data-return onclick={()=>detail=true}>К черновику · {title(current)}</button>{/if}
    <input type="search" data-search aria-label="Поиск в каталоге" placeholder="Поиск по имени или роли" bind:value={q}/>
    <div class="results">
     {#each rows as p (p.id)}
@@ -144,7 +145,7 @@
 
       <span class="identity">{title(p)}<small>{p.role}</small></span>
      </button>
-     <Tip class="btn-icon btn-icon-sm eye" data-eye={p.id} data-muted={!shown[p.id]} label={hint(p.id)} aria-haspopup="dialog"
+     <Tip class="btn-icon btn-icon-sm eye" data-eye={p.id} data-muted={unknown===p.id?undefined:!shown[p.id]} label={hint(p.id)} aria-haspopup="dialog"
        disabled={busy||pending||(edit&&id===p.id)||(unknown>=0&&unknown!==p.id)} onclick={()=>review(p.id)}>
        {#if unknown===p.id}?{:else if shown[p.id]}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
      </Tip>
@@ -156,7 +157,7 @@
   <div class="desk">
   <main>
    <div class="actions">
-    <Tip class="btn btn-sm tool" data-menu disabled={mobile&&edit} label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}><PanelLeft size={18}/><span class="touch">Каталог</span></Tip>
+    <Tip class="btn btn-sm tool" data-menu aria-controls="catalog" disabled={busy} label="Каталог" aria-expanded={!mobile&&!fold&&!zoom} onclick={()=>{if(mobile)detail=false;else if(zoom)zoom=false;else fold=!fold}}><PanelLeft size={18}/><span class="touch">Каталог</span></Tip>
     <Tip data-focus class="btn btn-sm tool" aria-pressed={zoom} label={zoom?'Выйти из концентрации':'Концентрация'} onclick={()=>zoom=!zoom}>{#if zoom}<Minimize size={18}/>{:else}<Maximize size={18}/>{/if}</Tip>
     <div class="label">Мастер <span> / &nbsp; {unknown===id?'Проверить':shown[id]?'Открыто':'Скрыто'}</span></div>
     {#if edit}
@@ -169,7 +170,7 @@
    </div>
    <div class="head"><h1>{title(current)}</h1><span>{current.role}</span></div>
    <div class="targets">
-    <Tip class="btn btn-sm preset-tonal tool" data-all label="Связи персонажа" onclick={e=>open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">Связи</span>{edges.length}</Tip>
+    <Tip class="btn btn-sm preset-tonal tool" data-all label={`Связи ${edges.length} · Связи персонажа`} description="Связи персонажа" onclick={e=>open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">Связи </span>{edges.length}</Tip>
     {#each edges.slice(0,2) as p (p.id)}
      <button class="btn btn-sm shortcut" onclick={e=>open(p.id,e.currentTarget)}>{title(p)} <ArrowUpRight size={15}/></button>
     {/each}
@@ -185,7 +186,7 @@
      {#if !player}<section><strong><LockKeyhole size={16}/> Только мастер</strong>
       <p>{saved[id].split('\n')[0]}</p><details><summary>Полный текст заметок</summary><p>{saved[id]}</p></details></section>{/if}
      {#if current.alias}
-      <div class="alias"><Eye size={16}/>{shown[id]?'Для игроков':'При публикации'} · {current.alias}</div>
+      <div class="alias"><Eye size={16}/>{unknown===id?'Не подтверждено':shown[id]?'Для игроков':'При публикации'} · {current.alias}</div>
       <p>{projectionForCurrent?.summary}</p>
       <h3>Записи мастера</h3>
      {/if}
