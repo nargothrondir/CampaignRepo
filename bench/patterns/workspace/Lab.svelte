@@ -88,7 +88,7 @@
      </button>
     {:else}<p>Ничего не найдено</p>{/each}
    </div>
-   <button class="grip" popovertarget="widths" title="Ширина каталога" aria-label="Ширина каталога" data-grip><span></span></button>
+   <button class="grip" popovertarget="widths" title="Нажмите для выбора ширины каталога" aria-label="Ширина каталога" data-grip><span></span></button>
    <div id="widths" popover="auto">
     <label>Ширина каталога · {168+size*36} px<input type="range" min="1" max="4" aria-valuetext={(168+size*36)+' px'} bind:value={size}/></label>
     <div>{#each [1,2,3,4] as step (step)}<button class="btn btn-sm" aria-pressed={size===step} onclick={()=>size=step}>{168+step*36}</button>{/each}</div>
@@ -151,7 +151,7 @@
     </div>
     {#if ref>=0}
      <div class="reference"><small>{selected.verb}</small><h2>{title(selected)}</h2><p>{selected.role}</p><p>{selected.fact}</p>
-      {#if !player}<strong>{@render icon('lock')} Только мастер</strong><p>{saved[ref].split('\n')[0]}</p>{/if}
+      {#if !player}<section><strong>{@render icon('lock')} Только мастер</strong><p>{saved[ref].split('\n')[0]}</p></section>{/if}
      </div>
     {/if}
    {/if}

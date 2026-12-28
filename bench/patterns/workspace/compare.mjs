@@ -99,6 +99,18 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   }
   await page.evaluate(()=>document.fonts.ready);
   await check('read');
+  if(!mobile&&!portable){
+   await page.evaluate(()=>{const specimen=document.createElement('div');specimen.className='sample';
+    for(const family of ['ui','serif'])for(const weight of [400,500]){
+     const n=document.createElement('p');n.className=family+'-w'+weight;
+     n.textContent='Ёж, йод, щука, съёмка · Дд Лл Жж Цц Чч Ъъ Ыы Ээ Юю Яя Фф · № 17 — «Маяк»';specimen.append(n);
+    }
+    document.querySelector('.lab').append(specimen);
+   });
+   await page.evaluate(()=>document.fonts.ready);
+   await el('.sample').screenshot({path:'results/'+name+'-sample.png'});
+   await el('.sample').evaluate(n=>n.remove());
+  }
   const lines=await el('article h3+p').first().evaluate(n=>{
    const line={};const r=new Range();
    for(let i=0;i<n.textContent.length;i++){r.setStart(n.firstChild,i);r.setEnd(n.firstChild,i+1);const y=r.getBoundingClientRect().top;line[y]=(line[y]||0)+1}
@@ -114,6 +126,17 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   const ta=el('textarea'),text='ТЕСТ '+await ta.inputValue()+'\n\n## Ёж и Щука\n[[Архив|дело]] **ключ**  \n- [ ] запись\n';
   const editorHeight=await ta.evaluate(n=>n.clientHeight);
   await ta.fill(text);
+  await ta.evaluate(n=>{n.setSelectionRange(0,0);n.scrollTop=0});
+  await check('start');
+  if(mobile){
+   await page.setViewportSize({width:390,height:430});
+   await expect(el('[data-save]')).toBeInViewport({ratio:1});
+   await expect(ta).toBeInViewport({ratio:1});
+   assert.ok(await ta.evaluate(n=>n.clientHeight>=160));
+   await check('short');
+   await page.setViewportSize({width:390,height:844});
+   await expect(ta).toHaveValue(text);
+  }
   await ta.evaluate(n=>{n.setSelectionRange(910,936);n.scrollTop=550});
   const state=()=>ta.evaluate(n=>[n.value,n.selectionStart,n.selectionEnd,n.scrollTop]);
   const draft=await state();assert.ok(draft[3]>0);

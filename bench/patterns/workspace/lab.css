@@ -52,7 +52,7 @@
 .lab .grip{position:absolute;right:-12px;top:calc(50% - 28px);width:24px;height:56px;z-index:2;display:grid;place-items:center;border-radius:6px}
 .grip span{display:block;width:10px;height:34px;border:1px solid var(--rule);background:var(--bg);border-radius:10px}
 .grip span:before{content:"";display:block;width:2px;height:16px;background:var(--dim);margin:8px auto}
-.lab #widths{position:fixed;inset:50% auto auto var(--width);transform:translate(8px,-50%);background:var(--bg);color:var(--ink);padding:14px;border-radius:10px;box-shadow:0 5px 26px #08132525;border:1px solid var(--rule);font-size:14px}
+.lab #widths{position:fixed;inset:50% auto auto 312px;transform:translate(8px,-50%);background:var(--bg);color:var(--ink);padding:14px;border-radius:10px;box-shadow:0 5px 26px #08132525;border:1px solid var(--rule);font-size:14px}
 #widths input{display:block;accent-color:var(--a);width:100%;height:28px;margin:8px 0}
 .lab input::placeholder{color:var(--dim);opacity:1}
 .lab input[type=search]{background:var(--bg);border:1px solid light-dark(#85887e,#818a80);border-radius:var(--radius-base);margin:2px 12px 12px;padding:8px 12px;min-width:0;width:auto;font:400 14px/19px var(--ui)}
@@ -61,6 +61,8 @@
 .results button{width:100%;display:flex;align-items:center;text-align:left;gap:10px;min-height:48px;padding:5px 10px;font:400 14px/19px var(--ui);border-radius:6px}
 .results small{display:block;font:400 13px/17px var(--ui)}
 .results button[aria-current=true]{background:var(--tone);color:var(--a);font-weight:500;box-shadow:inset 3px 0 var(--a)}
+.lab .results button:disabled{opacity:1;color:var(--dim)}
+.lab .results button:hover:enabled:not([aria-current=true]){background:color-mix(in srgb,var(--ink) 6%,var(--nav));color:var(--ink)}
 .results button[aria-current=true] small,.results button:hover:enabled small{color:inherit}
 .book .results button{border-radius:0;border-bottom:1px solid var(--rule)}
 .book .tools [aria-pressed=true]{border-bottom:2px solid var(--a);border-radius:0;background:none}
@@ -84,12 +86,12 @@ main{flex:1}
 .lab article h3{font:500 20px/26px var(--serif);letter-spacing:-.015em;margin-top:20px}
 .book article h3{font-size:22px}
 .lab details:not([open])>.public span{transform:rotate(-90deg)}
-.editing{flex:1;gap:8px;padding-block:12px;max-width:980px}
+.editing{flex:1;gap:8px;padding-block:12px;max-width:calc(730px + 2 * var(--pad))}
 .editing strong{border-left:3px solid var(--warn);background:var(--warm);padding:6px 10px}
 .length{margin-left:auto;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
 .lab textarea{flex:1;min-height:0;resize:none;padding:6px 10px;font:var(--body);background:transparent;border:0;color:inherit;caret-color:var(--a)}
 .lab textarea:focus{outline:none;box-shadow:inset 2px 0 var(--a)}
-.lab textarea:focus-visible{outline:2px solid var(--a);outline-offset:1px;border-radius:4px;box-shadow:none}
+.lab textarea:focus-visible{outline:none;box-shadow:inset 3px 0 var(--a);background:color-mix(in srgb,var(--tone) 18%,var(--bg))}
 .lab textarea::selection{background:var(--tone);color:var(--ink)}
 .lab dialog{margin:auto;background:var(--bg);color:var(--ink);width:min(94vw,400px);padding:22px;border-radius:16px;gap:12px;max-height:88dvh;overflow:auto}
 .lab dialog::backdrop{background:#08132570}
@@ -99,7 +101,7 @@ main{flex:1}
 .picker:not([hidden]){flex:1}
 .picker button{justify-content:space-between}
 .reference{padding:10px 20px 30px;font:var(--body)}
-.reference strong{margin-top:22px}
+.reference section{margin-top:20px;padding:10px 12px}
 .reference small{color:var(--a);display:block;margin-bottom:6px}
 @media(max-width:1100px){.side .shortcut:last-child,.side .head span,.side .label span{display:none}.side{--pad:16px}}
 @media(max-width:900px){
@@ -115,4 +117,15 @@ main{flex:1}
 }
 @media(max-width:365px){.lab .btn{padding-inline:6px;font-size:12px}.tools svg,.label:has(~[data-save]),.actions small{display:none}}
 
+@media(max-height:500px) and (max-width:900px){
+ .detail:has(.editing) .banner,.detail:has(.editing) .head span{display:none}
+ .lab .head h1{font-size:20px;line-height:24px}
+ .lab .targets,.lab .actions{padding-block:0}
+ .lab .editing{padding-block:6px;gap:4px}
+ .lab .editing small{font-size:12px;line-height:15px}
+}
 .probe-ui,.probe-serif{position:fixed;left:0;top:0;font:400 16px var(--ui)}.probe-serif{font-family:var(--serif)}
+.sample{position:fixed;inset:0 0 auto;background:var(--bg);padding:24px;z-index:10}
+.sample .ui-w400,.sample .ui-w500{font:400 14px/20px var(--ui)}
+.sample .serif-w400,.sample .serif-w500{font:var(--body)}
+.lab .sample :is(.ui-w500,.serif-w500){font-weight:500}
