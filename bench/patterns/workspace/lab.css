@@ -140,7 +140,8 @@ main{flex:1}
 .lab .entry:has(.eye:focus-visible)::before{content:attr(data-tip);pointer-events:none;position:absolute;bottom:90%;right:1px;background:var(--ink);color:var(--bg);padding:3px 8px;font-size:12px;border-radius:5px;z-index:2}
 .lab .entry:first-child:has(.eye:focus-visible)::before{bottom:auto;top:92%}
 .lab nav .results{padding-right:13px}
-.lab .notice{display:block;padding:4px 14px 9px;color:var(--a)}
+.lab .catalog-title{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lab .entry .eye svg{width:20px;height:20px;flex:none}
 .lab .alias{display:flex;align-items:center;gap:8px;color:var(--a);font:500 14px/20px var(--ui);margin-top:18px}
 .lab .publish{width:min(94vw,460px);padding:20px}
 .lab .publish .line{padding:8px 0 0;position:sticky;bottom:0;background:var(--bg)}

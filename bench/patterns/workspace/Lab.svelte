@@ -1,6 +1,6 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
- import {tick} from 'svelte';
+ import {tick,onDestroy} from 'svelte';
  import {people,notes,chapters,publicStory,initial,project,approved,publicName} from './people';
  import Type from './Type.svelte';
  import Player from './Player.svelte';
@@ -33,10 +33,13 @@
   confirmBox.showModal();
   confirmBox.querySelector<HTMLButtonElement>('[data-abort]')?.focus({preventScroll:true});
  }
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ onDestroy(()=>clearTimeout(timer));
  function apply(){
   if(!candidate||!projection||player||edit||!approved(subject))return;
   shown[subject]=!shown[subject];
-  notice=candidate.name+(shown[subject]?' теперь доступен игрокам':' скрыт от игроков');
+  notice=(shown[subject]?'Открыто · ':'Скрыто · ')+candidate.name;
+  clearTimeout(timer);timer=setTimeout(()=>notice='',3500);
   confirmBox.close();
  }
  const title=(p:typeof people[number])=>p.name;
@@ -96,7 +99,7 @@
 {:else}
 <div data-scale={scale} class={['lab','paper',{book,dark,fold,zoom,detail,side,player}]} data-theme="cerberus" data-width={size}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
-  <AppBar.Headline class="brand">{@render icon('mark')} CampaignRepo <span> / &nbsp; Северный прилив</span></AppBar.Headline>
+  <AppBar.Headline class="brand">{@render icon('mark')} CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
   <AppBar.Trail class="tools">
     <Type bind:book bind:dark bind:scale/>
     <button data-view class="btn btn-sm" disabled={edit} onclick={toggle}>{@render icon('eye')}{shown[id]?'Глазами игрока':'Обзор мира игрока'}</button>
@@ -104,9 +107,8 @@
  </AppBar.Toolbar></AppBar>
  <div class="workspace">
   <nav aria-label="Каталог">
-   <div class="line"><strong>Персонажи</strong><span>{rows.length}</span></div>
+   <div class="line"><span class="catalog-title" role="status">{notice||'Персонажи'}</span><span>{rows.length}</span></div>
    <input type="search" data-search aria-label="Поиск в каталоге" placeholder="Поиск по имени или роли" bind:value={q}/>
-   {#if notice}<small class="notice" role="status">{notice}</small>{/if}
    <div class="results">
     {#each rows as p (p.id)}
      <div class="entry" data-tip={hint(p.id)}>
@@ -175,6 +177,7 @@
    {#if candidate}
     <h2 id="pubTitle">{!projection?'Сначала требуется утверждение':shown[subject]?'Скрыть персонажа?':'Открыть игрокам?'}</h2>
     <p>{candidate.name} · {candidate.role}</p>
+    <small>Макет · Изменения действуют до перезагрузки, без записи на сервер.</small>
     {#if projection}
      {#if shown[subject]}
       <p>«{projection.name}» исчезнет из каталога, поиска и упоминаний. Уже прочитанные сведения отозвать нельзя.</p>
@@ -187,7 +190,7 @@
       </section>
       <p>{candidate.alias?'Только публичное имя и описание.':'Будет раскрыто настоящее имя.'} Портрета нет. Заметки и граф мастера остаются закрытыми.</p>
      {/if}
-     {#if impact.length}<p>Упоминания в досье · {impact.map(p=>p.name).join(', ')}</p>{/if}
+     {#if impact.length}<p>{shown[subject]?'Ссылки на персонажа исчезнут из досье':'Игроки увидят ссылки на персонажа в досье'} «{impact.map(p=>p.name).join('», «')}».</p>{/if}
     {:else}
      <p>Публикация недоступна. Изменение видимости не утверждает материал.</p>
     {/if}

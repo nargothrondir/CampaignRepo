@@ -28,7 +28,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
  });
  await ctx.route('**/*',route=>{
    const url=new URL(route.request().url());
-   if(portable&&url.protocol==='file:')return route.continue();
+   if(url.href.split('#')[0]===pathToFileURL('results/player.html').href||portable&&url.protocol==='file:')return route.continue();
    if(url.origin!==origin||route.request().method()!=='GET'||portable){findings.push('unexpected request');return route.abort()}
    const path='lab/dist'+(url.pathname==='/'?'/index.html':url.pathname);
    if(!fs.existsSync(path))return route.fulfill({status:404});
@@ -224,16 +224,16 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await hit('[data-edit]');await expect(ta).toHaveValue(text);await ta.fill('потерять');await hit('[data-cancel]');await hit('[data-drop]');
   await expect(el('article section>p')).toContainText('ТЕСТ');
   await hit('[data-view]');await clean();
-  async function readWorld(){
+  async function readWorld(standalone=false){
    if(mobile)await hit('.world nav .results button:first-child');
    await expect(el('.world h1')).toHaveText('Серая чайка');
    await expect(el('.world .mentions')).toHaveCount(0);
-   await check('alias');
+   await check(standalone?'world-alias':'alias');
    if(mobile)await hit('[data-index]');
    for(const q of ['Мира Вейл','Смотрительница','Арден Торн','Тея Брин-Вега','Работает на совет'])assert.equal(await lookup(q),0);
    assert.equal(await lookup('мерной цепью'),1);await search.fill('');
    await hit('.world nav .results button:nth-child(2)');
-   await clean();await check('player');
+   await clean();await check(standalone?'world':'player');
    await expect(mentioned).toHaveCount(2);
    await mentioned.first().click();
    await expect(el('.world h1')).toHaveText('Серая чайка');
@@ -252,10 +252,12 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(el('.release')).not.toContainText('Мира Вейл');await check('masked');
   await hit('[data-apply]');await hit('[data-view]');assert.equal(await lookup('Серая чайка'),2); // Alias and one published mention.
   assert.deepEqual(await page.evaluate(()=>window.violations),[]);
-  if(portable){
+  {
    await page.goto(pathToFileURL('results/player.html').href+'#'+pattern);
+   if(!portable)await page.evaluate(axe.source);
    await world.waitFor();await expect(el('[data-leave]')).toHaveCount(0);
-   await readWorld();
+   await expect(el('[data-view]')).toHaveCount(0);await expect(el('body')).not.toContainText('К мастеру');
+   await readWorld(true);
   }
   assert.deepEqual(await page.evaluate(()=>window.violations),[]);
  }catch(e){console.log(name,String(e).slice(0,450));await page.screenshot({path:'results/'+name+'-error.png'});throw e}
