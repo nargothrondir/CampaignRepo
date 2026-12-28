@@ -155,3 +155,6 @@ footer{color:var(--quiet);font-size:13px;text-align:center;padding:6px;border-to
  .lab .fields{flex-wrap:wrap}
  .lab .fields .select{width:100%}
 }
+.lab .input::placeholder{color:var(--quiet);opacity:1}
+.lab .face{background:transparent}
+.lab .inset .btn{white-space:normal}

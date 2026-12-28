@@ -59,6 +59,7 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el('[data-'+pattern+']')).toHaveAttribute('aria-pressed','true');
    if(!portable)await page.evaluate(axe.source);
    await check('index');
+   if(pattern==='a'&&!mobile)await expect(el('[data-id="0"]')).toHaveAttribute('aria-current','true');
    await mark('initial');
    await hit('[data-search]');await page.keyboard.insertText('Мира');
    await el('[data-filter]').selectOption('Причал');
@@ -121,6 +122,7 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el('[data-story]')).toContainText('День 10.');
    await el('.reader').evaluate(n=>n.scrollTop=0);
    await mark('prepareLong');
+   await check('long');
    await hit('[data-link="0"]');
    await proof.scrollIntoViewIfNeeded();
    await expect(proof).toBeInViewport({ratio:0.99});
@@ -137,6 +139,8 @@ async function run(pattern,mobile,dark,portable=false){
    await mark('preparePlayer');
    await el('[data-link="0"]').press('Enter');
    await expect(el(fact)).toContainText('Указывает путь');
+   await el(fact).scrollIntoViewIfNeeded();
+   await expect(el(fact)).toBeInViewport({ratio:0.99});
    await el(pattern==='a'?'[data-back]':'[data-close]').press('Enter');
    await expect(el('[data-link="0"]')).toBeFocused();
    await mark('playerKeyboard');

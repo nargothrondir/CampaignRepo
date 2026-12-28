@@ -108,7 +108,7 @@
   </div>
   <div class="results" bind:this={catalog}>
    {#each matches as p (p.id)}
-    <button data-id={p.id} aria-current={p.id===id&&detail?'true':undefined} onclick={()=>select(p.id)}>
+    <button data-id={p.id} aria-current={p.id===id&&(!book||detail)?'true':undefined} onclick={()=>select(p.id)}>
       {@render portrait(p)}
       <span><strong>{title(p)}</strong><small>{p.job} · {p.place}</small></span><span aria-hidden="true">›</span>
     </button>
