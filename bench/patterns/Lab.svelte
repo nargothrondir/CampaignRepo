@@ -47,6 +47,7 @@
   function follow(key:number){
     top=article?.scrollTop??0;
     if(book||combined){
+      detail=true;
       if(inspect===key){back();return}
       inspect=key;focus('[data-close]');
     }
@@ -67,7 +68,7 @@
     await focus('[data-link="'+current+'"]');
   }
   function edit(){
-    note=person.note;story=person.story;status='';editing=true;focus('[data-note]');
+    detail=true;note=person.note;story=person.story;status='';editing=true;focus('[data-note]');
   }
   function save(e:SubmitEvent){
     e.preventDefault();if(publicView||!editing||!note.trim()||(person.story&&!story.trim()))return;
@@ -75,7 +76,7 @@
   }
   let oldY=0, listY=0;
   function project(){
-    if(!preview){oldY=article?.scrollTop??0;listY=catalog?.scrollTop??0}
+    if(!preview){detail=true;oldY=article?.scrollTop??0;listY=catalog?.scrollTop??0}
     preview=!preview;inspect=null;
     tick().then(()=>{if(catalog)catalog.scrollTop=listY;if(article)article.scrollTop=preview?0:oldY;focus(preview?'[data-return]':'[data-view]')});
   }
@@ -130,7 +131,7 @@
   <div class="actions">
     {#if preview}<strong>Вид игрока · Сохранённая версия</strong>
     {:else}
-     <button class={['btn','back',{needed:previous.length>0}]} data-back onclick={back}>← {previous.length?'Назад':'Персонажи'}</button>
+     <button class={['btn','back',{needed:previous.length>0}]} data-back onclick={back}>← {inspect!==null?'К досье':previous.length?'Назад':'Персонажи'}</button>
      <span class="badge preset-tonal state" role="status">{editing?(dirty?'Есть изменения':'Редактор'):status||'Досье'}</span>
      {#if editing}
        <button class="btn" data-cancel onclick={()=>{if(approve()){editing=false;focus('[data-edit]')}}}>Отмена</button>

@@ -70,6 +70,23 @@ async function run(pattern,mobile,dark,portable=false){
    if(!portable)await page.evaluate(axe.source);
    await check('index');
    if(pattern!=='b'&&!mobile)await expect(el('[data-id="0"]')).toHaveAttribute('aria-current','true');
+   if(pattern!=='b'&&!mobile&&!dark&&!portable){
+     await hit('[data-view]');
+     await page.setViewportSize({width:390,height:844});
+     await expect(el('[data-title]')).toBeVisible();
+     await hit('[data-return]');
+     await page.setViewportSize({width:1440,height:960});
+     await hit('[data-role]');await hit('[data-role]');
+     await hit('[data-edit]');
+     const old=await el('[data-note]').inputValue();
+     await el('[data-note]').fill('Проверка размера');
+     await page.setViewportSize({width:390,height:844});
+     await expect(el('[data-note]')).toBeVisible();
+     await expect(el('[data-note]')).toHaveValue('Проверка размера');
+     await el('[data-note]').fill(old);await hit('[data-cancel]');
+     await hit('[data-back]');
+     await page.setViewportSize({width:1440,height:960});
+   }
    await mark('initial');
    await hit('[data-search]');await page.keyboard.insertText('Мира');
    await el('[data-filter]').selectOption('Причал');
@@ -101,12 +118,22 @@ async function run(pattern,mobile,dark,portable=false){
    await expect(el('[data-title]')).toHaveText('Мира Венн');
    await mark('full');
    await hit('[data-view]');
+   await expect(el('[data-linked-note],[data-private],[data-id],[data-note]')).toHaveCount(0);
    await expect(el('[data-title]')).toHaveText('Мира в сером');
    const hidden=/Венн|Ида Грей|Тайный договор|Новая запись мастера/;
    assert.ok(!hidden.test(await el('body').innerText()));
    await check('preview');await hit('[data-return]');
    await expect(el('[data-view]')).toBeFocused();
    await mark('preview');
+   if(pattern!=='a'){
+     await hit('[data-link="0"]');
+     await expect(el('[data-linked-note]')).toBeVisible();
+     await hit('[data-view]');
+     await expect(el('[data-linked-note],[data-private],[data-id],[data-close]')).toHaveCount(0);
+     assert.ok(!hidden.test(await el('body').innerText()));
+     await hit('[data-return]');
+     await mark('openPanePreview');
+   }
    await hit('[data-edit]');await el('[data-note]').fill('Черновик');
    let blocked=false;
    page.on('dialog',async d=>{blocked=true;await d.dismiss()});
@@ -144,7 +171,16 @@ async function run(pattern,mobile,dark,portable=false){
    await hit(pattern==='a'?'[data-back]':'[data-close]');
    await expect(el('[data-link="0"]')).toBeFocused();
    await mark('longRelation');
+   await el('.reader').evaluate(n=>n.scrollTop=n.scrollHeight);
+   await mark('prepareEnd');
+   await hit('[data-link="0"]');
+   await reveal(proof);
+   await hit(pattern==='a'?'[data-back]':'[data-close]');
+   await expect(el('[data-link="0"]')).toBeFocused();
+   await mark('endRelation');
+   if(pattern!=='a')await hit('[data-link="0"]');
    await hit('[data-role]');
+   await expect(el('[data-linked-note],[data-private],[data-close]')).toHaveCount(0);
    await el('[data-search]').fill('Мира');
    await el('[data-id="4"]').press('Enter');
    await expect(el('[data-title]')).toHaveText('Мира в сером');
@@ -173,6 +209,16 @@ async function run(pattern,mobile,dark,portable=false){
    await hit('[data-back]');
    await expect(el('[data-search]')).toBeVisible();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320px catalog');
+   if(pattern==='c'&&!portable&&!dark&&!mobile){
+     for(const width of [768,1119,1120]){
+       await page.setViewportSize({width,height:820});
+       await hit('[data-id="4"]');
+       await hit('[data-link="0"]');
+       await reveal(el('[data-fact]'));
+       assert.ok(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.sheet,article,aside,.targets')].every(n=>n.scrollWidth<=n.clientWidth+1)),'reference reflow '+width);
+       await hit('[data-close]');
+     }
+   }
    await hit('[data-'+({a:'b',b:'c',c:'a'}[pattern])+']');
    await expect(el('[data-search]')).toBeVisible();
    assert.deepEqual(await page.evaluate(()=>window.violations),[]);
