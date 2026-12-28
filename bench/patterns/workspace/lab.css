@@ -11,7 +11,7 @@
  --dim:light-dark(#60675e,#bdc8c0);--rule:light-dark(#dfded4,#36443c);--tone:light-dark(#dfede4,#27453b);
  --a:light-dark(#155d47,#a3e1c1);--on:light-dark(white,#103326);--radius-base:8px;
  --warn:light-dark(#843f1a,#ffc59e);--warm:light-dark(#fcf1e5,#352a20);--color-primary-500:var(--a);
- --body:400 16px/25px var(--serif);--title:500 28px/35px var(--serif);
+ --body:400 16px/25px var(--serif);--title:600 28px/35px var(--ui);
  --pad:clamp(20px,3vw,56px);--width:240px;
  color-scheme:light;color:var(--ink);background:var(--bg);height:100dvh;display:flex;flex-direction:column;font:400 14px/20px var(--ui);overflow-wrap:anywhere
 }
@@ -20,13 +20,11 @@
 .lab[data-scale="20"]{--body:400 20px/31px var(--serif)}
 .lab .tools select{border-radius:6px;background:var(--nav);color:var(--ink);font:500 13px/20px var(--ui);padding:0 5px;height:34px;cursor:pointer}
 .lab :is(.reader,.reference) p{font:var(--body)}
-.lab .reader :is(h2,h3),.lab .release h3{font:600 22px/29px var(--serif);letter-spacing:-.016em;margin:23px 0 6px}
-.lab.book .reader :is(h2,h3),.lab.book .release h3{font:600 19px/26px var(--ui);letter-spacing:-.018em;margin:24px 0 7px}
+.lab .reader :is(h2,h3),.lab .release h3{font:600 20px/27px var(--ui);letter-spacing:-.016em;margin:23px 0 6px}
 .lab .reader :is(h2,h3)+p{margin-top:0}
 .lab[data-scale="20"] .reader :is(h2,h3){font-size:24px;line-height:32px}
 .lab.book[data-scale="20"] .reader :is(h2,h3){font-size:22px;line-height:29px}
 .lab strong{font-weight:500}
-.lab[data-width="1"]{--width:204px}.lab[data-width="3"]{--width:276px}.lab[data-width="4"]{--width:312px}
 .lab [data-menu] svg{width:21px;height:21px}
 .lab .banner{padding:0;background:var(--bg);color:var(--ink);border-bottom:1px solid var(--rule)}
 .lab .bar,.lab .tools,.brand,.line,.actions,.head,.targets,.lab strong,.lab h2{display:flex;align-items:center;gap:9px}
@@ -48,13 +46,10 @@
 .lab .reader:focus-visible,.lab .results button:focus-visible{outline-offset:-3px}
 .workspace,main,.workspace nav,.editing,.picker:not([hidden]),.lab dialog:modal,.side dialog{display:flex;min-height:0;min-width:0;flex-direction:column}
 .workspace{flex:1;flex-direction:row}
-.workspace nav{flex:0 0 var(--width);background:var(--nav);border-right:1px solid var(--rule)}
+.workspace nav{flex:0 0 auto;background:var(--nav);border-right:1px solid var(--rule)}
 .fold .workspace nav,.zoom .workspace nav,.zoom .banner,.zoom .shortcut{display:none}
 .line{min-height:42px}
 .workspace nav{position:relative}
-.lab .grip{position:absolute;right:-12px;top:calc(50% - 28px);width:24px;height:56px;z-index:2;display:grid;place-items:center;border-radius:6px}
-.grip span{display:block;width:10px;height:34px;border:1px solid var(--rule);background:var(--bg);border-radius:10px}
-.grip span:before{content:"";display:block;width:2px;height:16px;background:var(--dim);margin:8px auto}
 .lab #widths{position:fixed;inset:50% auto auto 312px;transform:translate(8px,-50%);background:var(--bg);color:var(--ink);padding:14px;border-radius:10px;box-shadow:0 5px 26px #08132525;border:1px solid var(--rule);font-size:14px}
 #widths input{display:block;accent-color:var(--a);width:100%;height:28px;margin:8px 0}
 .lab input::placeholder{color:var(--dim);opacity:1}
@@ -71,13 +66,12 @@ main{flex:1}
 .label{margin-right:auto}
 .head,.targets,.reader,.editing{padding-inline:var(--pad)}
 .head{padding-top:0;gap:14px;flex-wrap:wrap}
-.lab h1{font:var(--title);letter-spacing:-.018em}
+.lab h1{font:var(--title);letter-spacing:-.025em}
 .targets{padding-block:7px;border-bottom:1px solid var(--rule);gap:3px}
 .lab .shortcut,.lab summary{color:var(--a)}
 .lab summary{font:500 13px/1.5 var(--ui);margin-top:6px}
 .reader article,.editing{font:var(--body);padding-block:16px}
 .reader article{max-width:min(100%,690px)}
-.zoom article,.zoom .editing{margin-inline:auto;max-width:78ch;width:100%}
 .lab section{background:var(--warm);padding:9px 14px;border-left:3px solid var(--warn)}
 .lab section strong,.lab .editing strong,.reference strong{color:var(--warn);font:500 13px/1.5 var(--ui)}
 .lab p{margin-top:.45em;white-space:pre-wrap}
@@ -93,7 +87,7 @@ main{flex:1}
 .lab textarea::selection{background:var(--tone);color:var(--ink)}
 .lab dialog{margin:auto;background:var(--bg);color:var(--ink);width:min(94vw,400px);padding:22px;border-radius:16px;gap:12px;max-height:88dvh;overflow:auto}
 .lab dialog::backdrop{background:#08132570}
-.lab dialog h2{margin:0;font:var(--title);font-size:24px}
+.lab dialog h2{margin:0;font:var(--title);font-size:22px}
 .lab dialog:has(.picker){padding:0;gap:0}
 .lab.side dialog{height:100%;position:static;width:clamp(252px,24vw,360px);margin:0;max-height:none;border-left:1px solid var(--rule);border-radius:0;background:var(--nav)}
 .picker:not([hidden]){flex:1}
@@ -137,8 +131,6 @@ main{flex:1}
 .lab .entry .eye[data-muted=true]{color:var(--dim)}
 .lab .entry .eye:hover:enabled{background:var(--bg);box-shadow:inset 0 0 0 1px var(--a)}
 .lab .entry .eye:focus-visible{outline-offset:-2px}
-.lab .entry:has(.eye:focus-visible)::before{content:attr(data-tip);pointer-events:none;position:absolute;bottom:90%;right:1px;background:var(--ink);color:var(--bg);padding:3px 8px;font-size:12px;border-radius:5px;z-index:2}
-.lab .entry:first-child:has(.eye:focus-visible)::before{bottom:auto;top:92%}
 .lab nav .results{padding-right:13px}
 .lab .catalog-title{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .lab .entry .eye svg{width:20px;height:20px;flex:none}
@@ -169,3 +161,57 @@ main{flex:1}
  .lab .entry .eye:focus-visible{outline-offset:-3px}
  .world article.reader{margin-top:6px}
 }
+
+/* The writing measure is relative to main, after both side panels. */
+.lab{--measure:656px}
+.lab[data-scale="18"]{--measure:696px}
+.lab[data-scale="20"]{--measure:736px}
+.workspace{position:relative}
+.desk{display:flex;flex:1;min-height:0;min-width:0}
+.lab main{min-width:0}
+.lab main :is(.head,.targets,.editing,.actions),.lab .reader{
+ width:100%;padding-inline:max(var(--pad),calc((100% - var(--measure))/2));text-align:left;max-width:none;margin-inline:0;
+}
+.lab .reader article,.world .reader>.story{max-width:none}
+.lab main .reader{scrollbar-gutter:stable both-edges}
+.lab main .actions{gap:6px}
+.lab main .head{align-items:baseline}
+.lab h1{letter-spacing:-.028em;font-weight:600}
+.lab .reference h2,.lab .release h3,.lab .publish h2{font-family:var(--ui);font-weight:600}
+.lab .editing textarea{font:var(--body);padding-inline:0 10px}
+.lab .editing textarea:focus-visible{box-shadow:-3px 0 var(--a)}
+.lab .tools .fontsize{display:flex;gap:4px;align-items:center;font:500 14px/20px var(--ui)}
+.lab .tools select{height:34px;background:var(--nav);color:var(--ink);padding-inline:5px;border-radius:6px}
+.lab .tool{padding-inline:8px;min-width:34px;justify-content:center}
+.lab .tools [data-view] svg{display:block}
+.lab .touch{display:none}
+.edition-tip{background:#182c25;color:#fffef7;border-radius:6px;padding:6px 10px;font:500 13px/19px inter,system-ui,sans-serif;max-width:280px;box-shadow:0 4px 14px #102a2026;z-index:80}
+.edition-tip[hidden]{display:none}
+.lab .publish [role=alert]{color:var(--warn);background:var(--warm);padding:8px}
+.lab .adjust,.lab .divider{display:none}
+@media(min-width:901px){
+ .lab:not(.fold):not(.zoom) .workspace{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:240px 10px 1fr}
+ .lab:not(.fold):not(.zoom) .divider{display:grid;place-items:center;cursor:col-resize;touch-action:none;background:linear-gradient(to right,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
+ .divider::after{content:'';height:36px;width:3px;border-radius:3px;background:var(--dim)}
+ .lab .divider:is(:focus-visible,:hover)::after{background:var(--a);width:5px;height:64px}
+ .workspace nav{border:0}
+ .workspace nav .line{padding-right:46px}
+ .lab:not(.fold):not(.zoom) .adjust{display:flex;position:absolute;grid-column:1;grid-row:1;top:4px;right:3px}
+ .lab #widths{left:min(25vw,310px);top:60px;transform:none}
+}
+@media(max-width:1100px){.lab.side{--pad:16px}.side .actions small{display:none}}
+@media(max-width:900px),(pointer:coarse){
+ .lab .touch{display:inline}
+ .lab .tool,.lab .tools select{min-height:44px;min-width:44px}
+}
+@media(max-width:900px){
+ .lab .tools .fontsize{margin-left:8px}
+ .lab main .actions{padding-inline:10px}
+ .lab .actions:has([data-save]) .label{font-size:0}
+ .lab .actions:has([data-save]) [data-menu]{display:none}
+ .lab .actions small{max-width:76px}
+ .lab .tool{gap:5px}
+ .lab .targets{flex-wrap:wrap}
+ .world .actions{justify-content:space-between}
+}
+@media(max-width:370px){.lab .shortcut{display:none}.lab [data-view] svg{display:none}}
