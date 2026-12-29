@@ -1,4 +1,8 @@
 <script lang="ts" generics="T extends ArticleData">
+  import type { Snippet } from 'svelte';
+  import { Link2, X, ChevronRight } from '@lucide/svelte';
+  import Divider from './Divider.svelte';
+  import Tip from './Tip.svelte';
   import { resolve } from '$app/paths';
   import type { Translate, ArticleData, DossierPath } from './src/models';
   import { SvelteMap } from 'svelte/reactivity';
@@ -7,8 +11,8 @@
   import {rollFromElement} from '../../lib/dice.ts';
 
   // Never fetch by title. The server supplies only the current audience's pages.
-  let {page, pages = [], t, dossier, gm = false, navigate = undefined}: {
-    page: T; pages?: T[]; t: Translate; dossier: (slug: string) => DossierPath;
+  let {page, heading, pages = [], t, dossier, gm = false, navigate = undefined}: {
+    page: T; heading?: Snippet; pages?: T[]; t: Translate; dossier: (slug: string) => DossierPath;
     gm?: boolean; navigate?: (page: T) => void;
   } = $props();
   let roll = $state<ReturnType<typeof rollFromElement> | null>(null);
@@ -97,7 +101,46 @@
       node.removeEventListener('keydown',activate);
     };
   }
+  const related = $derived.by(() => {
+    const links = new SvelteMap(result.backlinks.map(item => [item.slug,item] as const));
+    for (const link of result.fragment?.querySelectorAll('a[href]') ?? []) {
+      const item = result.routes.get((link.getAttribute('href') ?? '').split('#')[0]);
+      if (item && item.slug !== page.slug) links.set(item.slug,item);
+    }
+    return [...links.values()];
+  });
+  const id = $props.id();
+  let width = $state(0);
+  const side = $derived(width >= 800);
+  let expanded = $state(false);
+  let panel = $state<HTMLDialogElement>();
+  let trigger: HTMLButtonElement;
+  function closePanel() {
+    panel?.close();
+    expanded = false;
+    trigger?.focus({preventScroll:true});
+  }
+  $effect(() => {
+    if (!panel) return;
+    if (side) {
+      if (panel.matches(':modal')) panel.close();
+      if (!panel.open) panel.show();
+    } else if (!panel.matches(':modal')) {
+      if (panel.open) panel.close();
+      panel.showModal();
+    }
+  });
 </script>
+
+<div class="edition-split" bind:clientWidth={width}>
+<div class="column">
+{@render heading?.()}
+{#if related.length}
+  <button class="links" type="button" bind:this={trigger} aria-expanded={expanded}
+    onclick={() => expanded ? closePanel() : expanded = true}>
+    <Link2 size={18}/> {t('Connections','Связи')} · {related.length}
+  </button>
+{/if}
 
 <section data-article class="prose">
   {#if roll}<output data-roll-result>{roll.label} · {roll.detail}</output>{/if}
@@ -114,7 +157,36 @@
   </div>
 {/if}
 
+</div>
+{#if expanded && related.length}
+  {#if side}<Divider {t} right controls={id} collapse={closePanel}/>{/if}
+  <dialog {id} bind:this={panel} aria-label={t('Connections','Связи')} oncancel={e=>{e.preventDefault();closePanel()}}>
+    <div class="tools">
+      <strong>{t('Connections','Связи')} · {related.length}</strong>
+      <Tip type="button" label={t('Close','Закрыть')} onclick={closePanel}><X size={18}/></Tip>
+    </div>
+    {#each related as item (item.slug)}
+      <details>
+        <summary>{item.frontmatter.name}</summary>
+        {#if item.frontmatter.summary}<p>{item.frontmatter.summary}</p>{/if}
+        {#if navigate}
+          <button type="button" onclick={()=>{closePanel();navigate?.(item)}}>{t('Open','Открыть')} <ChevronRight size={16}/></button>
+        {:else}
+          <a href={resolve(dossier(item.slug))}>{t('Open','Открыть')} · {item.frontmatter.name}</a>
+        {/if}
+      </details>
+    {/each}
+  </dialog>
+{/if}
+</div>
 <style>
+  .column {width:min(100%,var(--measure));min-width:0;margin-inline:auto;padding-inline:clamp(.25rem,1vw,1rem)}
+  .links, details button {display:inline-flex;align-items:center;gap:.5rem;background:transparent;color:var(--accent);border:none;padding:.4rem}
+  dialog {background:var(--card);color:var(--ink);width:100%;min-width:0;position:sticky;top:4rem;align-self:start;margin:0;max-height:calc(100dvh - 5rem);overflow:auto}
+  dialog:modal {position:fixed;inset:auto 0 0;margin:auto;max-height:72dvh;height:fit-content;border-radius:.8rem .8rem 0 0}
+  dialog::backdrop {background:#0006}
+  summary {cursor:pointer;min-height:44px;padding:.6rem 0;border-top:1px solid var(--line)}
+  details p {font-size:.9rem;color:var(--muted)}
   .references {display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-top:2rem;border-top:1px solid var(--line);padding-top:1rem}
   .prose {min-width:0;overflow-wrap:anywhere;line-height:1.65}
   .prose :global(h1) {font-size:2rem}

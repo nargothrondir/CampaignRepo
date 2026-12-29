@@ -7,7 +7,11 @@
 
   import { beforeNavigate } from '$app/navigation';
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { ArrowLeft, Check, ChevronRight, Ellipsis, Monitor, Moon, Search, Sun } from '@lucide/svelte';
   import Access from './Access.svelte';
+  import Tip from './Tip.svelte';
+  import './shell.css';
 
   // The campaign layout remounts this view on each path or query change.
   let { screen, params = {}, Wiki = undefined, Article = undefined }: {
@@ -19,29 +23,49 @@
   const boardPath: BoardPath = `campaigns/${id}/investigation`;
   const dossier = (key: string): DossierPath => `campaigns/${id}/pages/${encodeURIComponent(key)}`;
 
-  function setting(key: string, fallback: string) {
-    const cookie = key==='language'?'cr-locale':'cr-appearance';
-    const selected = document.cookie.split('; ').find(v=>v.startsWith(cookie+'='))?.split('=')[1];
-    if (selected && (key==='language'?['ru','en']:['light','dark']).includes(selected)) return selected;
-    if (selected==='system') return fallback;
-    try { return localStorage.getItem('m3.' + key) || fallback; }
-    catch { return fallback; }
+  function setting(key: string, values: string[], fallback: string, cookie?: string) {
+    try {
+      if (cookie) {
+        const selected = document.cookie.split('; ').find(v => v.startsWith(cookie + '='))?.split('=')[1];
+        if (selected && values.includes(selected)) return selected;
+      }
+    } catch { /* Cookies may be disabled independently of local storage. */ }
+    try {
+      const stored = localStorage.getItem('m3.' + key);
+      if (stored && values.includes(stored)) return stored;
+    } catch { /* Storage may be disabled. */ }
+    return fallback;
   }
-  let ru = $state(setting('language', navigator.language.split('-')[0]) === 'ru');
-  let dark = $state(setting('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') === 'dark');
+  let ru = $state(setting('language', ['ru','en'], navigator.language.split('-')[0], 'cr-locale') === 'ru');
   const t = (en: string, russian: string) => ru ? russian : en;
+  const system = new MediaQuery('(prefers-color-scheme: dark)');
+  let mode = $state(setting('theme', ['system','light','dark'], 'system', 'cr-appearance'));
+  const modes = $derived([
+    {id:'system', name:t('System','Как в системе'), icon:Monitor},
+    {id:'light', name:t('Light','Светлая'), icon:Sun},
+    {id:'dark', name:t('Dark','Тёмная'), icon:Moon}
+  ]);
+  const index = $derived(modes.findIndex(item => item.id === mode));
+  const current = $derived(modes[index]);
+  const next = $derived(modes[(index + 1) % modes.length]);
+  let scale = $state(Number(setting('scale', ['16','18','20'], '16')));
+  let reading: HTMLDivElement;
   $effect(() => {
     const html = document.documentElement;
     html.lang = ru ? 'ru' : 'en';
-    html.dataset.theme = dark ? 'dark' : 'light';
+    html.dataset.theme = (mode === 'system' ? system.current : mode === 'dark') ? 'dark' : 'light';
+    html.dataset.scale = String(scale);
     try {
       localStorage.setItem('m3.language', html.lang);
-      localStorage.setItem('m3.theme', html.dataset.theme);
+      localStorage.setItem('m3.theme', mode);
+      localStorage.setItem('m3.scale', String(scale));
     } catch { /* Preferences still work without browser storage. */ }
   });
 
   function preference(name: string,value: string){
-    document.cookie=name+'='+value+'; Path=/; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'');
+    try {
+      document.cookie=name+'='+value+'; Path=/; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'');
+    } catch { /* Keep the in-memory choice when cookies are blocked. */ }
   }
   const writable = !!document.querySelector('meta[name="campaignrepo-mode"][content="m5"]');
   let invitation = $state.raw<{campaignName:string; role:string} | null>(null);
@@ -89,7 +113,10 @@
   let query = $state('');
   let status = $state('loading');
   const nodes = $derived.by(() => new Map(board?.nodes.map(n => [n.slug, n])));
-  const entries = $derived.by(() => board?.entries.filter(e => !page || e.source === page.slug || e.target === page.slug) ?? []);
+  const entries = $derived.by(() => board?.entries.filter(e =>
+    nodes.has(e.source) && (!e.target || nodes.has(e.target)) &&
+    (!page || e.source === page.slug || e.target === page.slug)
+  ) ?? []);
   const campaign = $derived(campaigns.find(c => String(c.id) === id));
 
   async function get(url: string, signal: AbortSignal) {
@@ -263,28 +290,40 @@
 <AppBar class="masthead">
   <AppBar.Toolbar class="shell-bar">
     <AppBar.Headline>
-      <a class="brand" href={resolve('/dashboard')}>
+      <a aria-label="CampaignRepo" class="brand" href={resolve('/dashboard')}>
         <svg aria-hidden="true" width="30" height="34" viewBox="0 0 32 36" fill="none" stroke="currentColor">
           <path d="M16 1 31 18 16 35 1 18Z M16 6V30 M6 18H26"/>
           <circle cx="16" cy="18" r="8"/>
           <path d="M16 10Q5 18 16 26Q27 18 16 10" fill="currentColor"/>
         </svg>
-        CampaignRepo
+        <span>CampaignRepo</span>
       </a>
     </AppBar.Headline>
     <AppBar.Trail>
       <nav aria-label={t('Application','Приложение')}>
-        <button class="btn" data-language aria-label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
-          onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</button>
-        <button class="btn" data-theme-toggle aria-label={dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема')}
-          onclick={() => {dark = !dark;if(writable)preference('cr-appearance',dark?'dark':'light')}}>
-          <span aria-hidden="true">{dark ? '☀' : '☾'}</span>
-        </button>
+        <Tip class="btn" data-language label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
+          onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</Tip>
         {#if user}<button class="btn" data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
+        <Tip class="btn btn-icon" data-theme-toggle data-theme-mode={current.id}
+          label={t(`Theme · ${current.name}. Switch to ${next.name}`, `Тема · ${current.name}. Переключить на «${next.name}»`)}
+          onclick={() => {mode = next.id;if(writable)preference('cr-appearance',mode)}}>
+          <current.icon size={18} aria-hidden="true" />
+        </Tip>
+        <Tip class="btn btn-icon" data-more label={t('Reading settings','Настройки чтения')} popovertarget="reading">
+          <Ellipsis size={18} aria-hidden="true" />
+        </Tip>
       </nav>
     </AppBar.Trail>
   </AppBar.Toolbar>
 </AppBar>
+<div id="reading" bind:this={reading} popover="auto" role="group" aria-label={t('Reading settings','Настройки чтения')}>
+  <strong>{t('Document text size','Размер текста документа')}</strong>
+  {#each [16,18,20] as n (n)}
+    <button class="btn" data-size={n} aria-pressed={scale === n} onclick={() => {scale=n;reading.hidePopover()}}>
+      {n} px{#if scale === n}<Check size={18} aria-hidden="true" />{/if}
+    </button>
+  {/each}
+</div>
 <main>
   {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
   {#if id || screen === 'dashboard' || status === 'accounts'}
@@ -295,10 +334,12 @@
           {#if portal}
             <span aria-current="page">{t('Catalog','Каталог')}</span>
           {:else}
-            <a data-portal href={resolve(`campaigns/${id}`)}>{t('Catalog','Каталог')}</a>
+            <a data-portal href={resolve(`campaigns/${id}`)}>
+              {page && ['gm','owner'].includes(campaign.role) ? t('GM catalog','Каталог мастера') : t('Catalog','Каталог')}
+            </a>
           {/if}
         {/if}
-        <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{t('Investigation','Расследование')}</a>
+        <a class={{back: !!slug}} href={resolve(boardPath)} aria-current={screen==='board'||slug?'page':undefined}>{#if slug}<ArrowLeft size={16} aria-hidden="true" />{/if}{t('Investigation','Расследование')}</a>
         {#if user && campaign && ['owner','gm'].includes(campaign.role)}
           <a data-members href={resolve(`campaigns/${id}/admin`)} aria-current={manage?'page':undefined}>{t('Members','Участники')}</a>
         {/if}
@@ -320,18 +361,18 @@
     <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
     <h1>{t('Campaigns','Кампании')}</h1>
-    <div class="cards">
+    <div class="cards library">
       {#each campaigns as c (c.id)}
         <div>
         <a class="card campaign" href={resolve(`campaigns/${c.id}/investigation`)}>
-          <small>{c.gameType}</small><h2>{c.name} ↗</h2>
+          <small>{c.gameType}</small><h2>{c.name} <ChevronRight size={18} aria-hidden="true" /></h2>
           <span class="badge preset-tonal">{c.role === 'player' ? t('Player','Игрок') : c.role === 'gm' ? t('GM','Мастер') : t('Owner','Владелец')}</span>
         </a>
         {#if user && c.storageBackend === 'local'}
-          <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Catalog','Каталог')} →</a>
+          <a class="manage" data-portal href={resolve(`campaigns/${c.id}`)}>{t('Catalog','Каталог')} <ChevronRight size={16} aria-hidden="true" /></a>
         {/if}
         {#if user && ['owner','gm'].includes(c.role)}
-          <a class="manage" data-members href={resolve(`campaigns/${c.id}/admin`)}>{t('Members','Участники')} →</a>
+          <a class="manage" data-members href={resolve(`campaigns/${c.id}/admin`)}>{t('Members','Участники')} <ChevronRight size={16} aria-hidden="true" /></a>
         {/if}
         </div>
       {:else}
@@ -340,11 +381,11 @@
     </div>
     {#if user}<Access {t} view="create" {gameTypes} signal={active.signal} {denied} />{/if}
   {:else if board && campaign}
-    <div class="tools">
+    <div class="tools investigation-tools">
       <strong>{campaign.name}</strong>
       <form role="search" onsubmit={e => { e.preventDefault(); load(true); }}>
         <input class="input" type="search" bind:value={query} maxlength="120" placeholder={t('Search the campaign','Поиск по кампании')} aria-label={t('Search the campaign','Поиск по кампании')}/>
-        <button class="btn">{t('Search','Найти')}</button>
+        <button class="btn"><Search size={18} aria-hidden="true" />{t('Search','Найти')}</button>
       </form>
     </div>
     {#if results}
@@ -357,7 +398,7 @@
     {/if}
     {#if page}
       {#if writable && ['gm','owner'].includes(campaign.role)}
-        <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться.')}</p>
+        <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text. Board notes use your own access.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться. Заметки доски показаны с вашими правами.')}</p>
       {/if}
       <article class="card dossier">
         {@render avatar(nodes.get(page.slug))}
@@ -380,7 +421,7 @@
     {:else}
       <h1>{t('Investigation','Расследование')}</h1>
       <h2>{t('Dossiers','Досье')} · {board.nodes.length}</h2>
-      <div class="cards">
+      <div class="cards pins">
         {#each board.nodes as node (node.slug)}
           <a class="card pin" href={resolve(dossier(node.slug))}>
             {@render avatar(node)}
@@ -390,7 +431,7 @@
       </div>
     {/if}
     <h2>{t('Notes and connections','Заметки и связи')} · {entries.length}</h2>
-    <div class="cards">
+    <div class="cards observations">
       {#each entries as entry,i (i)}
         <article class="card entry" data-color={entry.color}>
           <strong>{@render person(entry.source)}{#if entry.target} → {@render person(entry.target)}{/if}</strong>
