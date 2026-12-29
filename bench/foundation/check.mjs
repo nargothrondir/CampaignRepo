@@ -9,18 +9,21 @@ const users = Object.fromEntries(readFileSync(0, 'utf8').trim().split('\n').map(
 const browser = await chromium.launch();
 const findings = [];
 
-async function exercise(role, touch) {
-  const mode = touch ? 'dark' : 'light';
-  const lang = touch ? 'ru' : 'en';
+const desktop={width:1200,height:675};
+const mobile={width:390,height:844};
+
+async function exercise(role, touch, lang, mode) {
+  const viewport=touch?mobile:desktop;
+  const prefix=[role,lang,mode,touch?'mobile':'desktop'].join('-');
   const context = await browser.newContext({
-    colorScheme: mode, locale: touch ? 'ru-RU' : 'en-US', hasTouch: touch,
-    viewport: touch ? {width:390,height:844} : {width:1440,height:960},
+    colorScheme: mode, locale: lang==='ru' ? 'ru-RU' : 'en-US', hasTouch: touch,
+    viewport,
     serviceWorkers:'block'
   });
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
   let writing=false;
-  const metrics={role,mode};
+  const metrics={role,lang,mode,viewport};
   const visible=el=>el.evaluate(node=>{
     const r=node.getBoundingClientRect();
     return r.top>=0 && r.bottom<=innerHeight && node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
@@ -33,11 +36,11 @@ async function exercise(role, touch) {
   };
   const capture = async name => {
     await page.evaluate(() => document.fonts.ready);
-    const key = role + '-' + mode + '-' + name;
+    const key = prefix + '-' + name;
     await page.screenshot({path:'bench/foundation/'+key+'.png',fullPage:true,animations:'disabled'});
     const layout = await page.evaluate(() => ({
       overflow:document.documentElement.scrollWidth > innerWidth,
-      controls:[...document.querySelectorAll('.masthead button')].every(el=>{
+      controls:[...document.querySelectorAll('.masthead button')].filter(el=>el.getClientRects().length).every(el=>{
         const r=el.getBoundingClientRect();
         return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth;
       })
@@ -71,15 +74,38 @@ async function exercise(role, touch) {
     const language=page.locator('[data-language]');
     const appearance=page.locator('[data-theme-toggle]');
     const activate=el=>touch?el.tap():el.press('Enter');
-    await expect(language).toHaveAccessibleName(touch?/^EN/:/^RU/);
+    await expect(language).toHaveAccessibleName(lang==='ru'?/^EN/:/^RU/);
     await capture('login');
     const canvas=()=>page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor);
     const initial=await canvas();
-    await activate(appearance);
-    assert.notEqual(await canvas(),initial);
-    await activate(appearance);
+    const html=page.locator('html');
+    const other=mode==='dark'?'light':'dark';
+    await expect(appearance).toHaveAttribute('data-theme-mode','system');
+    await page.emulateMedia({colorScheme:other});
+    await expect(html).toHaveAttribute('data-theme',other);
+    await expect.poll(canvas).not.toBe(initial);
+    for(const setting of ['light','dark','system']) {
+      await activate(appearance);
+      await expect(appearance).toHaveAttribute('data-theme-mode',setting);
+      await expect(html).toHaveAttribute('data-theme',setting==='system'?other:setting);
+      if(setting==='dark') {
+        await page.reload();
+        await expect(appearance).toHaveAttribute('data-theme-mode','dark');
+      }
+    }
+    await page.emulateMedia({colorScheme:mode});
+    await expect(html).toHaveAttribute('data-theme',mode);
+    const size=async px=>{
+      const option=page.locator('[data-size="'+px+'"]');
+      if(!await option.isVisible()) await activate(page.locator('[data-more]'));
+      await activate(option);
+      await expect(html).toHaveAttribute('data-scale',String(px));
+      if(await option.isVisible()) await page.keyboard.press('Escape');
+    };
+    await size(16);
+    await size(20);
     await activate(language);
-    await expect(page.locator('html')).toHaveAttribute('lang',touch?'en':'ru');
+    await expect(page.locator('html')).toHaveAttribute('lang',lang==='ru'?'en':'ru');
     await activate(language);
     // Use the API so credentials can never be captured in a screenshot.
     const login=await context.request.post(origin+'/api/auth/login',{headers:{origin},data:{login:role,password:users[role]}});
@@ -88,6 +114,8 @@ async function exercise(role, touch) {
     await page.locator('.campaign').first().waitFor();
     await expect(page.locator('html')).toHaveAttribute('lang',lang);
     await expect(page.locator('html')).toHaveAttribute('data-theme',mode);
+    await expect(html).toHaveAttribute('data-scale','20');
+    await size(18);
     await capture('dashboard');
     await page.goto(origin+'/campaigns/1/investigation');
     const pin=page.locator('.pin').filter({hasText:'Сущность во Тьме'}).first();
@@ -99,15 +127,23 @@ async function exercise(role, touch) {
     assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
     await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
     await capture('dossier');
+    for(const font of ['Inter','Literata']) {
+      assert.ok(await page.evaluate(async family=>{
+        const query='16px "'+family+'"';
+        const sample='Сущность во Тьме';
+        const faces=await document.fonts.load(query,sample);
+        return faces.length>0 && document.fonts.check(query,sample);
+      },font),'Load Cyrillic font locally '+font);
+    }
     await measure('portrait',page.locator('.dossier .portrait'));
     await measure('title',page.locator('.dossier h1'));
     await page.goto(origin+'/campaigns/1');
     await page.locator('[data-wiki-search]').waitFor();
     if(role==='player') {
-      await expect(page.locator('[data-settings],[data-edit]')).toHaveCount(0);
+      await expect(page.locator('[data-settings],[data-edit],[data-visibility]')).toHaveCount(0);
       assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
     } else await expect(page.locator('[data-page="albrecht"]')).toBeVisible();
-    await expect(page.locator('nav [aria-current="page"]')).toHaveText(touch?'Каталог':'Catalog');
+    await expect(page.locator('nav [aria-current="page"]')).toHaveText(lang==='ru'?'Каталог':'Catalog');
     await expect(page.locator('[data-page="council"] [data-player-view]')).toHaveCount(0);
     if(role==='player') await expect(page.locator('[data-player-view],[data-members]')).toHaveCount(0);
     await capture('wiki');
@@ -119,6 +155,10 @@ async function exercise(role, touch) {
       return r.top>=0 && r.bottom<=innerHeight;
     }).length);
     const search=page.locator('[data-wiki-search]');
+    if(role==='player'){
+      await search.fill('Альбрехт');
+      await expect(page.locator('[data-page]')).toHaveCount(0);
+    }
     await search.fill(role==='gm'?'Альбрехт':'Сущность во Тьме');
     const target=role==='gm'?page.locator('[data-page="albrecht"]'):page.locator('[data-page]').filter({hasText:'Сущность во Тьме'}).first();
     await expect(target).toBeVisible();
@@ -134,7 +174,34 @@ async function exercise(role, touch) {
     await capture('palette');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    if(role==='gm'){
+    if(role==='player'){
+      await activate(target);
+      await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
+      assert.ok(!/albrecht/i.test(page.url()));
+      assert.ok(!/Альбрехт|Совет хранителей|Ищет старый реестр/.test(await page.locator('body').innerText()));
+      await expect(page.locator('[data-projection],[data-read],[data-edit],[data-visibility]')).toHaveCount(0);
+      await capture('reading');
+    } else {
+      await search.fill('Альбрехт');
+      await activate(target.locator('[data-read]'));
+      const reading=page.locator('[data-reading]');
+      await expect(reading).toBeVisible();
+      await capture('reading');
+      if(!touch) {
+        const collapse=page.locator('[data-wiki-toggle]');
+        const rail=page.locator('[data-wiki-rail]');
+        await expect(rail).toBeVisible();
+        await activate(collapse);
+        await expect(rail).not.toBeVisible();
+        await expect(reading).toBeVisible();
+        await page.setViewportSize({width:1440,height:960});
+        await capture('focus-wide');
+        await page.setViewportSize(viewport);
+        await activate(collapse);
+        await expect(rail).toBeVisible();
+      }
+      await activate(page.locator('[data-wiki-back]'));
+      await expect(search).toHaveValue('Альбрехт');
       await activate(target.locator('[data-player-view]'));
       await expect(page.locator('[data-projection]')).toBeVisible();
       await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
@@ -177,7 +244,25 @@ async function exercise(role, touch) {
       await expect(body).toBeFocused();
       metrics.bodySave=await visible(save);
       assert.ok(metrics.initialSave && metrics.bodySave, "Save must remain visible");
-      await page.screenshot({path:'bench/foundation/'+role+'-'+mode+'-typing.png',animations:'disabled'});
+      await page.screenshot({path:'bench/foundation/'+prefix+'-typing.png',animations:'disabled'});
+      if(touch) {
+        await activate(page.locator('[data-wiki-reference]'));
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await capture('reference');
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).not.toBeVisible();
+      }
+      await page.setViewportSize(touch?desktop:mobile);
+      await expect(body).toHaveValue(edited);
+      await page.setViewportSize(viewport);
+      const dialog=page.waitForEvent('dialog').then(async prompt=>{
+        await prompt.dismiss();
+        assert.equal(prompt.type(),'confirm');
+      });
+      await Promise.all([dialog,activate(page.locator('[data-members]'))]);
+      await expect(page).toHaveURL(origin+'/campaigns/1');
+      await expect(body).toHaveValue(edited);
+      assert.equal((await read()).sha,initialPage.sha);
       const fill=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
       assert.notEqual(await fill(save),await fill(page.locator('[data-cancel]')));
       const write=async value=>{
@@ -207,7 +292,12 @@ async function exercise(role, touch) {
   }
 }
 try {
-  for(const role of ['gm','player']) for(const touch of [false,true]) await exercise(role,touch);
+  for(const role of ['gm','player']) for(const touch of [false,true]) {
+    for(const lang of ['en','ru']) for(const mode of ['light','dark']) {
+      console.log('Testing',role,touch?'mobile':'desktop',lang,mode);
+      await exercise(role,touch,lang,mode);
+    }
+  }
 } finally {
   await browser.close();
   console.log('Findings',JSON.stringify(findings));

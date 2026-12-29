@@ -66,7 +66,11 @@ export async function browserChecks({ origin, login, password, memberEmail }) {
       await screen();
       if (mobile) {
         await activate(page.locator("[data-language]"));
-        await activate(page.locator("[data-theme-toggle]"));
+        const theme = page.locator("[data-theme-toggle]");
+        await activate(theme);
+        await expect(theme).toHaveAttribute("data-theme-mode", "light");
+        await activate(theme);
+        await expect(theme).toHaveAttribute("data-theme-mode", "dark");
         await expect(heading).toHaveText("Вход");
       }
       await enter(page.locator("#login input[name=login]"), login);

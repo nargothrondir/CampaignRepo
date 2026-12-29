@@ -75,7 +75,11 @@ export async function browserChecks({ origin, token, id, slug, alias, hidden }) 
       await page.keyboard.press("Enter");
       await expect(html).toHaveAttribute("lang", "ru");
       await expect(page.locator("h1")).toHaveText("Расследование");
-      await tabTo(page.locator("[data-theme-toggle]"));
+      const theme = page.locator("[data-theme-toggle]");
+      await tabTo(theme);
+      await expect(theme).toHaveAttribute("data-theme-mode", "system");
+      await page.keyboard.press("Space");
+      await expect(theme).toHaveAttribute("data-theme-mode", "light");
       await page.keyboard.press("Space");
       await expect(html).toHaveAttribute("data-theme", "dark");
       await expect.poll(background).not.toBe(light);

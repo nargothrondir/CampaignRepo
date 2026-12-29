@@ -46,11 +46,12 @@ jobs:
           done
           pid=$(docker inspect -f '{{.State.Pid}}' "$id")
           docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node bench/foundation/check.mjs
-      - name: Inspect selected screen with official Svelte MCP CLI
+      - name: Inspect Edition components with official Svelte MCP CLI
         run: |
           cd m3/web
-          npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer App.svelte
-          npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer Wiki.svelte
+          for file in *.svelte src/routes/+layout.svelte; do
+            npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer "$file"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
