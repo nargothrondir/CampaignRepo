@@ -336,16 +336,17 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await hit('.world nav .results button:nth-child(2)');
    if(standalone&&!mobile){
     await hit('[data-grip]');await el('[type=range]').fill('276');await page.keyboard.press('Escape');
+    await page.mouse.move(0,0);await page.keyboard.press('Escape');
    }
    await clean();await centered();await check(standalone?'world':'player');
+   assert.deepEqual(await measure(),gm);
    const reader=el('.world .reader');
    await expect(reader).toHaveAttribute('tabindex','0');
    if(!mobile){
     await el('.shortcut').last().focus();await page.keyboard.press('Tab');await expect(reader).toBeFocused();
     await page.keyboard.press('PageDown');await expect.poll(()=>reader.evaluate(n=>n.scrollTop)).toBeGreaterThan(0);
-    await reader.evaluate(n=>n.scrollTop=0);
+    await page.keyboard.press('Home');await expect.poll(()=>reader.evaluate(n=>n.scrollTop)).toBe(0);
    }
-   assert.deepEqual(await measure(),gm);
    await hit('[data-all]');await clean();
    if(!mobile){
     await centered();
