@@ -25,7 +25,7 @@ jobs:
           cp m3/web/src/{app.html,params.js} lab/src/
           sed -i 's/lang="en"/lang="ru"/' lab/src/app.html
           cp m3/web/src/routes/+layout.js lab/src/routes/
-          cp bench/patterns/+page.svelte bench/patterns/workspace/{Lab.svelte,Player.svelte,Type.svelte,Tip.svelte,Divider.svelte,Heading.svelte,Context.svelte,people.ts,lab.css} lab/src/routes/
+          cp bench/patterns/+page.svelte bench/patterns/workspace/{Lab.svelte,Player.svelte,Type.svelte,Tip.svelte,Divider.svelte,Heading.svelte,Context.svelte,trail.svelte.ts,people.ts,lab.css} lab/src/routes/
           npm --prefix bench/patterns/workspace/fonts ci --ignore-scripts --no-audit
           node bench/patterns/workspace/fonts/stage.mjs
           mkdir -p lab/src/routes/panes
@@ -62,7 +62,7 @@ jobs:
       - name: Svelte agent diagnostics
         working-directory: lab
         run: |
-          for file in src/routes/{Lab,Player,Type,Tip,Divider,Heading,Context,panes/+page}.svelte; do
+          for file in src/routes/{Lab,Player,Type,Tip,Divider,Heading,Context,panes/+page,+page}.svelte src/routes/trail.svelte.ts; do
             npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer "$file"
           done
   projection:

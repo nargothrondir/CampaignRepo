@@ -1,6 +1,7 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
- import {Box,ArrowLeft} from '@lucide/svelte';
+ import {Box} from '@lucide/svelte';
+ import {Trail} from './trail.svelte';
  import Divider from './Divider.svelte';
  import Heading from './Heading.svelte';
  import Context from './Context.svelte';
@@ -8,9 +9,9 @@
  import Type,{Appearance} from './Type.svelte';
  import './lab.css';
  type Page={name:string,summary:string,story:string[][],mentions:string[]};
- let {pages,initial='',back,appearance=new Appearance(),scale=$bindable(16)}:
- {pages:Page[],initial?:string,back?:{label:string,action:()=>void},appearance?:Appearance,scale?:number}=$props();
- let q=$state(''),chosen=$state(''),detail=$state(false),fold=$state(false),zoom=$state(false);
+ let {pages,trail=new Trail(),back,appearance=new Appearance(),scale=$bindable(16)}:
+ {pages:Page[],trail?:Trail,back?:{label:string,action:()=>void},appearance?:Appearance,scale?:number}=$props();
+ let q=$state(''),detail=$derived(back?!!trail.current.reading:trail.current.detail),fold=$state(false),zoom=$state(false);
  let viewport=$state(innerWidth),panel=$state(false),selected=$state(-1);
  let origin:HTMLElement|undefined;
  const side=$derived(panel&&viewport>=1100);
@@ -22,17 +23,24 @@
   void tick().then(()=>(trigger?.getClientRects().length?trigger:document.querySelector<HTMLElement>('[data-all]'))?.focus({preventScroll:true}));
  }
  const rows=$derived(pages.filter(p=>([p.name,p.summary,...p.story.flat(),...p.mentions].join(' ')).toLowerCase().includes(q.trim().toLowerCase())));
- const page=$derived(pages.find(p=>p.name===(chosen||initial))??pages[0]);
+ const page=$derived(back?pages.find(p=>p.name===trail.current.preview)??pages[0]:pages[trail.current.slot]??pages[0]);
  let readerHeight=$state(0),articleHeight=$state(0);
- let previous=$state<string[]>([]);
- async function visit(name:string,record=true){
+ async function visit(name:string){
   panel=false;
-  if(record&&page&&page.name!==name)previous.push(page.name);
-  chosen=name;detail=true;
-  await tick();
-  const article=document.querySelector('.world .reader');
-  if(article instanceof HTMLElement){article.scrollTop=0;article.focus({preventScroll:true})}
+  if(page.name!==name||!detail){
+   await trail.go(back?{...trail.current,preview:name,reading:true}:{slot:pages.findIndex(p=>p.name===name),detail:true});
+  }
+  detail=true;
  }
+ $effect(()=>{
+  const current=page;
+  if(!current)return;
+  panel=false;
+  void tick().then(()=>{
+  const article=document.querySelector('.world .reader');
+  if(article instanceof HTMLElement&&article.offsetWidth){article.scrollTop=0;if(trail.canBack)article.focus({preventScroll:true})}
+  });
+ });
 </script>
 <svelte:window bind:innerWidth={viewport} onkeydown={e=>{if(e.key==='Escape'&&side)close()}}/>
 <div class={['lab','paper','world',{dark:appearance.dark,detail,fold,zoom,side}]} data-theme="cerberus" data-scale={scale}>
@@ -57,9 +65,7 @@
  <div class="desk">
  <main>
   {#if page}
-   <Heading name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail>
-    {#if previous.length}<button class="btn btn-sm" data-prev onclick={()=>visit(previous.pop()!,false)}><ArrowLeft size={16}/> Назад</button>{/if}
-   </Heading>
+   <Heading canBack={trail.canBack} name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail></Heading>
    <!-- svelte-ignore a11y_no_noninteractive_tabindex (A scrollable region without links needs a tab stop for keyboard scrolling, WCAG 2.1.1.) -->
    <div class="reader" role="region" aria-label={page.name} bind:clientHeight={readerHeight} tabindex={articleHeight>readerHeight?0:-1}>
     <article bind:clientHeight={articleHeight}>

@@ -49,18 +49,21 @@ async function run(pattern,mobile,dark,portable=false,short=false){
  try{
   console.log(name,portable);
   await page.goto((portable?pathToFileURL('results/prototypes.html').href:origin+'/')+'#'+pattern);
+  async function choose(mode){
+   await hit('[data-theme-mode]');await hit('[data-mode="'+mode+'"]');
+  }
   async function theme(){
    const chooser=el('[data-theme-mode]'),root=el('.lab'),current=dark?'dark':'light',other=dark?'light':'dark';
-   await expect(chooser).toHaveValue('system');
+   await expect(chooser).toHaveAttribute('data-theme-mode','system');
    await expect(root).toHaveCSS('color-scheme',current);
    await page.emulateMedia({colorScheme:other});await expect(root).toHaveCSS('color-scheme',other);
-   await chooser.selectOption(current);await expect(root).toHaveCSS('color-scheme',current);
-   await chooser.selectOption(other);
+   await choose(current);await expect(root).toHaveCSS('color-scheme',current);
+   await choose(other);
    if(!portable&&!mobile&&!short&&!dark&&page.url().startsWith(origin)){
-    await page.reload();await expect(chooser).toHaveValue(other);
+    await page.reload();await expect(chooser).toHaveAttribute('data-theme-mode',other);
    }
    await page.emulateMedia({colorScheme:current});await expect(root).toHaveCSS('color-scheme',other);
-   await chooser.selectOption('system');await expect(root).toHaveCSS('color-scheme',current);
+   await choose('system');await expect(root).toHaveCSS('color-scheme',current);
   }
   await el('[data-search]').waitFor();await theme();
   await el('[data-eye="3"]').waitFor();
@@ -88,6 +91,8 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   }
   await page.evaluate(()=>document.querySelectorAll('[id^=probe-]').forEach(n=>n.remove()));
   await check('index');
+  await hit('[data-theme-mode]');await check('theme');await page.keyboard.press('Escape');
+  await hit('[data-more]');await check('reading');await page.keyboard.press('Escape');
   const catalog=await el('nav .results').first().evaluate(n=>Array.from(n.children).filter(b=>b.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom).length);
   const eye=i=>el('[data-eye="'+i+'"]');
   await eye(3).press('Enter');await expect(el('[data-abort]')).toBeFocused();
@@ -99,6 +104,8 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(el('[data-apply]')).toHaveCount(0);await hit('[data-abort]');
   await hit('[data-eye="3"]');await hit('[data-apply]');
   await expect(eye(3)).toHaveAttribute('data-muted','false');
+  await expect(el('.catalog-title')).toHaveText('Персонажи');
+  await expect(el('.feedback')).toContainText('Кай Велл');await check('notification');
   await expect(el('[data-id="0"]')).toHaveAttribute('aria-current','true');
   await hit('[data-view]');
   const world=el('.world'),search=el('.world nav input[type=search]');
@@ -117,7 +124,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   const mentioned=el('#context [data-related]');
   await hit('[data-all]');
   await expect(mentioned).toHaveCount(3);
-  await expect(el('#context')).toContainText('Кай Велл');await hit('#dismiss');
+  await expect(el('#context')).toContainText('Кай Велл');await hit('[data-dismiss]');
   await hit('[data-leave]');
   await hit('[data-eye="3"]');await check('withdraw');await hit('[data-apply]');
   await expect(eye(3)).toHaveAttribute('data-muted','true');
@@ -127,7 +134,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await search.fill('');
   await hit('.world nav .results button:nth-child(2)');
   await hit('[data-all]');await expect(mentioned).toHaveCount(2);
-  await expect(el('#context')).not.toContainText('Кай Велл');await hit('#dismiss');
+  await expect(el('#context')).not.toContainText('Кай Велл');await hit('[data-dismiss]');
   await hit('[data-leave]');
   if(!mobile){
    await el('[data-search]').fill('Кай');
@@ -140,6 +147,10 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await expect(el('[data-search]')).toHaveValue('Кай');
    await hit('[data-cancel]');await hit('[data-drop]');
   }
+  await el('[data-search]').clear();
+  await hit('[data-id="1"]');
+  await expect(el('h1')).toHaveText('Элиас Ренн');
+  if(mobile)await hit('[data-menu]');
   await el('[data-search]').fill('Мира');
   await hit('[data-id="0"]');
   if(!mobile){
@@ -183,7 +194,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.mouse.move(b.x+5,b.y+100);await page.mouse.down();
    await page.mouse.move(b.x-27,b.y+100,{steps:8});await page.mouse.up();
    await expect(right).toHaveAttribute('aria-valuenow','320');
-   await centered();await check('split');await hit('#dismiss');
+   await centered();await check('split');await hit('[data-dismiss]');
   }
   if(mobile)for(const selector of ['[data-menu]','[data-edit]']){
    assert.ok(await el(selector).evaluate(button=>{
@@ -195,7 +206,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.setViewportSize({width:1920,height:1080});
    await centered();await check('wide');
    await hit('[data-focus]');await centered();await check('focus');await hit('[data-focus]');
-   await hit('[data-all]');await centered();await check('wide-links');await hit('#dismiss');
+   await hit('[data-all]');await centered();await check('wide-links');await hit('[data-dismiss]');
    await page.setViewportSize({width:1200,height});
    await el('[data-all]').hover();
    await expect(page.getByRole('tooltip').filter({hasText:'Связи персонажа'})).toBeVisible();
@@ -206,10 +217,10 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await expect(page.getByRole('tooltip').filter({hasText:'Править заметки'})).toBeVisible();
    await page.keyboard.press('Escape');
   }
-  await el('.fontsize select').selectOption({label:'20 px'});
+  await hit('[data-more]');await hit('[data-size="20"]');
   await expect(el('article h3+p').first()).toHaveCSS('font-size','20px');
   await check('large');
-  await el('.fontsize select').selectOption({label:'16 px'});
+  await hit('[data-more]');await hit('[data-size="16"]');
   if(!mobile&&!portable){
    await page.evaluate(()=>{const specimen=document.createElement('div');specimen.className='sample';
     for(const family of ['ui','serif'])for(const weight of [400,500]){
@@ -231,7 +242,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await el('.reader').evaluate(n=>n.scrollTop=610);
   const before=await pos();assert.ok(before[0]>0);
   await hit('.shortcut:nth-of-type(2)');await centered();
-  await hit('#dismiss');assert.deepEqual(await pos(),before);
+  await hit('[data-dismiss]');assert.deepEqual(await pos(),before);
   await hit('[data-edit]');
   await expect(el('[data-save]')).toBeDisabled();
   const ta=el('textarea'),text='ТЕСТ '+await ta.inputValue()+'\n\n## Ёж и Щука\n[[Архив|дело]] **ключ**  \n- [ ] запись\n';
@@ -265,6 +276,11 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.mouse.move(0,0);
   }
   await check('draft');
+  await page.goBack();await expect(el('h1')).toHaveText('Элиас Ренн');
+  await expect(el('[data-resume]')).toBeVisible();await expect(ta).not.toBeVisible();
+  assert.doesNotMatch(await page.evaluate(()=>location.href+JSON.stringify(history.state)),/ТЕСТ|Вейл|Элиас|Скрывает/);
+  await page.goForward();await expect(el('h1')).toHaveText('Мира Вейл');
+  await expect(ta).toBeVisible();assert.deepEqual(await state(),draft);
   if(mobile){await hit('[data-menu]');await el('[data-search]').clear()}
   {
    await hit('[data-eye="3"]');
@@ -292,7 +308,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await expect(el('[type=range]')).toHaveValue('276');
   }
   await hit('[data-back]');await expect(el('#filter')).toHaveValue('Леон Мар-Вега');
-  await hit('#dismiss');await expect(el('[data-all]')).toBeFocused();
+  await hit('[data-dismiss]');await expect(el('[data-all]')).toBeFocused();
   const returned=await state();
   if(JSON.stringify(returned)!==JSON.stringify(draft)){console.log('draft mismatch',draft.slice(1),returned.slice(1));findings.push(name+' draft')}
   const actions=await page.evaluate(()=>window.actions);
@@ -341,11 +357,14 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await hit('[data-reset-context]');await centered();
    }
    await check(standalone?'world-links':'player-links');
+   if(mobile)assert.ok((await el('#context').boundingBox()).height<370);
    await expect(mentioned).toHaveCount(2);
    await mentioned.first().click();await clean();
    await check(standalone?'world-reference':'player-reference');await hit('[data-visit]');
    await expect(el('.world h1')).toHaveText('Серая чайка');
-   await hit('[data-prev]');await expect(el('.world h1')).toHaveText('Элиас Ренн');
+   await el('[data-prev]').press('Enter');await expect(el('.world h1')).toHaveText('Элиас Ренн');
+   await page.goForward();await expect(el('.world h1')).toHaveText('Серая чайка');
+   await page.goBack();await expect(el('.world h1')).toHaveText('Элиас Ренн');
    await clean();
   }
   await readWorld();await hit('[data-leave]');
@@ -355,7 +374,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await hit('[data-eye="0"]');await hit('[data-apply]');
   await hit('[data-view]');assert.equal(await lookup('Серая чайка'),0);
   await search.fill('');await hit('.world nav .results button:first-child');
-  await hit('[data-all]');await expect(mentioned).toHaveCount(1);await hit('#dismiss');await hit('[data-leave]');
+  await hit('[data-all]');await expect(mentioned).toHaveCount(1);await hit('[data-dismiss]');await hit('[data-leave]');
   await hit('[data-eye="0"]');await expect(el('.release')).toContainText('Серая чайка');
   await expect(el('.release')).not.toContainText('Мира Вейл');await check('masked');
   await hit('[data-apply]');await hit('[data-view]');assert.equal(await lookup('Серая чайка'),2); // Alias and one published mention.
