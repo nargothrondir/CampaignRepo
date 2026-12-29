@@ -21,3 +21,12 @@ const markers = readdirSync(chunks).flatMap(file =>
 );
 assert.equal(markers.length, 1);
 assert.doesNotMatch(markers[0], /\sstyle=/);
+
+// Ship the redistribution terms with the static bundle, including local fonts.
+const notices = ['@fontsource-variable/inter','@fontsource-variable/literata','@lucide/svelte','split-grid'].map(pkg => {
+  const directory = new URL('./node_modules/' + pkg + '/', import.meta.url);
+  const license = readdirSync(directory).find(filename => /^licen[sc]e(\..*)?$/i.test(filename));
+  assert.ok(license, 'Missing license for ' + pkg);
+  return pkg + '\n' + readFileSync(new URL(license,directory),'utf8');
+});
+writeFileSync('dist/EDITION-NOTICES.txt', notices.join('\n\n'));
