@@ -1,18 +1,21 @@
 <script lang="ts" generics="T extends ArticleData">
-  import type { Snippet } from 'svelte';
-  import { Link2, X, ChevronRight } from '@lucide/svelte';
+  import { tick, type Snippet } from 'svelte';
+  import Heading from './Heading.svelte';
+  import Context from './Context.svelte';
+  import { Link2, X, ChevronRight, LockKeyhole } from '@lucide/svelte';
   import Divider from './Divider.svelte';
   import Tip from './Tip.svelte';
   import { resolve } from '$app/paths';
   import type { Translate, ArticleData, DossierPath } from './src/models';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
   import DOMPurify from 'dompurify';
   import {renderMarkdown,parseWikiLinks} from '../../lib/markdown.ts';
   import {rollFromElement} from '../../lib/dice.ts';
 
   // Never fetch by title. The server supplies only the current audience's pages.
-  let {page, heading, after, pages = [], t, dossier, gm = false, navigate = undefined}: {
+  let {page, edition = false, toolbar, heading, subtitle, intro, editor, zoom = $bindable(false), after, pages = [], t, dossier, gm = false, navigate = undefined}: {
     page: T; heading?: Snippet; after?: Snippet; pages?: T[]; t: Translate; dossier: (slug: string) => DossierPath;
+    edition?: boolean; toolbar?: Snippet; subtitle?: string; intro?: Snippet; editor?: Snippet; zoom?: boolean;
     gm?: boolean; navigate?: (page: T) => void;
   } = $props();
   let roll = $state<ReturnType<typeof rollFromElement> | null>(null);
@@ -69,15 +72,36 @@
         el.setAttribute('tabindex','0');
         el.setAttribute('role','button');
       }
-      return {fragment,backlinks,routes};
+      // Keep Markdown parsing and sanitization in one place. Only a leading
+      // renderer-owned block receives the prominent Edition disclosure layout.
+      let lead: DocumentFragment | undefined;
+      const first = fragment.firstElementChild;
+      if (edition && gm && first?.matches('section.gm-block') &&
+          first.firstElementChild?.matches('strong') && first.firstElementChild.textContent === 'GM') {
+        first.firstElementChild.remove();
+        first.remove();
+        const preview = first.firstElementChild;
+        if (preview?.matches('p') && preview.nextElementSibling) {
+          const rest = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = t('Full notes','Полный текст заметок');
+          rest.append(summary);
+          while (preview.nextSibling) rest.append(preview.nextSibling);
+          first.append(rest);
+        }
+        lead = document.createDocumentFragment();
+        while (first.firstChild) lead.append(first.firstChild);
+      }
+      return {fragment,lead,backlinks,routes};
     } catch {
       return {backlinks,routes};
     }
   });
 
-  function mount(node: HTMLElement) {
-    if (!result.fragment) return;
-    node.replaceChildren(result.fragment.cloneNode(true));
+  function mount(node: HTMLElement, lead = false) {
+    const source = lead ? result.lead : result.fragment;
+    if (!source) return;
+    node.replaceChildren(source.cloneNode(true));
     function activate(e: Event) {
       if (!(e.target instanceof Element)) return;
       const dice = e.target.closest<HTMLElement>('[data-roll]');
@@ -102,23 +126,48 @@
     };
   }
   const related = $derived.by(() => {
-    const links = new SvelteMap(result.backlinks.map(item => [item.slug,item] as const));
-    for (const link of result.fragment?.querySelectorAll('a[href]') ?? []) {
-      const item = result.routes.get((link.getAttribute('href') ?? '').split('#')[0]);
-      if (item && item.slug !== page.slug) links.set(item.slug,item);
+    const links = new SvelteMap<string,T>();
+    const keys = page.frontmatter.keyLinks;
+    if (Array.isArray(keys) && keys.length) {
+      const bySlug = new SvelteMap(pages.map(item => [item.slug,item] as const));
+      for (const slug of keys) {
+        const item = bySlug.get(slug);
+        if (item && item.slug !== page.slug) links.set(item.slug,item);
+      }
     }
+    for (const fragment of [result.lead,result.fragment]) {
+      for (const link of fragment?.querySelectorAll('a[href]') ?? []) {
+        const item = result.routes.get((link.getAttribute('href') ?? '').split('#')[0]);
+        if (item && item.slug !== page.slug) links.set(item.slug,item);
+      }
+    }
+    for (const item of result.backlinks) links.set(item.slug,item);
     return [...links.values()];
   });
+  const items = $derived(related.map(({slug,frontmatter:f}) => ({
+    slug, name:f.name, summary:f.summary || f.category
+  })));
+  const wide = new MediaQuery('(min-width: 1100px)');
+  let selected = $state(-1);
+  let sourceButton: HTMLElement | undefined;
+
+  function openPanel(index: number, button: HTMLElement) {
+    sourceButton = button;
+    selected = index;
+    expanded = true;
+  }
+
   const id = $props.id();
   let width = $state(0);
   const side = $derived(width >= 800);
   let expanded = $state(false);
   let panel = $state<HTMLDialogElement>();
   let trigger = $state<HTMLButtonElement>();
-  function closePanel() {
+  async function closePanel() {
     panel?.close();
     expanded = false;
-    trigger?.focus({preventScroll:true});
+    await tick();
+    (edition ? sourceButton : trigger)?.focus({preventScroll:true});
   }
   $effect(() => {
     if (!panel) return;
@@ -132,21 +181,19 @@
   });
 </script>
 
-<div class="edition-split" bind:clientWidth={width}>
-<div class="column">
-{@render heading?.()}
-{#if related.length}
-  <button data-connections class="links" type="button" bind:this={trigger} aria-expanded={expanded}
-    onclick={() => expanded ? closePanel() : expanded = true}>
-    <Link2 size={18}/> {t('Connections','Связи')} · {related.length}
-  </button>
-{/if}
-
-<section data-article class="prose">
-  {#if roll}<output data-roll-result>{roll.label} · {roll.detail}</output>{/if}
-  {#if result.fragment}<div {@attach mount}></div>
-  {:else}<pre>{page.body}</pre>{/if}
-</section>
+{#snippet content()}
+  <div data-article class="prose">
+    {#if roll}<output data-roll-result>{roll.label} · {roll.detail}</output>{/if}
+    {#if result.lead}
+      <section class="gm-block">
+        <strong><LockKeyhole size={16}/> {t('GM only','Только мастер')}</strong>
+        <div {@attach node => mount(node,true)}></div>
+      </section>
+    {/if}
+    {@render intro?.()}
+    {#if result.fragment}<div {@attach mount}></div>
+    {:else}<pre>{page.body}</pre>{/if}
+  </div>
 {@render after?.()}
 {#if result.backlinks.length}
   <div class="references" data-backlinks>
@@ -157,6 +204,54 @@
     {/each}
   </div>
 {/if}
+{/snippet}
+
+{#if edition}
+  <div class={['desk',{side:wide.current && expanded && related.length>0}]}>
+    <div class="document-main">
+      <Heading {t} {toolbar} name={page.frontmatter.name} {subtitle} {items}
+        active={expanded} open={openPanel} close={closePanel} bind:zoom>
+        {@render heading?.()}
+      </Heading>
+      {#if editor}
+        {@render editor()}
+      {:else}
+        <div class="reader" role="region" aria-label={t('Dossier text','Текст досье')}>
+          <article>{@render content()}</article>
+        </div>
+      {/if}
+    </div>
+    {#if expanded && related.length}
+      <Context {t} {items} bind:selected side={wide.current} close={closePanel}>
+        {#snippet children(index:number)}
+          {#if related[index]}
+            <small>{items[index].summary}</small>
+            <h2>{items[index].name}</h2>
+            {#if navigate}
+              <button type="button" class="btn btn-sm" data-visit onclick={() => {
+                void closePanel();
+                navigate?.(related[index]);
+              }}>{t('Open','Открыть')} <ChevronRight size={16}/></button>
+            {:else if !editor}
+              <a class="btn btn-sm" data-visit href={resolve(dossier(items[index].slug))}>{t('Open','Открыть')} <ChevronRight size={16}/></a>
+            {/if}
+          {/if}
+        {/snippet}
+      </Context>
+    {/if}
+  </div>
+{:else}
+<div class="edition-split" bind:clientWidth={width}>
+<div class="column">
+{@render heading?.()}
+{#if related.length}
+  <button data-connections class="links" type="button" bind:this={trigger} aria-expanded={expanded}
+    onclick={() => expanded ? closePanel() : expanded = true}>
+    <Link2 size={18}/> {t('Connections','Связи')} · {related.length}
+  </button>
+{/if}
+
+{@render content()}
 
 </div>
 {#if expanded && related.length}
@@ -180,6 +275,7 @@
   </dialog>
 {/if}
 </div>
+{/if}
 <style>
   .column {width:min(100%,var(--measure));min-width:0;margin-inline:auto;padding-inline:clamp(.25rem,1vw,1rem)}
   .links, details button {display:inline-flex;align-items:center;gap:.5rem;background:transparent;color:var(--accent);border:none;padding:.4rem}
@@ -195,7 +291,7 @@
   .prose :global(table) {display:block;overflow:auto;border-collapse:collapse}
   .prose :global(:is(td,th)) {padding:.5rem;border-bottom:1px solid var(--line)}
   .prose :global(pre) {max-width:100%;white-space:pre-wrap}
-  .prose :global(:is(.gm-block,.secret-block,blockquote)) {margin:1rem 0;padding:.75rem 1rem;border-left:3px solid var(--accent);background:var(--wash)}
+  .column .prose :global(:is(.gm-block,.secret-block,blockquote)), .reader .prose :global(blockquote) {margin:1rem 0;padding:.75rem 1rem;border-left:3px solid var(--accent);background:var(--wash)}
   .prose :global(:is([data-roll],summary)) {cursor:pointer}
   .prose :global([data-roll]) {padding:.45rem;border:1px solid var(--line);border-radius:5px;background:var(--wash)}
   .prose :global([data-roll] span) {margin-inline-end:.5rem}

@@ -135,7 +135,7 @@ async function exercise(role, touch, lang, mode) {
         return faces.length>0 && document.fonts.check(query,sample);
       },font),'Load Cyrillic font locally '+font);
     }
-    await measure('portrait',page.locator('.dossier .portrait'));
+    if(await page.locator('.dossier .portrait').count())await measure('portrait',page.locator('.dossier .portrait'));
     await measure('title',page.locator('.dossier h1'));
     await page.goto(origin+'/campaigns/1');
     await page.locator('[data-wiki-search]').waitFor();
@@ -193,7 +193,7 @@ async function exercise(role, touch, lang, mode) {
       await expect(page.locator('body')).toContainText('За складом находится второй вход');
     }
     await capture('connections');
-    await activate(panel.locator('button').first());
+    await activate(panel.locator('[data-dismiss]'));
     await expect(panel).not.toBeVisible();
     if(role==='player'){
       await activate(page.locator('[data-portal]'));
@@ -261,6 +261,8 @@ async function exercise(role, touch, lang, mode) {
       await edit.scrollIntoViewIfNeeded();
       metrics.scrollToEdit=await page.evaluate(()=>scrollY);
       await activate(edit);
+      const fields=page.locator('[data-fields]');
+      await activate(fields);
       const portrait=page.locator('input[name="hidePortrait"]');
       await expect(portrait).toBeVisible();
       await expect(portrait).toBeChecked();
@@ -270,6 +272,7 @@ async function exercise(role, touch, lang, mode) {
         const box=el.getBoundingClientRect();
         return label.height>=44 && box.width>=20 && box.left-label.left<12;
       }), 'Keep the portrait checkbox next to its clickable label');
+      await activate(fields);
       const save=page.locator('[data-save]');
       await expect(save).toBeVisible();
       await measure('save',save);
@@ -306,6 +309,7 @@ async function exercise(role, touch, lang, mode) {
         await prompt.dismiss();
         assert.equal(prompt.type(),'confirm');
       });
+      await activate(page.locator('[data-more]'));
       await Promise.all([dialog,activate(page.locator('[data-members]'))]);
       await expect(page).toHaveURL(origin+'/campaigns/1');
       await expect(body).toHaveValue(edited);

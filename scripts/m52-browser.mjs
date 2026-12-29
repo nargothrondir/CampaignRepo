@@ -70,10 +70,12 @@ export async function portalChecks({origin,campaign,admin,member,userId,login,pa
     await expect(palette.locator("[data-choice]")).toHaveText(["Тень","Welcome to Хроника: Тень"]);
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-article] strong")).toHaveText("Первый след");
+    await page.locator("[data-actions]").click();
     await page.locator("[data-watch]").click();
     await expect(page.locator("[data-watch]")).toHaveText("Unwatch");
     await page.locator("[data-watch]").click();
     await expect(page.locator("[data-watch]")).toHaveText("Watch");
+    await page.keyboard.press("Escape");
     await page.getByRole("button",{name:"All pages"}).click();
     await page.locator("[data-new-page]").press("Enter");
     const form=page.locator("#wiki-editor");
@@ -91,6 +93,7 @@ export async function portalChecks({origin,campaign,admin,member,userId,login,pa
     await row.locator("[data-edit]").press("Enter");
     await expect(body).toHaveValue(/First clue/);
     const alias="Голос в тумане";
+    await form.locator("[data-fields]").click();
     await form.locator('[name="visibility"]').selectOption("players");
     await form.locator('[name="playerName"]').fill(alias);
     await form.locator('[name="playerDescription"]').fill("Only a whisper");
@@ -103,6 +106,7 @@ export async function portalChecks({origin,campaign,admin,member,userId,login,pa
     await expect(mobilePage.locator("body")).not.toContainText(title);
     await expect(mobilePage.locator("body")).not.toContainText("First clue");
     await row.locator("[data-edit]").press("Enter");
+    await form.locator("[data-fields]").click();
     await form.locator('[name="visibility"]').selectOption("gm");
     await form.locator("[data-save]").press("Enter");
     await expect(row).toBeVisible();

@@ -5,11 +5,12 @@
   import { sessionChanges } from './src/session.js';
   import { onMount, tick } from 'svelte';
 
-  import { beforeNavigate } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ArrowLeft, Check, ChevronRight, Ellipsis, Monitor, Moon, Search, Sun } from '@lucide/svelte';
+  import { ArrowLeft, Box, Check, ChevronRight, Ellipsis, Monitor, Moon, PanelLeft, ScanEye, Search, Sun, X } from '@lucide/svelte';
   import Access from './Access.svelte';
+  import Divider from './Divider.svelte';
   import Tip from './Tip.svelte';
   import './shell.css';
 
@@ -39,6 +40,7 @@
   let ru = $state(setting('language', ['ru','en'], navigator.language.split('-')[0], 'cr-locale') === 'ru');
   const t = (en: string, russian: string) => ru ? russian : en;
   const system = new MediaQuery('(prefers-color-scheme: dark)');
+  const mobile = new MediaQuery('(max-width: 900px)');
   let mode = $state(setting('theme', ['system','light','dark'], 'system', 'cr-appearance'));
   const modes = $derived([
     {id:'system', name:t('System','Как в системе'), icon:Monitor},
@@ -48,12 +50,13 @@
   const index = $derived(modes.findIndex(item => item.id === mode));
   const current = $derived(modes[index]);
   const next = $derived(modes[(index + 1) % modes.length]);
+  const dark = $derived(mode === 'system' ? system.current : mode === 'dark');
   let scale = $state(Number(setting('scale', ['16','18','20'], '16')));
   let reading: HTMLDivElement;
   $effect(() => {
     const html = document.documentElement;
     html.lang = ru ? 'ru' : 'en';
-    html.dataset.theme = (mode === 'system' ? system.current : mode === 'dark') ? 'dark' : 'light';
+    html.dataset.theme = dark ? 'dark' : 'light';
     html.dataset.scale = String(scale);
     try {
       localStorage.setItem('m3.language', html.lang);
@@ -119,6 +122,27 @@
   ) ?? []);
   const campaign = $derived(campaigns.find(c => String(c.id) === id));
 
+  let workspace = $state(false);
+  let viewHref = $state('');
+  let fold = $state(false);
+  let zoom = $state(false);
+  let filter = $state('');
+  let catalog = $state<HTMLDialogElement>();
+  const playerDesk = $derived(Boolean(writable && page && wiki && Article && board && campaign && status === 'ready'));
+  const edition = $derived(playerDesk || (status === 'portal' && workspace));
+  const manager = $derived(campaign?.role === 'gm' || campaign?.role === 'owner');
+  // Only the server-projected player snapshot may feed this rail.
+  const rows = $derived.by(() => {
+    const term = filter.trim().toLowerCase();
+    return playerDesk ? wiki?.pages.filter(({frontmatter:f,body}) =>
+      [f.name,f.summary,f.tags,body].some(value=>String(value ?? '').toLowerCase().includes(term))) ?? [] : [];
+  });
+  async function collapse() {
+    fold = true;
+    await tick();
+    document.querySelector<HTMLButtonElement>('[data-menu]')?.focus();
+  }
+
   async function get(url: string, signal: AbortSignal) {
     const response = await fetch(url, { cache: 'no-store', redirect: 'error', signal });
     if (!response.ok) throw new Error('Unavailable');
@@ -136,7 +160,8 @@
     people = [];
     sessionError = false;
     campaigns = [];
-    editing = false;
+    editing = workspace = zoom = fold = false;
+    viewHref = filter = '';
     wiki = board = page = results = null;
     status = 'loading';
   }
@@ -287,6 +312,81 @@
   {#if nodes.has(key)}<a href={resolve(dossier(key))}>{nodes.get(key)?.name}</a>{/if}
 {/snippet}
 
+{#snippet observations()}
+  <h2>{t('Notes and connections','Заметки и связи')} · {entries.length}</h2>
+  <div class="cards observations">
+    {#each entries as entry,i (i)}
+      <article class="card entry" data-color={entry.color}>
+        <strong>{@render person(entry.source)}{#if entry.target} → {@render person(entry.target)}{/if}</strong>
+        <p class="text">{entry.text}</p>
+        {@render tags(entry.tags)}
+        <footer>{entry.updatedBy} · {new Date(entry.updatedAt).toLocaleString(ru ? 'ru' : 'en')}</footer>
+      </article>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet searchHits()}
+  {#if results}
+    <section class="card results" aria-live="polite">
+      <h2>{t('Results','Результаты')} · {results.length}</h2>
+      {#each results as hit,i (i)}
+        <a href={resolve(dossier(hit.slug))}>{hit.title}</a>
+      {/each}
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet relationships()}
+  {#if page}
+  {#each page.outgoingLinks ?? [] as link,i (i)}
+    {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
+  {/each}
+  {#each page.frontmatter.relationships ?? [] as link,i (i)}
+    {#if nodes.has(link.target)}<p>{link.label || link.type} → {@render person(link.target)}</p>{/if}
+  {/each}
+  {/if}
+{/snippet}
+
+{#snippet appearance()}
+  <Tip class={edition?'btn-icon btn-icon-sm':'btn btn-icon'} data-theme-toggle data-theme-mode={current.id}
+    label={t(`Theme · ${current.name}. Switch to ${next.name}`, `Тема · ${current.name}. Переключить на «${next.name}»`)}
+    onclick={() => {mode = next.id;if(writable)preference('cr-appearance',mode)}}>
+    <current.icon size={18} aria-hidden="true" />
+  </Tip>
+  <Tip class={edition?'btn-icon btn-icon-sm':'btn btn-icon'} data-more label={t('Reading settings','Настройки чтения')} popovertarget="reading">
+    <Ellipsis size={18} aria-hidden="true" />
+  </Tip>
+{/snippet}
+
+{#snippet account()}
+  <Tip class="btn" data-language label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
+    onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</Tip>
+  {#if user}<button class="btn" data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
+{/snippet}
+
+{#snippet utilities()}
+  {#if manager && playerDesk}
+    <Tip data-leave data-portal class="btn btn-sm tool" label={t('Return to GM catalog','Вернуться в каталог мастера')}
+      onclick={()=>goto(resolve(`campaigns/${id}`))}><ScanEye size={18}/></Tip>
+  {:else if manager && viewHref}
+    <Tip data-view data-player-view class="btn btn-sm tool" disabled={editing} label={t('Player view','Глазами игрока')}
+      onclick={()=>goto(resolve(viewHref as DossierPath))}><ScanEye size={18}/></Tip>
+  {/if}
+  {@render appearance()}
+{/snippet}
+
+<div class={{edition,paper:edition,detail:edition,dark:edition && dark,world:playerDesk}} data-scale={scale}>
+{#if edition}
+  {#if !mobile.current}
+    <AppBar class="banner"><AppBar.Toolbar class="bar">
+      <AppBar.Headline>
+        <a class="brand" href={resolve('/dashboard')}><Box size={20}/> CampaignRepo <span>/ &nbsp; {campaign?.name}</span></a>
+      </AppBar.Headline>
+      <AppBar.Trail class="tools">{@render utilities()}</AppBar.Trail>
+    </AppBar.Toolbar></AppBar>
+  {/if}
+{:else}
 <AppBar class="masthead">
   <AppBar.Toolbar class="shell-bar">
     <AppBar.Headline>
@@ -301,32 +401,40 @@
     </AppBar.Headline>
     <AppBar.Trail>
       <nav aria-label={t('Application','Приложение')}>
-        <Tip class="btn" data-language label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
-          onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</Tip>
-        {#if user}<button class="btn" data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
-        <Tip class="btn btn-icon" data-theme-toggle data-theme-mode={current.id}
-          label={t(`Theme · ${current.name}. Switch to ${next.name}`, `Тема · ${current.name}. Переключить на «${next.name}»`)}
-          onclick={() => {mode = next.id;if(writable)preference('cr-appearance',mode)}}>
-          <current.icon size={18} aria-hidden="true" />
-        </Tip>
-        <Tip class="btn btn-icon" data-more label={t('Reading settings','Настройки чтения')} popovertarget="reading">
-          <Ellipsis size={18} aria-hidden="true" />
-        </Tip>
+        {@render account()}
+        {@render appearance()}
       </nav>
     </AppBar.Trail>
   </AppBar.Toolbar>
 </AppBar>
-<div id="reading" bind:this={reading} popover="auto" role="group" aria-label={t('Reading settings','Настройки чтения')}>
+{/if}
+<div id="reading" class={{preferences:edition}} bind:this={reading} popover="auto" role="group" aria-label={t('Reading settings','Настройки чтения')}>
   <strong>{t('Document text size','Размер текста документа')}</strong>
   {#each [16,18,20] as n (n)}
     <button class="btn" data-size={n} aria-pressed={scale === n} onclick={() => {scale=n;reading.hidePopover()}}>
       {n} px{#if scale === n}<Check size={18} aria-hidden="true" />{/if}
     </button>
   {/each}
+  {#if edition && id}
+    <nav class="sections" aria-label={t('Sections','Разделы')}>
+      <a class="btn" href={resolve('/dashboard')}>{t('Campaigns','Кампании')}</a>
+      <a class="btn" href={resolve(boardPath)}>{t('Investigation','Расследование')}</a>
+      {#if manager}
+        <a class="btn" data-members href={resolve(`campaigns/${id}/admin`)}>{t('Members','Участники')}</a>
+      {/if}
+    </nav>
+    {#if playerDesk}
+      <form role="search" onsubmit={event=>{event.preventDefault();reading.hidePopover();load(true)}}>
+        <input type="search" bind:value={query} maxlength="120" aria-label={t('Search campaign','Поиск по кампании')} placeholder={t('Campaign','Кампания')}/>
+        <button class="btn" aria-label={t('Search','Найти')}><Search size={18}/></button>
+      </form>
+    {/if}
+    {@render account()}
+  {/if}
 </div>
-<main>
+<main class={{'edition-main':edition}}>
   {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
-  {#if id || screen === 'dashboard' || status === 'accounts'}
+  {#if !edition && (id || screen === 'dashboard' || status === 'accounts')}
     <nav class="trail" aria-label={t('Sections','Разделы')}>
       <a class={{back: !slug}} href={resolve('/dashboard')} aria-current={screen==='dashboard'?'page':undefined}>{t('Campaigns','Кампании')}</a>
       {#if id}
@@ -349,14 +457,14 @@
       {/if}
     </nav>
   {/if}
-  {#if status === 'ready' && (id || !user)}<small class="badge preset-tonal">{t('Read only','Только чтение')}</small>{/if}
+  {#if !edition && status === 'ready' && (id || !user)}<small class="badge preset-tonal">{t('Read only','Только чтение')}</small>{/if}
   {#if status === 'error'}
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button class="btn preset-outlined" onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading' || !active}
     <p role="status">{t('Loading…','Загрузка…')}</p>
   {:else if status === 'portal' && Wiki && campaign && wiki}
-    <Wiki {t} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing />
+    <Wiki {t} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing bind:workspace bind:viewHref {utilities} />
   {:else if status !== 'ready'}
     <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}
@@ -380,6 +488,66 @@
       {/each}
     </div>
     {#if user}<Access {t} view="create" {gameTypes} signal={active.signal} {denied} />{/if}
+  {:else if playerDesk && page && wiki && Article}
+    <div class={['workspace','dossier',{fold,zoom}]}>
+      {#snippet catalogContents()}
+        <div class="line">
+          <strong>{t('Catalog','Каталог')}</strong>
+          {#if mobile.current}
+            <Tip class="btn-icon btn-icon-sm" label={t('Close','Закрыть')} onclick={()=>catalog?.close()}><X size={18}/></Tip>
+          {/if}
+        </div>
+        <input type="search" aria-label={t('Search catalog','Поиск в каталоге')} placeholder={t('Search the world','Поиск по миру')} bind:value={filter} maxlength="120"/>
+        <div class="results">
+          {#each rows as item (item.slug)}
+            <button aria-current={item.slug===page?.slug} onclick={()=>{catalog?.close();if(item.slug!==page?.slug)void goto(resolve(dossier(item.slug)))}}>
+              <span class="identity">{item.frontmatter.name}<small>{item.frontmatter.summary}</small></span>
+            </button>
+          {:else}
+            {#if filter}<p>{t('Nothing found','Ничего не найдено')}</p>{/if}
+          {/each}
+        </div>
+      {/snippet}
+      {#if mobile.current}
+        <dialog id="catalog" bind:this={catalog} aria-label={t('Catalog','Каталог')}>{@render catalogContents()}</dialog>
+      {:else if !fold && !zoom}
+        <nav id="catalog" aria-label={t('Catalog','Каталог')}>{@render catalogContents()}</nav>
+        <Divider {t} controls="catalog" {collapse}/>
+      {/if}
+      {#snippet toolbar()}
+        <Tip data-prev data-portal={manager ? undefined : true} class="btn-icon btn-icon-sm"
+          label={manager?t('Investigation','Расследование'):t('Back to catalog','Назад в каталог')}
+          onclick={()=>manager?goto(resolve(boardPath)):goto(resolve(`campaigns/${id}`))}><ArrowLeft size={18}/></Tip>
+        <Tip class="btn btn-sm tool" data-menu aria-controls={mobile.current||(!fold && !zoom)?'catalog':undefined}
+          label={t('Catalog','Каталог')} aria-expanded={mobile.current?undefined:!fold && !zoom}
+          aria-haspopup={mobile.current?'dialog':undefined}
+          onclick={()=>{
+            if(mobile.current) catalog?.showModal();
+            else if(zoom){zoom=false;fold=false}
+            else fold=!fold;
+          }}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+      {/snippet}
+      {#snippet heading()}
+        {#if mobile.current}<div class="tools">{@render utilities()}</div>{/if}
+      {/snippet}
+      {#snippet intro()}
+        {#if manager}
+          <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text. Board notes use your own access.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться. Заметки доски показаны с вашими правами.')}</p>
+        {/if}
+        {@render searchHits()}
+        {#if page}
+          {#if portrait(nodes.get(page.slug))}{@render avatar(nodes.get(page.slug))}{/if}
+          {#if page.frontmatter.summary && page.frontmatter.summary!==page.content}<p>{page.frontmatter.summary}</p>{/if}
+          {@render tags(page.frontmatter.tags)}
+        {/if}
+      {/snippet}
+      {#snippet after()}
+        {@render relationships()}
+        {#if entries.length}{@render observations()}{/if}
+      {/snippet}
+      <Article edition {toolbar} {heading} {intro} {after} bind:zoom {t} {dossier}
+        page={{...page,body:page.content} as ArticleData} pages={wiki.pages as ArticleData[]} />
+    </div>
   {:else if board && campaign}
     <div class="tools investigation-tools">
       <strong>{campaign.name}</strong>
@@ -388,21 +556,13 @@
         <button class="btn"><Search size={18} aria-hidden="true" />{t('Search','Найти')}</button>
       </form>
     </div>
-    {#if results}
-      <section class="card results" aria-live="polite">
-        <h2>{t('Results','Результаты')} · {results.length}</h2>
-        {#each results as hit,i (i)}
-          <a href={resolve(dossier(hit.slug))}>{hit.title}</a>
-        {/each}
-      </section>
-    {/if}
+    {@render searchHits()}
     {#if page}
-      {#if writable && ['gm','owner'].includes(campaign.role)}
+      {#if writable && manager}
         <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text. Board notes use your own access.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться. Заметки доски показаны с вашими правами.')}</p>
       {/if}
       <article class="dossier">
-        {#snippet title()}
-          {#if page}
+        <div class="plain">
             <header class="identity">
               <div>
                 <small>{t('Dossier','Досье')} · {page.frontmatter.category}</small>
@@ -412,28 +572,9 @@
               </div>
               {@render avatar(nodes.get(page.slug))}
             </header>
-          {/if}
-        {/snippet}
-        {#snippet relationships()}
-          {#if page}
-          {#each page.outgoingLinks ?? [] as link,i (i)}
-            {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
-          {/each}
-          {#each page.frontmatter.relationships ?? [] as link,i (i)}
-            {#if nodes.has(link.target)}<p>{link.label || link.type} → {@render person(link.target)}</p>{/if}
-          {/each}
-          {/if}
-        {/snippet}
-        {#if writable && wiki && Article}
-          <Article {t} {dossier} heading={title} after={relationships}
-            page={{...page,body:page.content} as ArticleData} pages={wiki.pages as ArticleData[]} />
-        {:else}
-          <div class="plain">
-            {@render title()}
             {#if page.content}<p class="text">{page.content}</p>{/if}
             {@render relationships()}
           </div>
-        {/if}
       </article>
     {:else}
       <h1>{t('Investigation','Расследование')}</h1>
@@ -447,16 +588,25 @@
         {/each}
       </div>
     {/if}
-    <h2>{t('Notes and connections','Заметки и связи')} · {entries.length}</h2>
-    <div class="cards observations">
-      {#each entries as entry,i (i)}
-        <article class="card entry" data-color={entry.color}>
-          <strong>{@render person(entry.source)}{#if entry.target} → {@render person(entry.target)}{/if}</strong>
-          <p class="text">{entry.text}</p>
-          {@render tags(entry.tags)}
-          <footer>{entry.updatedBy} · {new Date(entry.updatedAt).toLocaleString(ru ? 'ru' : 'en')}</footer>
-        </article>
-      {/each}
-    </div>
+    {@render observations()}
   {/if}
 </main>
+</div>
+
+<style>
+  main.edition-main {display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;width:100%;padding:0}
+  .edition .brand span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50vw}
+  .edition #reading {inset:48px 12px auto auto;padding:6px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px}
+  .edition #reading .sections {display:grid;gap:0;border-block:1px solid var(--rule)}
+  .edition #reading .sections a {justify-content:flex-start;text-decoration:none;min-height:44px}
+  .edition #reading .sections a:hover {background:var(--tone)}
+  .edition #reading form {gap:4px;margin:.5rem 0}
+  .edition #reading form input {margin:0;flex:1}
+  .edition #reading form button {width:44px}
+  .edition .dossier #catalog .identity {display:block;margin:0;min-width:0}
+  .edition .dossier #catalog small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .edition .dossier dialog#catalog {padding:0;gap:0}
+  .edition .dossier dialog#catalog .results {flex:0 1 auto;padding-bottom:8px}
+  .edition .dossier dialog#catalog .line {flex:none}
+  .edition .dossier :global(.portrait) {width:clamp(48px,10vw,100px);float:right;margin:0 0 .75rem .75rem}
+</style>

@@ -8,6 +8,7 @@
 </script>
 <script lang="ts">
   import '../../style.css';
+  import '../../edition.css';
   let { children } = $props();
 </script>
 

@@ -1,19 +1,19 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { Translate, ArticleData, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
-  import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X} from '@lucide/svelte';
+  import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, Ellipsis, SlidersHorizontal} from '@lucide/svelte';
   import Tip from './Tip.svelte';
   import Divider from './Divider.svelte';
   import Palette from "./Palette.svelte";
   import Settings from './Settings.svelte';
   let settings=$state(false);
   import Article from './Article.svelte';
-  import {tick} from 'svelte';
+  import {tick, type Snippet} from 'svelte';
   import {slugify} from '../../lib/slug.ts';
 
-  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable()}: {
+  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable(), workspace = $bindable(false), viewHref = $bindable(''), utilities}: {
     t: Translate; campaign: Campaign; wiki: Snapshot; api: string; boardPath: BoardPath;
-    dossier: (slug: string) => DossierPath; signal: AbortSignal; denied: () => void; editing?: boolean;
+    dossier: (slug: string) => DossierPath; signal: AbortSignal; denied: () => void; editing?: boolean; workspace?: boolean; viewHref?: string; utilities: Snippet;
   } = $props();
   const manager = $derived(['owner','gm'].includes(campaign.role));
   let snapshot = $state.raw<Snapshot | null>(null);
@@ -45,12 +45,22 @@
 
   let viewport = $state(0);
   let folded = $state(false);
-  const desktop = $derived(viewport >= 900);
+  let zoom = $state(false);
+  let fieldsOpen = $state(false);
+  let editor = $state<HTMLTextAreaElement>();
+  let base = $state.raw<WikiPage>();
+  let actions = $state<HTMLDivElement>();
+  $effect(() => {
+    workspace = Boolean(manager && (reading || draft));
+    viewHref = reading && hasPlayerView(reading.frontmatter) && !unconfirmed(reading.frontmatter)
+      ? dossier(reading.frontmatter.playerId || reading.slug) : '';
+  });
+  const desktop = $derived(viewport > 900);
   let reference = $state.raw<WikiPage | null>(null);
   let lookup = $state<HTMLDialogElement>();
   let consulting = $state(false);
   let audience = $state<HTMLSelectElement>();
-  let toggle = $state<HTMLButtonElement>();
+
   let lastField: HTMLTextAreaElement | HTMLInputElement | null = null;
   let returnScroll = 0;
 
@@ -81,9 +91,10 @@
   }
 
   async function fold() {
-    folded = !folded;
+    if (zoom) {zoom = false; folded = false;}
+    else folded = !folded;
     await tick();
-    if (folded) toggle?.focus();
+    if (folded) document.querySelector<HTMLElement>('[data-wiki-toggle]')?.focus();
     else document.querySelector<HTMLInputElement>('[data-wiki-rail] input')?.focus();
   }
 
@@ -100,6 +111,10 @@
 
   async function read(page: WikiPage) {
     if (saving || draft || !manager) return;
+    if (!reading) {
+      catalogFilter = {query,category};
+      query = category = '';
+    }
     reading = page;
     watching = null;
     watchError = false;
@@ -108,7 +123,7 @@
     const article = document.querySelector('[data-reading]');
     if (article instanceof HTMLElement) {
       article.querySelector<HTMLElement>('[data-wiki-back]')?.focus({preventScroll:true});
-      article.scrollIntoView({block:'nearest'});
+
     }
     await watch('GET');
   }
@@ -166,6 +181,7 @@
     const template = create && page?.path && page.sha ? {path:page.path,sha:page.sha} : null;
     if (create && page && !template) return;
     saved = problem = '';
+    if (!reading) catalogFilter = {query,category};
     reading = null;
     preview = false;
     const fields = page?.frontmatter ?? {name:'', category:'npc', tags:[], aliases:[], keyLinks:[], summary:''};
@@ -177,18 +193,21 @@
       frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
       body:page?.body ?? ''
     };
-    catalogFilter = {query,category};
     query = category = '';
+    fieldsOpen = visibility || create || editTemplate;
+    base = page && !create ? page : {slug:'',body:'',frontmatter:{...draft.frontmatter, name:editTemplate?t('New template','Новый шаблон'):t('New page','Новая страница')}};
     editing = true;
     await tick();
-    (visibility ? audience : nameInput)?.focus();
+    (visibility ? audience : fieldsOpen ? nameInput : editor)?.focus();
   }
 
   async function close() {
+    zoom = folded = false;
+    base = undefined;
     lastField = null;
     consulting = false;
     reference = null;
-    if (draft) ({query,category} = catalogFilter);
+    ({query,category} = catalogFilter);
     draft = null;
     editing = false;
     problem = '';
@@ -205,7 +224,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!manager || !draft || saving || signal.aborted) return;
+    if (!manager || !draft || saving || signal.aborted || ['refresh','uncertain'].includes(problem)) return;
     const {create, slug, sha, frontmatter, body} = draft;
     const key = create ? slug.trim() || slugify(frontmatter.name) : slug;
     if (!key || !frontmatter.name.trim() || !frontmatter.category.trim() || (!create && !sha)) {
@@ -270,8 +289,9 @@
 
 <svelte:window onbeforeunload={guard} bind:innerWidth={viewport} />
 
+{#if !reading && !draft}
 <div class="tools workspace">
-  <div class={{'sr-only': Boolean(draft || reading)}}>
+  <div>
     <small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
     <h1>{campaign.name}</h1>
   </div>
@@ -284,99 +304,30 @@
     <button class="btn" data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
   {/if}
 </div>
+{/if}
 
 {#if manager && settings}
   <Settings {api} {t} {signal} {denied} bind:editing done={()=>settings=false}/>
 {:else if manager && (reading || draft)}
-  <div class="edition-split">
-    {#if desktop && !folded}
-      <aside id="wiki-rail" data-wiki-rail aria-label={t('Catalog','Каталог')}>
+  <div class={['workspace',{fold:folded,zoom}]}>
+    {#if desktop && !folded && !zoom}
+      <nav id="wiki-rail" data-wiki-rail aria-label={t('Catalog','Каталог')}>
         {@render rail()}
-      </aside>
+      </nav>
       <Divider {t} controls="wiki-rail" collapse={fold}/>
     {/if}
-    <div class="wiki-document">
     {#if reading}
-      <article data-reading>
+      <div data-reading>
         {#key reading.slug}
-          <Article {t} page={reading} {pages} {dossier} gm navigate={read} heading={readingHeading}/>
+          <Article {t} page={reading} {pages} {dossier} gm edition bind:zoom navigate={read}
+            subtitle={reading.frontmatter.summary || reading.frontmatter.category} {toolbar} heading={readingHeading} intro={alias}/>
         {/key}
-      </article>
-    {:else if draft}
-  <form id="wiki-editor" class="setup" method="post" onsubmit={save} onfocusin={rememberField}>
-    <div class="edit-actions wide">
-      {@render toggleRail()}
-      <h2>{draft.editTemplate && draft.create ? t('New template','Новый шаблон') : draft.editTemplate ? t('Edit template','Изменить шаблон') : draft.create ? t('New page','Новая страница') : t('Edit page','Редактирование страницы')}</h2>
-      <button data-save disabled={saving || ['refresh','uncertain'].includes(problem)}>{t('Save','Сохранить')}</button>
-      <button type="button" data-cancel disabled={saving} onclick={() => {
-        if (confirm(t('Discard this draft?', 'Удалить этот черновик?'))) close();
-      }}>{t('Cancel','Отмена')}</button>
-      {#if problem}
-        <p role="alert">
-          {#if problem === 'conflict'}
-            {t('This ID exists or the page changed. Copy your draft before reloading.', 'Идентификатор занят или страница изменилась. Скопируйте черновик перед обновлением.')}
-          {:else if problem === 'invalid'}
-            {t('Check the page ID, fields and content size.', 'Проверьте идентификатор, поля и размер страницы.')}
-          {:else if problem === 'refresh'}
-            {t('Saved. Reload to see the latest version.', 'Сохранено. Обновите страницу, чтобы увидеть новую версию.')}
-          {:else}
-            {t('Save not confirmed. Copy the draft and check the latest revision before retrying.', 'Сохранение не подтверждено. Скопируйте черновик и проверьте последнюю версию перед повтором.')}
-          {/if}
-        </p>
-      {/if}
-    </div>
-    <div class="wide revision">
-      {#if (stale && !draft.create) || ['refresh','uncertain','conflict'].includes(problem)}
-        {t('Current visibility unconfirmed','Текущая видимость не подтверждена')}
-      {:else}
-        {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
-      {/if}
-      {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
-    </div>
-    <label>{t('Name','Название')}
-      <input required name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
-    </label>
-    {#if !draft.editTemplate}
-    <label>{t('Page ID','Идентификатор страницы')}
-      <input name="slug" placeholder={slugify(draft.frontmatter.name || '') || t('From name','Из названия')} bind:value={draft.slug} readonly={!draft.create} disabled={saving}>
-    </label>
-    {/if}
-    <label>{t('Category','Категория')}
-      <input name="category" required list="categories" bind:value={draft.frontmatter.category} disabled={saving}>
-      <datalist id="categories">
-        {#each new Set(['npc','character','location','faction','item','lore','event',...categories]) as option (option)}
-          <option value={option}></option>
-        {/each}
-      </datalist>
-    </label>
-    <label class="wide">{t('Summary','Краткое описание')}
-      <input name="summary" bind:value={draft.frontmatter.summary} disabled={saving}>
-    </label>
-    {#if !draft.create && !draft.editTemplate}
-      <label>{t('Audience','Видимость')}
-        <select bind:this={audience} name="visibility" bind:value={draft.frontmatter.visibility} disabled={saving}>
-          <option value="gm">{t('GM only','Только мастер')}</option>
-          <option value="players">{t('Players after approval','Игроки после одобрения')}</option>
-        </select>
-      </label>
-      <label>{t('Player alias','Псевдоним для игроков')}
-        <input name="playerName" maxlength="180" bind:value={draft.frontmatter.playerName} disabled={saving}>
-      </label>
-      {#if draft.frontmatter.playerName?.trim()}
-        <label class="wide">{t('Description for players','Описание для игроков')}
-          <textarea name="playerDescription" rows="3" maxlength="2000" bind:value={draft.frontmatter.playerDescription} disabled={saving}></textarea>
-        </label>
-      {/if}
-      <label><input type="checkbox" name="hidePortrait" bind:checked={draft.frontmatter.hidePortraitFromPlayers} disabled={saving}>
-        {t('Hide portrait from players','Скрыть портрет от игроков')}
-      </label>
-    {/if}
-    <label class="wide">Markdown
-      <textarea name="body" rows="14" bind:value={draft.body} disabled={saving}></textarea>
-    </label>
-    <button type="button" data-preview aria-expanded={preview} onclick={() => preview=!preview}>{t('GM preview','Предпросмотр мастера')}</button>
-    {#if preview}<div class="wide"><Article {t} page={draft as ArticleData} {pages} {dossier} gm /></div>{/if}
-  </form>
+      </div>
+    {:else if draft && base}
+      <form id="wiki-editor" method="post" onsubmit={save} onfocusin={rememberField}>
+        <Article {t} page={base} {pages} {dossier} gm edition bind:zoom navigate={consult}
+          subtitle={base.frontmatter.summary || base.frontmatter.category} {toolbar} heading={editingHeading} editor={writing}/>
+      </form>
   <dialog bind:this={lookup} aria-label={t('GM reference','Справка мастера')} onclose={finishLookup}>
     <div class="tools reference-actions">
       {#if reference}
@@ -394,7 +345,6 @@
     {/if}
   </dialog>
     {/if}
-    </div>
   </div>
 {:else}
   {#if saved}<p role="status">{t('Saved','Сохранено')} · {saved}</p>{/if}
@@ -440,59 +390,163 @@
   </div>
 {/if}
 
-{#snippet toggleRail()}
-  {#if desktop}
-    <button type="button" data-wiki-toggle bind:this={toggle} aria-expanded={!folded}
-      aria-label={folded ? t('Open catalog','Развернуть каталог') : t('Collapse catalog','Свернуть каталог')}
-      onclick={fold}><PanelLeft size={18}/></button>
-  {:else if draft}
-    <button type="button" data-wiki-reference onclick={()=>consult(null)}><BookOpen size={18}/>{t('Reference','Справка')}</button>
+{#snippet toolbar()}
+  {#if reading}
+    <Tip type="button" data-prev data-wiki-back label={t('All pages','Все страницы')} class="btn-icon btn-icon-sm" disabled={saving}
+      onclick={() => {reading = null;close();}}><ArrowLeft size={18}/></Tip>
   {/if}
+  {#if desktop}
+    <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-toggle aria-expanded={!folded && !zoom}
+      label={folded || zoom ? t('Open catalog','Развернуть каталог') : t('Collapse catalog','Свернуть каталог')}
+      onclick={fold}><PanelLeft size={18}/></Tip>
+  {:else if draft}
+    <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-reference label={t('Reference','Справка')} onclick={()=>consult(null)}><PanelLeft size={18}/></Tip>
+  {:else}
+    <Tip type="button" class="btn btn-sm tool" data-menu label={t('Catalog','Каталог')} onclick={()=>{reading=null;close()}}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+  {/if}
+{/snippet}
+
+{#snippet statusLabel(f:Fields)}
+  <div class="label">{t('GM','Мастер')} <span> / &nbsp; {unconfirmed(f) ? t('Unconfirmed','Не подтверждено') : hasPlayerView(f) ? t('Published','Открыто') : t('Hidden','Скрыто')}</span></div>
 {/snippet}
 
 {#snippet readingHeading()}
   {#if reading}
-    <div class="tools reading-actions">
-      <Tip data-wiki-back label={t('All pages','Все страницы')} disabled={saving} onclick={() => {reading = null;close();}}><ArrowLeft size={18}/><span class="touch-label">{t('All pages','Все страницы')}</span></Tip>
-      {@render toggleRail()}
-      {@render publication(reading)}
-      <Tip disabled={saving} data-edit label={t('Edit','Изменить')} onclick={() => open(reading,false)}><Pencil size={18}/><span class="touch-label">{t('Edit','Изменить')}</span></Tip>
-      <button data-watch disabled={saving || watching===null} onclick={() => watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
-      <button disabled={saving || problem==='delete'} data-delete onclick={remove}>{t('Delete','Удалить')}</button>
+    {@render statusLabel(reading.frontmatter)}
+    <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/><span class="touch">{t('Edit','Править')}</span></Tip>
+    <Tip class="btn btn-sm tool" label={t('Page actions','Действия со страницей')} data-actions popovertarget="page-actions"><Ellipsis size={18}/></Tip>
+    <div id="page-actions" class="preferences" popover="auto" bind:this={actions}>
+      <button class="btn" data-watch disabled={saving || watching===null} onclick={()=>watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
+      <button class="btn" disabled={saving} onclick={()=>open(reading,false,false,true)}>{t('Page properties','Свойства страницы')}</button>
+      <button class="btn" disabled={saving || problem==='delete'} data-delete onclick={()=>{actions?.hidePopover();remove()}}>{t('Delete','Удалить')}</button>
+      <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
     </div>
-    <small>{reading.frontmatter.category}</small>
-    <h2>{reading.frontmatter.name}</h2>
-    {#if watchError}<p role="alert">{t('Watch unavailable.','Подписка недоступна.')}</p>{/if}
-    {#if problem==='delete'}<p role="alert">{t('Check the current revision before retrying deletion.','Проверьте актуальную версию страницы перед повторным удалением.')}</p>{/if}
+    {#if !desktop}<div class="tools">{@render utilities()}</div>{/if}
+  {/if}
+{/snippet}
+
+{#snippet alias()}
+  {#if watchError}<p role="alert">{t('Watch unavailable.','Подписка недоступна.')}</p>{/if}
+  {#if problem==='delete'}<p role="alert">{t('Check the current revision before retrying deletion.','Проверьте актуальную версию страницы перед повторным удалением.')}</p>{/if}
+  {#if reading?.frontmatter.playerName}
+    <div class="alias"><Eye size={16}/>{unconfirmed(reading.frontmatter)?t('Unconfirmed','Не подтверждено'):hasPlayerView(reading.frontmatter)?t('For players','Для игроков'):t('On publication','При публикации')} · {reading.frontmatter.playerName}</div>
+    {#if reading.frontmatter.playerDescription}<p>{reading.frontmatter.playerDescription}</p>{/if}
+    <h3>{t('GM records','Записи мастера')}</h3>
+  {/if}
+{/snippet}
+
+{#snippet editingHeading()}
+  {#if draft}
+    {@render statusLabel(draft.previous.name ? draft.previous as Fields : draft.frontmatter)}
+    <Tip type="button" data-fields class="btn btn-sm tool" label={t('Page properties and audience','Свойства и видимость')} aria-expanded={fieldsOpen} onclick={()=>fieldsOpen=!fieldsOpen}><SlidersHorizontal size={18}/></Tip>
+    <button type="button" class="btn btn-sm" data-cancel disabled={saving} onclick={()=>{
+      if(confirm(t('Discard this draft?', 'Удалить этот черновик?')))close();
+    }}>{t('Cancel','Отмена')}</button>
+    <button type="submit" class="btn btn-sm mainbtn" data-save aria-busy={saving} disabled={saving || ['refresh','uncertain'].includes(problem)}>{saving?t('Saving…','Сохранение…'):t('Save','Сохранить')}</button>
+    {#if !desktop}<div class="tools">{@render utilities()}</div>{/if}
+  {/if}
+{/snippet}
+
+{#snippet writing()}
+  {#if draft}
+    <div class="editing">
+      {#if problem}
+        <p role="alert">
+          {#if problem === 'conflict'}
+            {t('This ID exists or the page changed. Copy your draft before reloading.', 'Идентификатор занят или страница изменилась. Скопируйте черновик перед обновлением.')}
+          {:else if problem === 'invalid'}
+            {t('Check the page ID, fields and content size.', 'Проверьте идентификатор, поля и размер страницы.')}
+          {:else if problem === 'refresh'}
+            {t('Saved. Reload to see the latest version.', 'Сохранено. Обновите страницу, чтобы увидеть новую версию.')}
+          {:else}
+            {t('Save not confirmed. Copy the draft and check the latest revision before retrying.', 'Сохранение не подтверждено. Скопируйте черновик и проверьте последнюю версию перед повтором.')}
+          {/if}
+        </p>
+      {/if}
+      <div class="metadata" hidden={!fieldsOpen}>
+    <div class="wide revision">
+      {#if (stale && !draft.create) || ['refresh','uncertain','conflict'].includes(problem)}
+        {t('Current visibility unconfirmed','Текущая видимость не подтверждена')}
+      {:else}
+        {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
+      {/if}
+      {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
+    </div>
+    <label>{t('Name','Название')}
+      <input required oninvalid={()=>fieldsOpen=true} name="name" bind:this={nameInput} bind:value={draft.frontmatter.name} disabled={saving}>
+    </label>
+    {#if !draft.editTemplate}
+    <label>{t('Page ID','Идентификатор страницы')}
+      <input name="slug" placeholder={slugify(draft.frontmatter.name || '') || t('From name','Из названия')} bind:value={draft.slug} readonly={!draft.create} disabled={saving}>
+    </label>
+    {/if}
+    <label>{t('Category','Категория')}
+      <input name="category" oninvalid={()=>fieldsOpen=true} required list="categories" bind:value={draft.frontmatter.category} disabled={saving}>
+      <datalist id="categories">
+        {#each new Set(['npc','character','location','faction','item','lore','event',...categories]) as option (option)}
+          <option value={option}></option>
+        {/each}
+      </datalist>
+    </label>
+    <label class="wide">{t('Summary','Краткое описание')}
+      <input name="summary" bind:value={draft.frontmatter.summary} disabled={saving}>
+    </label>
+    {#if !draft.create && !draft.editTemplate}
+      <label>{t('Audience','Видимость')}
+        <select bind:this={audience} name="visibility" bind:value={draft.frontmatter.visibility} disabled={saving}>
+          <option value="gm">{t('GM only','Только мастер')}</option>
+          <option value="players">{t('Players after approval','Игроки после одобрения')}</option>
+        </select>
+      </label>
+      <label>{t('Player alias','Псевдоним для игроков')}
+        <input name="playerName" maxlength="180" bind:value={draft.frontmatter.playerName} disabled={saving}>
+      </label>
+      {#if draft.frontmatter.playerName?.trim()}
+        <label class="wide">{t('Description for players','Описание для игроков')}
+          <textarea name="playerDescription" rows="3" maxlength="2000" bind:value={draft.frontmatter.playerDescription} disabled={saving}></textarea>
+        </label>
+      {/if}
+      <label><input type="checkbox" name="hidePortrait" bind:checked={draft.frontmatter.hidePortraitFromPlayers} disabled={saving}>
+        {t('Hide portrait from players','Скрыть портрет от игроков')}
+      </label>
+    {/if}
+      </div>
+      <strong>
+        {#if !unconfirmed(draft.frontmatter) && draft.frontmatter.visibility !== 'players'}
+          <LockKeyhole size={16}/> {t('GM only','Только мастер')}
+        {:else}
+          <FileText size={16}/> {t('Source · check audience','Исходный текст · проверьте видимость')}
+        {/if}
+        <span class="length">{draft.body.length} {t('chars','зн.')}</span>
+      </strong>
+      <textarea aria-label="Markdown" name="body" bind:this={editor} readonly={saving} bind:value={draft.body} hidden={preview}></textarea>
+      {#if preview}<div class="preview"><Article {t} page={draft as ArticleData} {pages} {dossier} gm navigate={consult}/></div>{/if}
+      <button class="btn btn-sm draft-preview" type="button" data-preview aria-expanded={preview} onclick={()=>preview=!preview}>{preview?t('Return to draft','К черновику'):t('Draft · GM preview','Черновик · Предпросмотр мастера')}</button>
+    </div>
   {/if}
 {/snippet}
 
 {#snippet eye(page: WikiPage)}
   <!-- Only the server can project a proposed publication. Review in the revision-bound editor. -->
   {#if !unconfirmed(page.frontmatter)}
-  <Tip data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
+  <Tip class={reading ? "btn-icon btn-icon-sm eye" : ""} data-muted={!hasPlayerView(page.frontmatter)} data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
     disabled={saving || !page.sha} onclick={() => open(page,false,false,true)}>
     {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
-    <span class="touch-label">{t('Visibility','Видимость')}</span>
+    {#if !reading}<span class="touch-label">{t('Visibility','Видимость')}</span>{/if}
   </Tip>
   {/if}
 {/snippet}
 
 {#snippet rail()}
-  <h2 aria-live="polite">{t('Catalog','Каталог')} · {matches.length}</h2>
-  <input data-rail-search type="search" bind:value={query}
-    aria-label={t('Search','Поиск')} placeholder={t('Search','Поиск')} maxlength="120">
-  <select aria-label={t('Category','Категория')} bind:value={category}>
-    <option value="">{t('All categories','Все категории')}</option>
-    {#each categories as value (value)}<option {value}>{value}</option>{/each}
-  </select>
-  <div class="rail-list">
+  <div class="line"><span class="catalog-title">{t('Catalog','Каталог')}</span><span>{matches.length}</span></div>
+  <input data-rail-search type="search" bind:value={query} aria-label={t('Search catalog','Поиск в каталоге')}
+    placeholder={t('Search by name or role','Поиск по имени или роли')} maxlength="120">
+  <div class="results">
     {#each matches as page (page.slug)}
-      <div class="rail-row">
-        <button disabled={saving} aria-current={page.slug === (reading?.slug ?? draft?.slug) ? 'page' : undefined}
+      <div class="entry rail-row">
+        <button type="button" data-id={page.slug} disabled={saving} aria-current={page.slug === (reading?.slug ?? draft?.slug)}
           onclick={() => draft ? consult(page) : read(page)}>
-          <span>{page.frontmatter.name}</span>
-          <span>{page.frontmatter.summary || page.frontmatter.category}</span>
+          <span class="identity">{page.frontmatter.name}<small>{page.frontmatter.summary || page.frontmatter.category}</small></span>
         </button>
         {#if !draft}{@render eye(page)}{/if}
       </div>
@@ -525,24 +579,23 @@
 <style>
   .touch-label {display:none}
   @media(pointer:coarse), (max-width:640px) {
-    .directory .touch-label, .reading-actions .touch-label {display:inline;margin-left:.3rem;font-size:.875rem}
+    .directory .touch-label {display:inline;margin-left:.3rem;font-size:.875rem}
   }
-  .wiki-document {min-width:0}
-  [data-wiki-rail] {
-    position:sticky;top:4rem;align-self:start;max-height:calc(100dvh - 5rem);
-    overflow:auto;overscroll-behavior:contain;padding:.5rem;min-width:0;
-    scrollbar-gutter:stable
-  }
-  [data-wiki-rail] h2, dialog h2 {margin:0 0 .65rem;font-size:1.05rem}
-  [data-rail-search], [data-rail-search] + select {width:100%;min-width:0;margin-bottom:.45rem;padding:.45rem .6rem}
-  .rail-row {display:flex;gap:.15rem;align-items:center;border-bottom:1px solid var(--line)}
-  .rail-row > button:first-child {
-    flex:1;min-width:0;text-align:left;display:grid;grid-template-columns:minmax(0,1fr);
-    border:none;background:transparent;gap:.1rem;padding:.4rem .55rem;line-height:1.35;
-    font-weight:600;font-size:.95rem
-  }
-  .rail-row > button:first-child:is([aria-current],:hover) {color:var(--accent);background:var(--wash)}
-  .rail-row span:last-child {font-size:.825rem;color:var(--muted);font-weight:400;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+
+  [data-reading] {min-width:0;min-height:0;display:flex;flex:1}
+  #wiki-editor {display:flex;align-items:stretch;min-width:0;min-height:0;flex:1}
+  .editing .metadata:not([hidden]) {display:flex;flex-wrap:wrap;gap:.5rem .85rem;flex:0 1 auto;max-height:48dvh;overflow:auto;padding:.35rem}
+  .metadata label {flex:1 1 15rem}
+  .metadata .wide {flex-basis:100%}
+  .metadata textarea {border:1px solid var(--rule);padding:.45rem;min-height:5rem;font:inherit}
+  .editing textarea[name=body] {min-height:5rem;width:100%}
+  .editing {overflow:auto}
+  .editing .preview {overflow:auto;flex:1;min-height:6rem}
+  .editing .draft-preview {align-self:flex-start;font-size:.85rem;color:var(--a)}
+  .editing [role=alert] {color:var(--warn);font-size:14px}
+  dialog h2 {margin:0 0 .5rem}
+  .results .identity small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .results .identity {min-width:0}
   dialog {
     width:min(calc(100% - 1.5rem),calc(var(--measure) + 2rem));max-height:85dvh;
     background:var(--card);color:var(--ink);border:1px solid var(--line);
@@ -550,24 +603,20 @@
   }
   dialog::backdrop {background:rgb(0 0 0 / .45)}
   .reference-actions {position:sticky;top:-1rem;background:var(--card);z-index:2;padding-block:.4rem}
-  .reference-actions button, [data-wiki-reference] {display:inline-flex;align-items:center;gap:.3rem}
+  .reference-actions button {display:inline-flex;align-items:center;gap:.3rem}
   .reference-actions button:last-child {margin-left:auto}
-  .reading-actions {justify-content:flex-start;gap:.25rem;flex-wrap:wrap}
-  .reading-actions button, [data-wiki-toggle], .wiki-document :global([data-wiki-back]),
-  .edition-split :global([data-edit]), .directory :global([data-edit]),
-  .directory :global([data-read]), .rail-row :global(button[data-visibility]), .directory :global(button[data-visibility]) {
+  .directory :global([data-edit]),
+  .directory :global([data-read]), .directory :global(button[data-visibility]) {
     border:0;display:inline-flex;justify-content:center;align-items:center;
     padding:.45rem;background:transparent;color:inherit
   }
-  .edition-split :global(button:hover:not(:disabled)), .directory :global(button:hover:not(:disabled)) {
+  .directory :global(button:hover:not(:disabled)) {
     background:var(--wash);color:var(--accent)
   }
   [data-player-view] {min-height:44px;color:var(--accent);background:var(--wash)}
   .wide {flex:1 1 100%;min-width:0}
-  textarea {width:100%;min-width:0;resize:vertical;color:inherit;background:var(--paper);font:1rem/1.6 monospace;padding:.75rem;border:1px solid var(--line);border-radius:6px}
   summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
   [data-new-page] {background:var(--accent);color:var(--paper)}
-  .edit-actions [role=alert] {flex-basis:100%;margin:0;font-size:.875rem}
   @media(min-width:70rem) {
     .directory .campaign > div:first-child {display:grid;grid-template-columns:8.5rem minmax(0,1fr) minmax(0,1.5fr) minmax(0,.65fr)}
     .directory .tags {grid-column:4;justify-content:end}
@@ -583,10 +632,8 @@
     }
     .directory .campaign .touch-label {margin:0;font-size:.8125rem}
   }
-  [data-reading] h2 {font-size:clamp(1.5rem,2.4vw,2rem);margin-block:.4em}
-  .reading-actions [data-delete] {margin-inline-start:auto}
-  .workspace > div {margin-right:auto}
-  .workspace h1, .filters h2, .edit-actions h2 {margin:0}
+  .tools.workspace > div {margin-right:auto}
+  .tools.workspace h1, .filters h2 {margin:0}
   .filters {padding:.5rem .75rem;align-items:center}
   .filters label {grid-template-columns:auto minmax(0,1fr);align-items:center}
   .filters label:first-of-type {flex-grow:3}
@@ -599,21 +646,13 @@
   .directory p {flex:2 1 16rem;margin:0;color:var(--muted);font-size:.9rem}
   .directory .tags {margin:0}
   .directory .campaign:focus-within, .directory .campaign:hover {border-inline-start-color:var(--accent);background:var(--paper)}
-  .edit-actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;background:var(--card);border-bottom:1px solid var(--line);padding-block:.5rem;position:sticky;top:0;z-index:3}
-  .edit-actions h2 {margin-right:auto}
-  .edit-actions button {width:auto}
-  .edit-actions [data-wiki-reference] {flex:0 1 auto}
   .revision {display:flex;gap:.25rem 1rem;flex-wrap:wrap;align-items:center;font-size:.9rem}
   .revision footer {margin:0;min-width:0}
-  #wiki-editor {margin-inline:auto;width:min(100%,calc(var(--measure) + 8rem));padding:.25rem 1rem 1rem;gap:.6rem 1rem}
   #wiki-editor label {gap:.25rem}
   @media(max-width:640px) {
     .directory .campaign {gap:.375rem;padding:.45rem}
     .directory .campaign > div {flex-basis:100%}
     .directory > .campaign > div small {flex-basis:auto}
     .filters h2 {width:100%}
-    .edit-actions h2 {order:-1;width:100%;font-size:1.1rem}
-    .edit-actions button {flex:1;padding-inline:.5rem}
-    #wiki-editor {padding-inline:.65rem}
   }
 </style>
