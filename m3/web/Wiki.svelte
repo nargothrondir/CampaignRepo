@@ -47,10 +47,19 @@
   let reference = $state.raw<WikiPage | null>(null);
   let lookup = $state<HTMLDialogElement>();
   let consulting = $state(false);
-  let audience: HTMLSelectElement;
-  let toggle: HTMLButtonElement;
+  let audience = $state<HTMLSelectElement>();
+  let toggle = $state<HTMLButtonElement>();
   let lastField: HTMLTextAreaElement | HTMLInputElement | null = null;
   let returnScroll = 0;
+
+  function hasPlayerView(f: Fields) {
+    return f.visibility === 'players' && f.approvalStatus === 'approved' && Boolean(f.playerId || !f.playerName);
+  }
+
+  function visibilityLabel(f: Fields) {
+    return (hasPlayerView(f) ? t('Published','Опубликовано') : t('Unpublished','Не опубликовано')) +
+      ' · ' + t('Review visibility','Проверить видимость');
+  }
 
   function rememberField(event: FocusEvent) {
     const field = event.target;
@@ -248,7 +257,7 @@
 <svelte:window onbeforeunload={guard} bind:innerWidth={viewport} />
 
 <div class="tools workspace">
-  <div class:sr-only={draft !== null || reading !== null}>
+  <div class={{'sr-only': Boolean(draft || reading)}}>
     <small>{campaign.gameType} · {manager ? t('GM workspace','Рабочая область мастера') : t('Player portal','Портал игрока')}</small>
     <h1>{campaign.name}</h1>
   </div>
@@ -445,13 +454,10 @@
 {/snippet}
 
 {#snippet eye(page: WikiPage)}
-  {@const shared = page.frontmatter.visibility === 'players' && page.frontmatter.approvalStatus === 'approved'}
-  {@const state = shared ? t('Published','Опубликовано') : t('Unpublished','Не опубликовано')}
-  {@const action = t('Review visibility','Проверить видимость')}
   <!-- Only the server can project a proposed publication. Review in the revision-bound editor. -->
-  <Tip data-visibility label={state+' · '+action+' · '+page.frontmatter.name} description={state+' · '+action}
+  <Tip data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
     disabled={saving || !page.sha} onclick={() => open(page,false,false,true)}>
-    {#if shared}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
+    {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
     <span class="touch-label">{t('Visibility','Видимость')}</span>
   </Tip>
 {/snippet}
@@ -481,7 +487,7 @@
 {/snippet}
 
 {#snippet publication({frontmatter: f, slug}: WikiPage)}
-  {#if f.visibility === 'players' && f.approvalStatus === 'approved' && (f.playerId || !f.playerName)}
+  {#if hasPlayerView(f)}
     <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || slug))}
       aria-label={t('Player view','Вид игрока')+' · '+f.name}>{t('Player view','Вид игрока')}</a>
   {:else}

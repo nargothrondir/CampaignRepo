@@ -41,7 +41,7 @@
   return ()=>{window.removeEventListener('resize',fit);split.destroy(true);parent.style.removeProperty('grid-template-columns')};
  });
 </script>
-<div class={['divider',{right}]} bind:this={gutter} role="separator" aria-controls={controls} aria-orientation="vertical" tabindex="0"
+<div class={['divider',{right}]} bind:this={gutter} role="slider" aria-controls={controls} aria-orientation="horizontal" tabindex="0"
  aria-label={right?t('Reference width','Ширина связей'):t('Catalog width','Ширина каталога')}
  aria-valuemin={min} aria-valuemax={ceiling} aria-valuenow={width} aria-valuetext={width+' px'}
  aria-describedby={controls+'-help'} onkeydown={keys}></div>
