@@ -75,7 +75,7 @@
     return f.visibility === 'players' && f.approvalStatus === 'approved' && Boolean(f.playerId || !f.playerName);
   }
 
-  function unconfirmed(f: Fields) {
+  function unconfirmed(f: Partial<Fields>) {
     return stale || (f.visibility === 'players' && f.approvalStatus === 'approved' && Boolean(f.playerName && !f.playerId));
   }
 
@@ -470,7 +470,7 @@
       {#if (stale && !draft.create) || ['refresh','uncertain','conflict'].includes(problem)}
         {t('Current visibility unconfirmed','Текущая видимость не подтверждена')}
       {:else}
-        {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
+        {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only after saving','После сохранения только для мастера')}
       {/if}
       {#if draft.sha}<footer>{t('Revision','Версия')} · {draft.sha}</footer>{/if}
     </div>
@@ -513,8 +513,14 @@
       </label>
     {/if}
       </div>
-      <strong>
-        {#if !unconfirmed(draft.frontmatter) && draft.frontmatter.visibility !== 'players'}
+      <strong data-audience-status>
+        {#if !draft.create && unconfirmed(draft.previous)}
+          <FileText size={16}/> {t('Visibility unconfirmed','Видимость не подтверждена')}
+        {:else if draft.previous.visibility === 'players' && draft.frontmatter.visibility === 'gm'}
+          <Eye size={16}/> {draft.previous.approvalStatus === 'approved'
+            ? t('Published · hidden only after saving','Опубликовано · скроется после сохранения')
+            : t('GM only after saving','Только мастер после сохранения')}
+        {:else if draft.frontmatter.visibility === 'gm'}
           <LockKeyhole size={16}/> {t('GM only','Только мастер')}
         {:else}
           <FileText size={16}/> {t('Source · check audience','Текст · проверьте видимость')}

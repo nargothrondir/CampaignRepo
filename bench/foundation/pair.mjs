@@ -123,6 +123,17 @@ async function exercise(reference,role,mobile,mode){
       await capture('edit');
       if(!reference){
         await expect(page.locator('[data-save]')).toBeDisabled();
+        const settings=page.locator('[data-fields]');
+        const audience=page.locator('select[name=visibility]');
+        await hit(settings);
+        await audience.selectOption('gm');
+        await hit(settings);
+        await expect(page.locator('[data-audience-status]')).toContainText('Опубликовано · скроется после сохранения');
+        await expect(page.locator('[data-save]')).toBeEnabled();
+        await hit(settings);
+        await audience.selectOption('players');
+        await hit(settings);
+        await expect(page.locator('[data-save]')).toBeDisabled();
         const text=await field.inputValue();
         await field.fill(text+' unsaved');
         await hit(page.locator('[data-all]'));
