@@ -26,7 +26,7 @@
  let readerHeight=$state(0),articleHeight=$state(0);
  async function visit(name:string){
   panel=false;
-  if(page.name!==name||!detail){
+  if(page.name!==name||!(back?trail.current.reading:trail.current.detail)){
    await trail.go(back?{...trail.current,preview:name,reading:true}:{slot:pages.findIndex(p=>p.name===name),detail:true});
   }
   detail=true;

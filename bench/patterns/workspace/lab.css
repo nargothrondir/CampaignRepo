@@ -224,7 +224,7 @@ main{flex:1}
 }
 
 .lab .preferences{
- position:fixed;inset:48px 12px auto auto;margin:0;padding:6px;min-width:214px;
+ position:fixed;inset:48px 12px auto auto;margin:0;padding:6px;width:min(232px,calc(100vw - 24px));
  color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:10px;
  box-shadow:0 8px 28px #08132520;font:500 14px/20px var(--ui)
 }

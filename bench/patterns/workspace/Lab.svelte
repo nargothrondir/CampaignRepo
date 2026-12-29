@@ -68,7 +68,7 @@
   // Re-enable the trigger before the native dialog restores focus.
   await tick();
   confirmBox.close();
-  toaster.success({title:(shown[target]?'Открыто · ':'Скрыто · ')+candidate.name});
+  toaster.success({title:candidate.name+(shown[target]?' · Открыт игрокам':' · Скрыт от игроков')});
  }
  function collapse(){
   fold=true;document.querySelector<HTMLButtonElement>('[data-menu]')?.focus();
@@ -127,7 +127,7 @@
   }
  }
  function visit(slot:number){
-  if(id===slot&&detail)return;
+  if(id===slot&&trail.current.detail){detail=true;return}
   void trail.go({slot,detail:true});
  }
  async function save(){
