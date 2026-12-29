@@ -1,6 +1,7 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
- import {Box} from '@lucide/svelte';
+ import Tip from './Tip.svelte';
+ import {Box,ScanEye} from '@lucide/svelte';
  import Divider from './Divider.svelte';
  import Heading,{Trail} from './Heading.svelte';
  import Context from './Context.svelte';
@@ -43,13 +44,16 @@
 </script>
 <svelte:window bind:innerWidth={viewport} onkeydown={e=>{if(e.key==='Escape'&&!document.querySelector(':popover-open')&&side)close()}}/>
 <div class={['lab','paper','world',{dark:appearance.dark,detail,fold,zoom,side}]} data-theme="cerberus" data-scale={scale}>
+ {#snippet utilities()}
+   {#if back}<Tip class="btn btn-sm tool" data-leave label={back.label} onclick={back.action}><ScanEye size={18}/><span class="touch">{back.label}</span></Tip>{/if}
+   <Type {appearance} bind:scale/>
+  {/snippet}
+ {#if viewport>900||!detail}
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span>/ &nbsp; Северный прилив</span></AppBar.Headline>
-  <AppBar.Trail class="tools">
-   {#if back}<button class="btn btn-sm" data-leave onclick={back.action}>{back.label}</button>{/if}
-   <Type {appearance} bind:scale/>
-  </AppBar.Trail>
+  <AppBar.Trail class="tools">{@render utilities()}</AppBar.Trail>
  </AppBar.Toolbar></AppBar>
+ {/if}
  <div class="workspace">
  <nav id="catalog" aria-label="Персонажи">
   <div class="line"><strong>Персонажи</strong></div>
@@ -64,7 +68,9 @@
  <div class="desk">
  <main>
   {#if page}
-   <Heading canBack={trail.canBack} name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail></Heading>
+   <Heading canBack={trail.canBack} name={page.name} {items} active={panel} {open} {close} bind:fold bind:zoom bind:detail>
+    {#if viewport<=900&&detail}<div class="tools">{@render utilities()}</div>{/if}
+   </Heading>
    <!-- svelte-ignore a11y_no_noninteractive_tabindex (A scrollable region without links needs a tab stop for keyboard scrolling, WCAG 2.1.1.) -->
    <div class="reader" role="region" aria-label={page.name} bind:clientHeight={readerHeight} tabindex={articleHeight>readerHeight?0:-1}>
     <article bind:clientHeight={articleHeight}>

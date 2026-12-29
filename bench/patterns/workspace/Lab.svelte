@@ -143,16 +143,19 @@
 <svelte:window onresize={resize} onkeydown={e=>{if(e.key==='Escape'&&!document.querySelector(':popover-open')&&side&&!confirmBox.open)close()}} onbeforeunload={e=>{if(dirty)e.preventDefault()}}/>
 
 {#if player}
- <Player pages={world} {trail} {appearance} bind:scale back={{label:'К мастеру',action:toggle}}/>
+ <Player pages={world} {trail} {appearance} bind:scale back={{label:'Глазами мастера',action:toggle}}/>
 {:else}
 <div data-scale={scale} class={['lab','paper',{dark:appearance.dark,fold,zoom,detail,side,player}]} data-theme="cerberus">
- <AppBar class="banner"><AppBar.Toolbar class="bar">
-  <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
-  <AppBar.Trail class="tools">
+ {#snippet utilities()}
     <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={editing>=0||unknown>=0} onclick={toggle}><ScanEye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
     <Type {appearance} bind:scale/>
-  </AppBar.Trail>
+  {/snippet}
+ {#if viewport>900||!detail}
+ <AppBar class="banner"><AppBar.Toolbar class="bar">
+  <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
+  <AppBar.Trail class="tools">{@render utilities()}</AppBar.Trail>
  </AppBar.Toolbar></AppBar>
+ {/if}
  <div class="workspace">
   <nav id="catalog" aria-label="Каталог">
    <div class="line"><span class="catalog-title">Персонажи</span><span>{rows.length}</span></div>
@@ -187,6 +190,7 @@
      <small role="status">{msg}</small>
      <Tip data-edit class="btn btn-sm tool" disabled={unknown===id} label="Править заметки" onclick={start}><Pencil size={18}/><span class="touch">Править</span></Tip>
     {/if}
+    {#if viewport<=900&&detail}<div class="tools">{@render utilities()}</div>{/if}
    </Heading>
    {#if editing>=0}
     <label class="editing" hidden={!edit}><strong><LockKeyhole size={16}/> Только мастер · Заметки <span class="length">{draft.length} зн.</span></strong>

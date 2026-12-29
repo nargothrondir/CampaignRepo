@@ -75,6 +75,18 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    if(await first.count())assert.ok((await first.boundingBox()).x<(await el('[data-theme-mode]').boundingBox()).x);
    assert.ok((await el('[data-theme-mode]').boundingBox()).x<(await el('[data-more]').boundingBox()).x);
   }
+  async function singleRow(){
+   if(!mobile)return;
+   await expect(el('.banner')).toHaveCount(0);
+   const layout=await el('.actions').evaluate(n=>Array.from(n.querySelectorAll('button')).filter(b=>b.offsetWidth).map(b=>{
+    const r=b.getBoundingClientRect();return [r.left,r.right,r.top+r.height/2,r.height];
+   }));
+   assert.ok(layout.length>=3&&layout.every(([x,end,y,h],i)=>x>=0&&end<=390&&h>=44&&Math.abs(y-layout[0][2])<1&&(!i||x>=layout[i-1][1])),JSON.stringify(layout));
+   if(await el('[data-save]').count())return;
+   await toolsOrder();
+   const toggle=el('[data-view],[data-leave]');
+   if(await toggle.count())await expect(toggle.locator('svg')).toBeVisible();
+  }
   async function setWidth(){
    const divider=el('.divider:not(.right)');
    await divider.press('End');
@@ -202,7 +214,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    const r=document.querySelector(selector).getBoundingClientRect();return [r.left,r.top];
   }));
   const gm=await measure();
-  await centered();await check('read');
+  await centered();await singleRow();await check('read');
   if(!mobile){
    await hit('[data-all]');
    const right=el('.divider.right'),b=await right.boundingBox();
@@ -292,7 +304,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await save.hover();await expect.poll(color).not.toBe(normal);
    await page.mouse.move(0,0);
   }
-  await check('draft');
+  await singleRow();await check('draft');
   await page.goBack();await expect(el('h1')).toHaveText('Элиас Ренн');
   await expect(el('[data-resume]')).toBeVisible();await expect(ta).not.toBeVisible();
   assert.doesNotMatch(await page.evaluate(()=>location.href+JSON.stringify(history.state)),/ТЕСТ|Вейл|Элиас|Скрывает/);
@@ -344,6 +356,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await toolsOrder();
    if(mobile)await hit('.world nav .results button:first-child');
    await expect(el('.world h1')).toHaveText('Серая чайка');
+   await singleRow();
    await expect(el('.world [data-all]')).toHaveCount(0);
    await check(standalone?'world-alias':'alias');
    if(mobile)await hit('[data-menu]');
@@ -354,7 +367,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await setWidth();await page.keyboard.press('Escape');
     await page.mouse.move(0,0);await page.keyboard.press('Escape');
    }
-   await clean();await centered();await check(standalone?'world':'player');
+   await clean();await centered();await singleRow();await check(standalone?'world':'player');
    assert.deepEqual(await measure(),gm);
    const reader=el('.world .reader');
    await expect(reader).toHaveAttribute('tabindex','0');
