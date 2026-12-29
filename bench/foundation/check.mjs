@@ -305,6 +305,24 @@ async function exercise(role, touch, lang, mode) {
       await expect(body).toHaveValue(changed.body);
       const restored=await write(original);
       assert.equal(restored.body,original);
+      // Intercept only this synthetic page. No additional write reaches Rust.
+      await activate(target.locator('[data-visibility]'));
+      await expect(page.locator('select[name="visibility"]')).toBeFocused();
+      await body.fill(edited);
+      await page.route(origin+'/api/campaigns/1/pages/albrecht',route=>{
+        assert.equal(route.request().method(),'PUT');
+        return touch?route.abort('failed'):route.fulfill({status:409,json:{}});
+      },{times:1});
+      await activate(save);
+      await expect(page.locator('#wiki-editor [role="alert"]')).toBeVisible();
+      await expect(body).toHaveValue(edited);
+      page.once('dialog',prompt=>prompt.accept());
+      await activate(page.locator('[data-cancel]'));
+      await expect(edit).toBeVisible();
+      await expect(target.locator('[data-player-view],[data-visibility]')).toHaveCount(0);
+      await activate(edit);
+      await expect(page.locator('.revision')).toContainText(lang==='ru'?'не подтверждена':'unconfirmed');
+      assert.equal((await read()).sha,restored.sha);
     }
     console.log('UX',JSON.stringify(metrics));
   } finally {

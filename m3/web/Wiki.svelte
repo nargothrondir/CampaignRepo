@@ -58,6 +58,10 @@
     return f.visibility === 'players' && f.approvalStatus === 'approved' && Boolean(f.playerId || !f.playerName);
   }
 
+  function unconfirmed(f: Fields) {
+    return stale || (f.visibility === 'players' && f.approvalStatus === 'approved' && Boolean(f.playerName && !f.playerId));
+  }
+
   function visibilityLabel(f: Fields) {
     return (hasPlayerView(f) ? t('Published','Опубликовано') : t('Unpublished','Не опубликовано')) +
       ' · ' + t('Review visibility','Проверить видимость');
@@ -103,7 +107,7 @@
     await tick();
     const article = document.querySelector('[data-reading]');
     if (article instanceof HTMLElement) {
-      article.focus();
+      article.querySelector<HTMLElement>('[data-wiki-back]')?.focus({preventScroll:true});
       article.scrollIntoView({block:'start'});
     }
     await watch('GET');
@@ -293,7 +297,7 @@
     {/if}
     <div class="wiki-document">
     {#if reading}
-      <article data-reading tabindex="-1">
+      <article data-reading>
         {#key reading.slug}
           <Article {t} page={reading} {pages} {dossier} gm navigate={read} heading={readingHeading}/>
         {/key}
@@ -322,7 +326,7 @@
       {/if}
     </div>
     <div class="wide revision">
-      {#if ['refresh','uncertain','conflict'].includes(problem)}
+      {#if (stale && !draft.create) || ['refresh','uncertain','conflict'].includes(problem)}
         {t('Current visibility unconfirmed','Текущая видимость не подтверждена')}
       {:else}
         {draft.frontmatter.visibility === 'players' && draft.frontmatter.approvalStatus === 'approved' ? t('Visible to players after saving','После сохранения видно игрокам') : t('GM only','Только для мастера')}
@@ -449,7 +453,7 @@
 {#snippet readingHeading()}
   {#if reading}
     <div class="tools reading-actions">
-      <Tip data-wiki-back label={t('All pages','Все страницы')} disabled={saving} onclick={() => {reading = null;close();}}><ArrowLeft size={18}/><span class="touch-label">{t('Catalog','Каталог')}</span></Tip>
+      <Tip data-wiki-back label={t('All pages','Все страницы')} disabled={saving} onclick={() => {reading = null;close();}}><ArrowLeft size={18}/><span class="touch-label">{t('All pages','Все страницы')}</span></Tip>
       {@render toggleRail()}
       {@render publication(reading)}
       <Tip disabled={saving} data-edit label={t('Edit','Изменить')} onclick={() => open(reading,false)}><Pencil size={18}/><span class="touch-label">{t('Edit','Изменить')}</span></Tip>
@@ -465,7 +469,7 @@
 
 {#snippet eye(page: WikiPage)}
   <!-- Only the server can project a proposed publication. Review in the revision-bound editor. -->
-  {#if !stale && !(page.frontmatter.visibility === 'players' && page.frontmatter.approvalStatus === 'approved' && page.frontmatter.playerName && !page.frontmatter.playerId)}
+  {#if !unconfirmed(page.frontmatter)}
   <Tip data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
     disabled={saving || !page.sha} onclick={() => open(page,false,false,true)}>
     {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
@@ -499,7 +503,7 @@
 {/snippet}
 
 {#snippet publication({frontmatter: f, slug}: WikiPage)}
-  {#if stale || (f.visibility === 'players' && f.approvalStatus === 'approved' && f.playerName && !f.playerId)}
+  {#if unconfirmed(f)}
     <small>{t('Visibility unconfirmed','Видимость не подтверждена')}</small>
   {:else if hasPlayerView(f)}
     <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || slug))}
@@ -572,6 +576,9 @@
   @media(max-width:640px) {
     .directory .campaign [data-player-view] {padding-inline:.45rem;font-size:.875rem}
   }
+  [data-reading] h2 {font-size:clamp(1.5rem,2.4vw,2rem);margin-block:.4em}
+  .reading-actions {justify-content:flex-start;gap:.25rem}
+  .reading-actions [data-delete] {margin-inline-start:auto}
   .workspace > div {margin-right:auto}
   .workspace h1, .filters h2, .edit-actions h2 {margin:0}
   .filters {padding:.5rem .75rem;align-items:center}
