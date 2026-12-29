@@ -105,7 +105,7 @@ main{flex:1}
  .lab,.lab.paper{--pad:16px}.head{gap:4px 10px;padding-top:4px}.lab h1{font-size:26px}
  .targets{padding-block:7px}.reader article,.editing{padding-block:14px}
  .lab input[type=search],.lab textarea{font-size:16px}
- .lab dialog:modal:has(.picker){margin:auto auto 0;width:100%;max-width:none;height:auto;max-height:72dvh;border-radius:18px 18px 0 0}
+ .lab dialog:modal:has(.picker){margin:auto auto 0;width:100%;max-width:none;height:fit-content;max-height:72dvh;border-radius:18px 18px 0 0}
 }
 @media(max-width:365px){.lab .btn{padding-inline:6px;font-size:12px}.label:has(~[data-save]),.actions small{display:none}}
 

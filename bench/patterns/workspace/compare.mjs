@@ -361,7 +361,11 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await hit('[data-reset-context]');await centered();
    }
    await check(standalone?'world-links':'player-links');
-   if(mobile)assert.ok((await el('#context').boundingBox()).height<370);
+   if(mobile){
+    const sheet=await el('#context').boundingBox();
+    console.log('Sheet height',name,sheet.height);
+    assert.ok(sheet.height>150&&sheet.height<370);
+   }
    await expect(mentioned).toHaveCount(2);
    await mentioned.first().click();await clean();
    await check(standalone?'world-reference':'player-reference');await hit('[data-visit]');
@@ -369,6 +373,11 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await el('[data-prev]').press('Enter');await expect(el('.world h1')).toHaveText('Элиас Ренн');
    await page.goForward();await expect(el('.world h1')).toHaveText('Серая чайка');
    await page.goBack();await expect(el('.world h1')).toHaveText('Элиас Ренн');
+   await hit('[data-all]');await mentioned.first().click();
+   await expect(el('.reference')).toBeVisible();
+   await page.goBack();await expect(el('.world h1')).toHaveText('Серая чайка');
+   await expect(el('#context')).toHaveCount(0);
+   await page.goForward();await expect(el('.world h1')).toHaveText('Элиас Ренн');
    await clean();
   }
   await readWorld();await hit('[data-leave]');
