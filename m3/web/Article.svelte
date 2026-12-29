@@ -114,7 +114,7 @@
   const side = $derived(width >= 800);
   let expanded = $state(false);
   let panel = $state<HTMLDialogElement>();
-  let trigger: HTMLButtonElement;
+  let trigger = $state<HTMLButtonElement>();
   function closePanel() {
     panel?.close();
     expanded = false;

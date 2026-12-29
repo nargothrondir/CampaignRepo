@@ -9,6 +9,7 @@ const recommended = ts.configs['flat/recommended'];
 export default [
   { ignores: ['.svelte-kit/**', 'dist/**'] },
   js.configs.recommended,
+  { files: ['src/routes/+layout.svelte'], languageOptions: { globals: { __EDITION_FONTS__: 'readonly' } } },
   ...[recommended].flat(),
   ...svelte.configs.recommended,
   { files: ['**/*.svelte'], languageOptions: { parserOptions: { parser: { ts: parser } } } },
