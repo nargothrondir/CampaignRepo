@@ -285,4 +285,7 @@
 .edition .actions button.btn-icon, .edition dialog button.btn-icon {padding:0;flex:none}
 .edition .actions [data-prev] {min-width:34px}
 .edition .head h1:focus {outline:none}
-.edition .document-main .reader .prose :is(h2,h3):first-child {margin-top:0}
+/* Markdown is mounted in a wrapper. An introductory paragraph outside it
+   still needs the normal section break before the first Markdown heading. */
+.edition .document-main .reader .prose > p:first-child,
+.edition .document-main .reader .prose > div:first-child > :is(h2,h3):first-child {margin-top:0}

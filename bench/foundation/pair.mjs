@@ -91,7 +91,9 @@ async function exercise(reference,role,mobile,mode){
           const rect=el.getBoundingClientRect();
           return [rect.x,rect.y,rect.width,rect.height].map(Math.round);
         };
-        return {title:box('.head h1'),document:box('.reader > article'),editor:box('textarea:focus'),overflow:document.documentElement.scrollWidth>innerWidth,violations:window.violations};
+        const intro=box('.reader article p');
+        const section=box('.reader article h2');
+        return {title:box('.head h1'),sectionGap:intro&&section?section[1]-intro[1]-intro[3]:null,document:box('.reader > article'),editor:box('textarea:focus'),overflow:document.documentElement.scrollWidth>innerWidth,violations:window.violations};
       });
       (metrics[label]??={})[kind]=measurements;
       await page.screenshot({path:dir+'/'+label+'-'+kind+'.png',animations:'disabled'});
@@ -193,3 +195,9 @@ try{
 }
 assert.deepEqual(issues,[]);
 assert.equal(Object.keys(metrics).length,16);
+for(const [screen,{reference,candidate}] of Object.entries(metrics)){
+  if(!screen.startsWith('player-'))continue;
+  assert.ok(reference.sectionGap>0 && candidate.sectionGap>0 &&
+    Math.abs(reference.sectionGap-candidate.sectionGap)<=1,
+    screen+' intro spacing '+reference.sectionGap+' vs '+candidate.sectionGap);
+}
