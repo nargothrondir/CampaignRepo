@@ -1,9 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { WikiPage, Campaign, Translate, BoardPath, DossierPath } from './src/models';
-  let {t, pages, manager, campaign, boardPath, dossier, read}: {
+  let {t, pages, manager, campaign, boardPath, dossier, read, shortcutOnly=false}: {
     t: Translate; pages: WikiPage[]; manager: boolean; campaign: Campaign; boardPath: BoardPath;
-    dossier: (slug: string) => DossierPath; read: (page: WikiPage) => void;
+    dossier: (slug: string) => DossierPath; read: (page: WikiPage) => void; shortcutOnly?: boolean;
   } = $props();
   type Choice = {label:string} & ({page:WikiPage; url?:never} | {url:string; page?:never});
   let dialog: HTMLDialogElement, input: HTMLInputElement;
@@ -18,7 +18,7 @@
     ...pages.map(page=>({label:page.frontmatter.name || page.slug,page}))
   ].filter(item=>item.label.toLowerCase().includes(needle)).sort((a,b)=>rank(a)-rank(b)).slice(0,10));
 
-  function open() {
+  export function open() {
     term='';
     selected=-1;
     dialog.showModal();
@@ -46,7 +46,7 @@
   }
 </script>
 <svelte:window onkeydown={key}/>
-<button data-palette onclick={open}>{t('Jump to','Перейти')} · Ctrl K</button>
+{#if !shortcutOnly}<button data-palette onclick={open}>{t('Jump to','Перейти')} · Ctrl K</button>{/if}
 <dialog bind:this={dialog} aria-label={t('Jump to','Перейти')}>
   <div>
     <input type="search" aria-label={t('Find a page or action','Поиск страницы или действия')} bind:this={input} bind:value={term} oninput={()=>selected=-1} maxlength="120"/>

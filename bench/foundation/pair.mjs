@@ -20,8 +20,10 @@ const gm=people.map(p=>({
 }));
 const player=world.map((p,i)=>({
   slug:'person-'+i,frontmatter:{name:p.name,category:'npc',summary:p.summary,
-    keyLinks:p.mentions.map(name=>'person-'+world.findIndex(other=>other.name===name))},
-  body:story(p.story)
+    keyLinks:[],relationships:[]},
+  // The Rust player projection strips GM graph metadata. Only published
+  // Markdown links may carry the equivalent mentions into this fixture.
+  body:[story(p.story),p.mentions.map(name=>'[['+name+']]').join(' ')].filter(Boolean).join('\n\n')
 }));
 function payload(path,role){
   const pages=role==='gm'?gm:player;
@@ -101,6 +103,11 @@ async function exercise(reference,role,mobile,mode){
       await expect(page.locator('.head h1')).toHaveText('Мира Вейл');
       await expect(page.locator('.reader')).toContainText('Скрывает второй маршрут');
       await capture('read');
+      if(!reference){
+        await page.keyboard.press('Control+k');
+        await expect(page.getByRole('dialog').getByRole('searchbox')).toBeFocused();
+        await page.keyboard.press('Escape');
+      }
       await hit(page.locator('[data-all]'));
       await expect(page.locator('[data-related]')).toHaveCount(40);
       await capture('links');

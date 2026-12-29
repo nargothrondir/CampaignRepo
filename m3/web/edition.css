@@ -42,8 +42,8 @@
 & .bar,.line{justify-content:space-between;padding:5px 16px}
 & .tools{gap:3px;flex-direction:row}
 .brand{font-weight:600;letter-spacing:-.025em}.brand svg{color:var(--a);width:24px;height:24px}
-.brand span,.label,.head span,& small,.line>span{font:normal 13px/1.4 var(--ui);color:var(--dim);letter-spacing:0}
-.brand span,.label span{margin-left:10px}
+.brand span,.desk-status,.head span,& small,.line>span{font:normal 13px/1.4 var(--ui);color:var(--dim);letter-spacing:0}
+.brand span,.desk-status span{margin-left:10px}
 & button,& summary{cursor:pointer}
 & :is(.btn,.btn-icon){font:500 14px/20px var(--ui);border-radius:var(--radius-base);min-height:34px;gap:6px;color:var(--ink)}
 & .btn{padding:6px 11px}& .btn-icon{width:34px;font-size:19px}
@@ -72,7 +72,7 @@
 & .results button:hover:enabled:not([aria-current=true]){background:color-mix(in srgb,var(--ink) 6%,var(--nav));color:var(--ink)}
 .document-main{flex:1}
 .actions{padding:4px 16px;gap:6px}
-.label{margin-right:auto}
+.desk-status{margin-right:auto}
 .head,.targets,.reader,.editing{padding-inline:var(--pad)}
 .head{padding-top:0;gap:14px;flex-wrap:wrap}
 & h1{font:var(--title);letter-spacing:-.025em}
@@ -106,9 +106,9 @@
 .reference{padding:10px 20px 30px;font:var(--body)}
 .reference section{margin-top:20px;padding:10px 12px}
 .reference small{color:var(--a);display:block;margin-bottom:6px}
-@media(max-width:1100px){.side .shortcut:last-child,.side .head span,.side .label span{display:none}.side{--pad:16px}}
+@media(max-width:1100px){.side .shortcut:last-child,.side .head span,.side .desk-status span{display:none}.side{--pad:16px}}
 @media(max-width:900px){
- & .brand,&:not(.detail) .document-main,.detail .workspace nav,.label span,& [data-focus],.targets .shortcut:last-child{display:none}
+ & .brand,&:not(.detail) .document-main,.detail .workspace nav,.desk-status span,& [data-focus],.targets .shortcut:last-child{display:none}
  &:not(.detail) .desk{flex:0 0 0}&:not(.detail) .workspace nav{display:flex;flex:1}& .banner{display:block}
  & .bar{padding:4px 6px}& .banner .tools{width:100%}
  & :is(.btn,.btn-icon){font-size:13px;min-height:44px}& .btn-icon{width:44px;font-size:20px}& .btn{padding:6px 9px}
@@ -118,7 +118,7 @@
  & input[type=search],& textarea{font-size:16px}
  & dialog:modal:has(.picker){margin:auto auto 0;width:100%;max-width:none;height:fit-content;max-height:72dvh;border-radius:18px 18px 0 0}
 }
-@media(max-width:365px){& .btn{padding-inline:6px;font-size:12px}.label:has(~[data-save]),.actions small{display:none}}
+@media(max-width:365px){& .btn{padding-inline:6px;font-size:12px}.desk-status:has(~[data-save]),.actions small{display:none}}
 
 @media(max-height:500px) and (max-width:900px){
  .detail:has(.editing:not([hidden])) .head span{display:none}
@@ -198,7 +198,7 @@
 @media(max-width:900px){
  & .document-main .actions{padding-inline:6px;gap:2px;border-bottom:1px solid var(--rule)}
  & .document-main .actions .tools{display:flex;flex:none;width:auto;flex-wrap:nowrap;align-items:center;margin-left:auto;gap:2px}
- & .actions .label,& .actions .tools .touch,& .actions [data-view]:disabled{display:none}
+ & .actions .desk-status,& .actions .tools .touch,& .actions [data-view]:disabled{display:none}
  & .actions small{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
  & .actions:has([data-resume]) [data-menu] .touch{display:none}
  & .actions .btn-icon,& .actions .tools .tool{width:44px;padding:0}
@@ -279,3 +279,9 @@
 .edition .document-main .reader .prose h3 {font:600 20px/27px var(--ui)}
 .edition .reader .prose p {margin-bottom:0}
 .edition .actions button.mainbtn {background:var(--a);color:var(--on)}
+
+.edition .actions .desk-status {width:auto;min-width:0;flex:1}
+.edition .actions button.btn-icon, .edition dialog button.btn-icon {padding:0;flex:none}
+.edition .actions [data-prev] {min-width:34px}
+.edition .head h1:focus {outline:none}
+.edition .document-main .reader .prose :is(h2,h3):first-child {margin-top:0}

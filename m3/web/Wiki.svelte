@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import type { Translate, ArticleData, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
-  import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, Ellipsis, SlidersHorizontal} from '@lucide/svelte';
+  import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, SlidersHorizontal} from '@lucide/svelte';
   import Tip from './Tip.svelte';
   import Divider from './Divider.svelte';
   import Palette from "./Palette.svelte";
@@ -50,6 +50,7 @@
   let editor = $state<HTMLTextAreaElement>();
   let base = $state.raw<WikiPage>();
   let actions = $state<HTMLDivElement>();
+  let palette = $state<{open: () => void}>();
   $effect(() => {
     workspace = Boolean(manager && (reading || draft));
     viewHref = reading && hasPlayerView(reading.frontmatter) && !unconfirmed(reading.frontmatter)
@@ -120,11 +121,7 @@
     watchError = false;
     problem = '';
     await tick();
-    const article = document.querySelector('[data-reading]');
-    if (article instanceof HTMLElement) {
-      article.querySelector<HTMLElement>('[data-wiki-back]')?.focus({preventScroll:true});
-
-    }
+    document.querySelector<HTMLElement>('[data-reading] .head h1')?.focus({preventScroll:true});
     await watch('GET');
   }
 
@@ -317,6 +314,7 @@
       <Divider {t} controls="wiki-rail" collapse={fold}/>
     {/if}
     {#if reading}
+      <Palette bind:this={palette} {t} {pages} {manager} {campaign} {boardPath} {dossier} {read} shortcutOnly/>
       <div data-reading>
         {#key reading.slug}
           <Article {t} page={reading} {pages} {dossier} gm edition bind:zoom navigate={read}
@@ -400,25 +398,24 @@
       onclick={fold}><PanelLeft size={18}/></Tip>
   {:else if draft}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-reference label={t('Reference','Справка')} onclick={()=>consult(null)}><PanelLeft size={18}/></Tip>
-  {:else}
-    <Tip type="button" class="btn btn-sm tool" data-menu label={t('Catalog','Каталог')} onclick={()=>{reading=null;close()}}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+
   {/if}
 {/snippet}
 
 {#snippet statusLabel(f:Fields)}
-  <div class="label">{t('GM','Мастер')} <span> / &nbsp; {unconfirmed(f) ? t('Unconfirmed','Не подтверждено') : hasPlayerView(f) ? t('Published','Открыто') : t('Hidden','Скрыто')}</span></div>
+  <div class="desk-status">{t('GM','Мастер')} <span> / &nbsp; {unconfirmed(f) ? t('Unconfirmed','Не подтверждено') : hasPlayerView(f) ? t('Published','Открыто') : t('Hidden','Скрыто')}</span></div>
 {/snippet}
 
 {#snippet readingHeading()}
   {#if reading}
     {@render statusLabel(reading.frontmatter)}
     <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/><span class="touch">{t('Edit','Править')}</span></Tip>
-    <Tip class="btn btn-sm tool" label={t('Page actions','Действия со страницей')} data-actions popovertarget="page-actions"><Ellipsis size={18}/></Tip>
+    <Tip class="btn btn-sm tool" label={t('Page actions','Действия со страницей')} data-actions popovertarget="page-actions"><SlidersHorizontal size={18}/></Tip>
     <div id="page-actions" class="preferences" popover="auto" bind:this={actions}>
       <button class="btn" data-watch disabled={saving || watching===null} onclick={()=>watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
       <button class="btn" disabled={saving} onclick={()=>open(reading,false,false,true)}>{t('Page properties','Свойства страницы')}</button>
       <button class="btn" disabled={saving || problem==='delete'} data-delete onclick={()=>{actions?.hidePopover();remove()}}>{t('Delete','Удалить')}</button>
-      <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
+      <button class="btn" onclick={()=>{actions?.hidePopover();palette?.open()}}>{t('Jump to','Перейти')} · Ctrl K</button>
     </div>
     {#if !desktop}<div class="tools">{@render utilities()}</div>{/if}
   {/if}
