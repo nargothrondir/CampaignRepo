@@ -148,6 +148,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   assert.equal(await lookup('Кай Велл'),3); // Page plus two published mentions.
   await search.fill('');
   await hit('.world nav .results button:nth-child(2)');
+  await singleRow();
   const mentioned=el('#context [data-related]');
   await hit('[data-all]');
   await expect(mentioned).toHaveCount(3);

@@ -97,7 +97,7 @@ main{flex:1}
 @media(max-width:900px){
  .lab .brand,.lab:not(.detail) main,.detail .workspace nav,.label span,.lab [data-focus],.targets .shortcut:last-child{display:none}
  .lab:not(.detail) .desk{flex:0 0 0}.lab:not(.detail) .workspace nav{display:flex;flex:1}.lab .banner{display:block}
- .lab .bar{padding:4px 6px}.lab .tools{width:100%;justify-content:space-between;gap:0}
+ .lab .bar{padding:4px 6px}.lab .banner .tools{width:100%}
  .lab :is(.btn,.btn-icon){font-size:13px;min-height:44px}.lab .btn-icon{width:44px;font-size:20px}.lab .btn{padding:6px 9px}
  .actions{padding:4px 8px;gap:2px}.actions small{font-size:11px;max-width:86px}
  .lab,.lab.paper{--pad:16px}.head{gap:4px 10px;padding-top:4px}.lab h1{font-size:26px}
@@ -196,7 +196,7 @@ main{flex:1}
 }
 @media(max-width:900px){
  .lab main .actions{padding-inline:6px;gap:2px;border-bottom:1px solid var(--rule)}
- .lab main .actions .tools{display:flex;flex:none;align-items:center;margin-left:auto;gap:2px}
+ .lab main .actions .tools{display:flex;flex:none;width:auto;flex-wrap:nowrap;align-items:center;margin-left:auto;gap:2px}
  .lab .actions .label,.lab .actions .tools .touch,.lab .actions [data-view]:disabled{display:none}
  .lab .actions small{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
  .lab .actions:has([data-resume]) [data-menu] .touch{display:none}
