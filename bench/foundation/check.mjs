@@ -174,7 +174,24 @@ async function exercise(role, touch, lang, mode) {
     await capture('palette');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).not.toBeVisible();
+    const pier=page.locator('[data-page]').filter({hasText:'Северная пристань'}).first();
+    await activate(role==='gm'?pier.locator('[data-read]'):pier);
+    await activate(page.locator('[data-connections]'));
+    const panel=page.locator('[data-connections-panel]');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Ирина Волкова');
+    assert.equal(await panel.evaluate(el=>el.matches(':modal')),touch);
+    if(!touch) {
+      const divider=page.locator('.divider.right');
+      const old=Number(await divider.getAttribute('aria-valuenow'));
+      await divider.press('ArrowLeft');
+      await expect(divider).toHaveAttribute('aria-valuenow',String(old+8));
+    }
+    await capture('connections');
+    await activate(panel.locator('button').first());
+    await expect(panel).not.toBeVisible();
     if(role==='player'){
+      await activate(page.locator('[data-portal]'));
       await activate(target);
       await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
       assert.ok(!/albrecht/i.test(page.url()));
@@ -182,6 +199,7 @@ async function exercise(role, touch, lang, mode) {
       await expect(page.locator('[data-projection],[data-read],[data-edit],[data-visibility]')).toHaveCount(0);
       await capture('reading');
     } else {
+      await activate(page.locator('[data-wiki-back]'));
       await search.fill('Альбрехт');
       await activate(target.locator('[data-read]'));
       const reading=page.locator('[data-reading]');
@@ -245,13 +263,15 @@ async function exercise(role, touch, lang, mode) {
       metrics.bodySave=await visible(save);
       assert.ok(metrics.initialSave && metrics.bodySave, "Save must remain visible");
       await page.screenshot({path:'bench/foundation/'+prefix+'-typing.png',animations:'disabled'});
-      if(touch) {
-        await activate(page.locator('[data-wiki-reference]'));
-        await expect(page.getByRole('dialog')).toBeVisible();
-        await capture('reference');
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('dialog')).not.toBeVisible();
-      }
+      await body.evaluate(el=>el.setSelectionRange(1,5));
+      if(touch) await activate(page.locator('[data-wiki-reference]'));
+      await activate(page.locator('.rail-row button').filter({hasText:'Ирина Волкова'}).first());
+      await expect(page.locator('[data-reference-title]')).toContainText('Ирина Волкова');
+      await capture('reference');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).not.toBeVisible();
+      await expect(body).toBeFocused();
+      assert.deepEqual(await body.evaluate(el=>[el.selectionStart,el.selectionEnd]),[1,5]);
       await page.setViewportSize(touch?desktop:mobile);
       await expect(body).toHaveValue(edited);
       await page.setViewportSize(viewport);

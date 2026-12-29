@@ -400,23 +400,40 @@
       {#if writable && ['gm','owner'].includes(campaign.role)}
         <p data-projection>{t('Player view · Saved version using your groups. Other groups may see different text. Board notes use your own access.','Вид игрока · Сохранённая версия для ваших групп. В других группах текст может отличаться. Заметки доски показаны с вашими правами.')}</p>
       {/if}
-      <article class="card dossier">
-        {@render avatar(nodes.get(page.slug))}
-        <div>
-          <small>{t('Dossier','Досье')} · {page.frontmatter.category}</small>
-          <h1>{page.frontmatter.name}</h1>
-          {#if page.frontmatter.summary}<p>{page.frontmatter.summary}</p>{/if}
-          {@render tags(page.frontmatter.tags)}
-          {#if writable && wiki && Article}
-            <Article {t} {dossier} page={{...page,body:page.content} as ArticleData} pages={wiki.pages as ArticleData[]} />
-          {:else if page.content}<p class="text">{page.content}</p>{/if}
+      <article class="dossier">
+        {#snippet title()}
+          {#if page}
+            <header class="identity">
+              <div>
+                <small>{t('Dossier','Досье')} · {page.frontmatter.category}</small>
+                <h1>{page.frontmatter.name}</h1>
+                {#if page.frontmatter.summary}<p>{page.frontmatter.summary}</p>{/if}
+                {@render tags(page.frontmatter.tags)}
+              </div>
+              {@render avatar(nodes.get(page.slug))}
+            </header>
+          {/if}
+        {/snippet}
+        {#snippet relationships()}
+          {#if page}
           {#each page.outgoingLinks ?? [] as link,i (i)}
             {#if nodes.has(link.target)}<p>{@render person(link.target)}</p>{/if}
           {/each}
           {#each page.frontmatter.relationships ?? [] as link,i (i)}
             {#if nodes.has(link.target)}<p>{link.label || link.type} → {@render person(link.target)}</p>{/if}
           {/each}
-        </div>
+          {/if}
+        {/snippet}
+        {#if writable && wiki && Article}
+          <Article {t} {dossier} heading={title} after={relationships}
+            page={{...page,body:page.content} as ArticleData} pages={wiki.pages as ArticleData[]} />
+        {:else}
+          <div class="plain">
+            {@render title()}
+            {#if page.content}<p class="text">{page.content}</p>{/if}
+            {@render relationships()}
+          </div>
+        {/if}
       </article>
     {:else}
       <h1>{t('Investigation','Расследование')}</h1>

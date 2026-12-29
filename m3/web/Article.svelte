@@ -11,8 +11,8 @@
   import {rollFromElement} from '../../lib/dice.ts';
 
   // Never fetch by title. The server supplies only the current audience's pages.
-  let {page, heading, pages = [], t, dossier, gm = false, navigate = undefined}: {
-    page: T; heading?: Snippet; pages?: T[]; t: Translate; dossier: (slug: string) => DossierPath;
+  let {page, heading, after, pages = [], t, dossier, gm = false, navigate = undefined}: {
+    page: T; heading?: Snippet; after?: Snippet; pages?: T[]; t: Translate; dossier: (slug: string) => DossierPath;
     gm?: boolean; navigate?: (page: T) => void;
   } = $props();
   let roll = $state<ReturnType<typeof rollFromElement> | null>(null);
@@ -136,7 +136,7 @@
 <div class="column">
 {@render heading?.()}
 {#if related.length}
-  <button class="links" type="button" bind:this={trigger} aria-expanded={expanded}
+  <button data-connections class="links" type="button" bind:this={trigger} aria-expanded={expanded}
     onclick={() => expanded ? closePanel() : expanded = true}>
     <Link2 size={18}/> {t('Connections','Связи')} · {related.length}
   </button>
@@ -147,6 +147,7 @@
   {#if result.fragment}<div {@attach mount}></div>
   {:else}<pre>{page.body}</pre>{/if}
 </section>
+{@render after?.()}
 {#if result.backlinks.length}
   <div class="references" data-backlinks>
     <small>{t('Linked from','Обратные ссылки')}</small>
@@ -160,7 +161,7 @@
 </div>
 {#if expanded && related.length}
   {#if side}<Divider {t} right controls={id} collapse={closePanel}/>{/if}
-  <dialog {id} bind:this={panel} aria-label={t('Connections','Связи')} oncancel={e=>{e.preventDefault();closePanel()}}>
+  <dialog data-connections-panel {id} bind:this={panel} aria-label={t('Connections','Связи')} oncancel={e=>{e.preventDefault();closePanel()}}>
     <div class="tools">
       <strong>{t('Connections','Связи')} · {related.length}</strong>
       <Tip type="button" label={t('Close','Закрыть')} onclick={closePanel}><X size={18}/></Tip>

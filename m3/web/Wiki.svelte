@@ -32,6 +32,8 @@
   let draft = $state<{create: boolean, editTemplate: boolean, slug: string, sha: string | null, template: {path: string, sha: string} | null, originalBody?: string, body: string, previous: Partial<Fields>, frontmatter: Fields} | null>(null);
   let saving = $state(false);
   let problem = $state('');
+  let stale = $state(false);
+  let catalogFilter = {query:'',category:''};
   let saved = $state('');
   let nameInput = $state<HTMLInputElement>(), searchInput = $state<HTMLInputElement>();
 
@@ -145,10 +147,12 @@
       if ([401,403,404].includes(fresh.status)) return denied();
       if (!fresh.ok) throw Error();
       snapshot = await fresh.json();
+      stale = false;
       reading = null;
       saved = '';
       await close();
     } catch {
+      stale = true;
       problem = 'delete';
     } finally {saving = false;}
   }
@@ -169,6 +173,8 @@
       frontmatter:create ? {...fields, name:'', visibility:'gm', approvalStatus:'approved', knownToPlayers:false} : {...fields},
       body:page?.body ?? ''
     };
+    catalogFilter = {query,category};
+    query = category = '';
     editing = true;
     await tick();
     (visibility ? audience : nameInput)?.focus();
@@ -178,6 +184,7 @@
     lastField = null;
     consulting = false;
     reference = null;
+    if (draft) ({query,category} = catalogFilter);
     draft = null;
     editing = false;
     problem = '';
@@ -232,6 +239,7 @@
       if (signal.aborted) return;
       if ([401,403,404].includes(response.status)) return denied();
       if (!response.ok) {
+        if (![400,413,422].includes(response.status)) stale = true;
         problem = response.status === 409 ? 'conflict' : [400,413,422].includes(response.status) ? 'invalid' : 'uncertain';
         return;
       }
@@ -243,10 +251,12 @@
       const data = await fresh.json();
       if (signal.aborted) return;
       snapshot = data;
-      query = category = '';
+      stale = false;
+      catalogFilter = {query:'',category:''};
       saved = frontmatter.name;
       await close();
     } catch {
+      stale = true;
       if (!signal.aborted) problem = committed ? 'refresh' : 'uncertain';
     } finally {
       saving = false;
@@ -455,11 +465,13 @@
 
 {#snippet eye(page: WikiPage)}
   <!-- Only the server can project a proposed publication. Review in the revision-bound editor. -->
+  {#if !stale && !(page.frontmatter.visibility === 'players' && page.frontmatter.approvalStatus === 'approved' && page.frontmatter.playerName && !page.frontmatter.playerId)}
   <Tip data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
     disabled={saving || !page.sha} onclick={() => open(page,false,false,true)}>
     {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
     <span class="touch-label">{t('Visibility','Видимость')}</span>
   </Tip>
+  {/if}
 {/snippet}
 
 {#snippet rail()}
@@ -487,7 +499,9 @@
 {/snippet}
 
 {#snippet publication({frontmatter: f, slug}: WikiPage)}
-  {#if hasPlayerView(f)}
+  {#if stale || (f.visibility === 'players' && f.approvalStatus === 'approved' && f.playerName && !f.playerId)}
+    <small>{t('Visibility unconfirmed','Видимость не подтверждена')}</small>
+  {:else if hasPlayerView(f)}
     <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || slug))}
       aria-label={t('Player view','Вид игрока')+' · '+f.name}>{t('Player view','Вид игрока')}</a>
   {:else}

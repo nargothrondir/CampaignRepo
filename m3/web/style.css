@@ -115,18 +115,18 @@ main:has(#wiki-editor) .trail {position:static}
 }
 .cards > * {min-width:0}
 .cards {display:grid; gap:.6rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
-.campaign,.pin,.entry,.dossier,.results {
+.campaign,.pin,.entry,.results {
   display:block; background:var(--card); border:1px solid var(--line);
   border-radius:var(--radius-container); padding:.8rem; text-decoration:none; color:inherit;
 }
-.campaign,.dossier {border-top:3px solid var(--accent); box-shadow:var(--shadow-sm)}
+.campaign {border-top:3px solid var(--accent); box-shadow:var(--shadow-sm)}
 .campaign h2 {color:var(--accent); margin-block:.6em}
-.pin,.dossier {display:grid; align-items:start; gap:.75rem; grid-template-columns:2.75rem minmax(0,1fr)}
-.dossier {grid-template-columns:clamp(4rem,9vw,8rem) minmax(0,1fr); padding:1rem; gap:1rem; margin-top:.5rem}
+.pin {display:grid; align-items:start; gap:.75rem; grid-template-columns:2.75rem minmax(0,1fr)}
+.dossier .identity {display:grid;grid-template-columns:minmax(0,1fr) clamp(3rem,8vw,5rem);gap:1rem;margin-block:1rem;align-items:start}
 .portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem var(--typo-heading--font-family)}
 .portrait img {width:100%; height:100%; object-fit:cover}
 .dossier .portrait {font-size:2rem}
-.dossier {max-width:var(--measure);margin-inline:auto}
+.dossier .plain {max-width:var(--measure);margin-inline:auto}
 .tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.35rem}
 .tags span:not(.badge) {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
 .badge {max-width:100%; white-space:normal; font-size:.825rem}
@@ -142,9 +142,6 @@ footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
 .results h2 {margin-top:0}
 .results a {display:block; padding:.65rem 0; border-top:1px solid var(--line)}
 @media(max-width:640px){
-  .dossier {display:block}
-  .dossier .portrait {float:left; width:3rem; margin:0 .75rem .25rem 0}
-  .dossier .prose {clear:both}
   form {width:100%}
 }
 
@@ -154,7 +151,7 @@ footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
 .access form {gap:1rem}
 .access p {margin:0}
 label {font-size:.9rem;font-weight:600}
-label input:not([type=checkbox]),select {font:400 1rem system-ui,sans-serif;min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-base)}
+label input:not([type=checkbox]),select {font:400 1rem var(--ui);min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-base)}
 .setup,.member {display:flex;gap:.9rem;flex-wrap:wrap;align-items:end;margin-bottom:.6rem}
 .setup label {flex:1 1 15rem}
 .member {align-items:center}
