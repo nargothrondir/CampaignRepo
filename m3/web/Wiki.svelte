@@ -108,7 +108,7 @@
     const article = document.querySelector('[data-reading]');
     if (article instanceof HTMLElement) {
       article.querySelector<HTMLElement>('[data-wiki-back]')?.focus({preventScroll:true});
-      article.scrollIntoView({block:'start'});
+      article.scrollIntoView({block:'nearest'});
     }
     await watch('GET');
   }
@@ -552,7 +552,7 @@
   .reference-actions {position:sticky;top:-1rem;background:var(--card);z-index:2;padding-block:.4rem}
   .reference-actions button, [data-wiki-reference] {display:inline-flex;align-items:center;gap:.3rem}
   .reference-actions button:last-child {margin-left:auto}
-  .reading-actions {gap:.25rem;flex-wrap:wrap}
+  .reading-actions {justify-content:flex-start;gap:.25rem;flex-wrap:wrap}
   .reading-actions button, [data-wiki-toggle], .wiki-document :global([data-wiki-back]),
   .edition-split :global([data-edit]), .directory :global([data-edit]),
   .directory :global([data-read]), .rail-row :global(button[data-visibility]), .directory :global(button[data-visibility]) {
@@ -574,10 +574,16 @@
     .directory .campaign > :is(small,[data-player-view]) {width:10rem;text-align:center}
   }
   @media(max-width:640px) {
-    .directory .campaign [data-player-view] {padding-inline:.45rem;font-size:.875rem}
+    .directory .campaign [data-player-view] {padding-inline:.375rem;font-size:.8125rem}
+    .directory .campaign > small {max-width:6rem;font-size:.75rem;line-height:1.3;letter-spacing:0;text-transform:none}
+    .directory .campaign :global(button[data-visibility]),
+    .directory .campaign :global(button[data-read]),
+    .directory .campaign :global(button[data-edit]) {
+      flex:1 0 auto;flex-direction:column;gap:.2rem;padding:.25rem;line-height:1.2
+    }
+    .directory .campaign .touch-label {margin:0;font-size:.8125rem}
   }
   [data-reading] h2 {font-size:clamp(1.5rem,2.4vw,2rem);margin-block:.4em}
-  .reading-actions {justify-content:flex-start;gap:.25rem}
   .reading-actions [data-delete] {margin-inline-start:auto}
   .workspace > div {margin-right:auto}
   .workspace h1, .filters h2, .edit-actions h2 {margin:0}
@@ -602,6 +608,7 @@
   #wiki-editor {margin-inline:auto;width:min(100%,calc(var(--measure) + 8rem));padding:.25rem 1rem 1rem;gap:.6rem 1rem}
   #wiki-editor label {gap:.25rem}
   @media(max-width:640px) {
+    .directory .campaign {gap:.375rem;padding:.45rem}
     .directory .campaign > div {flex-basis:100%}
     .directory > .campaign > div small {flex-basis:auto}
     .filters h2 {width:100%}

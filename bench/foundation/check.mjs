@@ -187,6 +187,11 @@ async function exercise(role, touch, lang, mode) {
       await divider.press('ArrowLeft');
       await expect(divider).toHaveAttribute('aria-valuenow',String(old+8));
     }
+    if(role==='player') {
+      await expect(page.locator('body')).not.toContainText('За складом находится второй вход');
+    } else {
+      await expect(page.locator('body')).toContainText('За складом находится второй вход');
+    }
     await capture('connections');
     await activate(panel.locator('button').first());
     await expect(panel).not.toBeVisible();
@@ -212,11 +217,33 @@ async function exercise(role, touch, lang, mode) {
         await activate(collapse);
         await expect(rail).not.toBeVisible();
         await expect(reading).toBeVisible();
-        await page.setViewportSize({width:1440,height:960});
+        await page.setViewportSize({width:1920,height:1080});
         await capture('focus-wide');
         await page.setViewportSize(viewport);
         await activate(collapse);
         await expect(rail).toBeVisible();
+        if(lang==='ru' && mode==='light'){
+          const slider=page.locator('[aria-controls="wiki-rail"][role="slider"]');
+          const box=await slider.boundingBox();
+          assert.ok(box);
+          const x=box.x+box.width/2,y=box.y+10;
+          await page.mouse.move(x,y);
+          await page.mouse.down();
+          await page.mouse.move(x+90,y,{steps:8});
+          await page.mouse.up();
+          const preferred=Number(await slider.getAttribute('aria-valuenow'));
+          assert.ok(preferred>300);
+          await page.setViewportSize({width:950,height:675});
+          await expect(slider).toHaveAttribute('aria-valuenow','294');
+          await capture('compact');
+          await page.setViewportSize({width:1200,height:550});
+          await expect(slider).toHaveAttribute('aria-valuenow',String(preferred));
+          await capture('short');
+          await page.setViewportSize(viewport);
+          await activate(collapse);
+          await activate(collapse);
+          await expect(slider).toHaveAttribute('aria-valuenow',String(preferred));
+        }
       }
       await activate(page.locator('[data-wiki-back]'));
       await expect(search).toHaveValue('Альбрехт');
