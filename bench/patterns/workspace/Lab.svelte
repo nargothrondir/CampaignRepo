@@ -1,9 +1,8 @@
 <script lang="ts">
  import {AppBar,Toast,createToaster} from '@skeletonlabs/skeleton-svelte';
- import {Trail,type Router} from './trail.svelte';
  import {tick,untrack} from 'svelte';
  import {people,notes,chapters,publicStory,initial,project,approved,publicName} from './people';
- import Heading from './Heading.svelte';
+ import Heading,{Trail,type Router} from './Heading.svelte';
  import Context from './Context.svelte';
  import Type,{Appearance} from './Type.svelte';
  import Player from './Player.svelte';
@@ -17,7 +16,7 @@
  const appearance=new Appearance();
  let viewport=$state(innerWidth);
  let mobile=$state(innerWidth<=900),detail=$derived(trail.current.detail),fold=$state(false),zoom=$state(false);
- let id=$derived(trail.current.slot),q=$state(''),player=$derived(trail.current.preview!==undefined&&editing<0&&unknown<0&&!pending),editing=$state(-1),edit=$derived(editing===id),busy=$state(false),msg=$state('');
+ let id=$derived(trail.current.slot),q=$state(''),player=$derived(trail.current.preview!==undefined&&untrack(()=>editing<0&&unknown<0&&!pending)),editing=$state(-1),edit=$derived(editing===id),busy=$state(false),msg=$state('');
  let saved=$state([...notes]),draft=$state(''),ref=$state(-1),panel=$state(false),discard=$state(false);
  let modal=$state<HTMLDialogElement>() as HTMLDialogElement,reader=$state<HTMLElement>() as HTMLElement,editor=$state<HTMLTextAreaElement>();
  let origin:HTMLElement|null=null;
@@ -92,7 +91,7 @@
   if(reset)modal.showModal();
  }
  function close(){
-  if(modal.open)modal.close();
+  if(modal?.open)modal.close();
   panel=false;discard=false;ref=-1;
   const trigger=origin;
   void tick().then(()=>(trigger?.getClientRects().length?trigger:document.querySelector<HTMLElement>('[data-all]'))?.focus({preventScroll:true}));
@@ -115,6 +114,7 @@
  async function toggle(){
   if(editing>=0||unknown>=0||pending)return;
   if(!player){
+   if(panel)close();
    top=reader.scrollTop;
    toaster.dismiss();
    await trail.go({slot:id,detail,preview:shown[id]?publicName(current):''});
@@ -132,13 +132,13 @@
   if(!dirty||busy)return;
   const target=id;
   busy=true;await new Promise(resolve=>setTimeout(resolve,1000));
-  saved[target]=draft;busy=false;editing=-1;msg='Сохранено в макете';
+  saved[target]=draft;busy=false;editing=-1;msg=id===target?'Сохранено в макете':'';
  }
  async function start(){
   detail=true;msg='';draft=saved[id];editing=id;await tick();editor?.focus({preventScroll:true});
  }
 </script>
-<svelte:window onresize={resize} onkeydown={e=>{if(e.key==='Escape'&&side&&!confirmBox.open)close()}} onbeforeunload={e=>{if(dirty)e.preventDefault()}}/>
+<svelte:window onresize={resize} onkeydown={e=>{if(e.key==='Escape'&&!document.querySelector(':popover-open')&&side&&!confirmBox.open)close()}} onbeforeunload={e=>{if(dirty)e.preventDefault()}}/>
 
 {#if player}
  <Player pages={world} {trail} {appearance} bind:scale back={{label:'К мастеру',action:toggle}}/>
@@ -251,7 +251,7 @@
     <button class="btn btn-sm preset-filled-error-500 danger" data-drop onclick={()=>{close();editing=-1;draft=''}}>Сбросить</button></div>
    {/if}
   </dialog>
-  {#if panel&&!discard}
+  {#if panel&&!discard&&(ref<0||edges[ref])}
    <Context {items} bind:selected={ref} {side} {close}>
     {#snippet children(index:number)}
      <small>{edges[index].verb}</small><h2>{edges[index].name}</h2><p>{edges[index].role}</p><p>{edges[index].fact}</p>

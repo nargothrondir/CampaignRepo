@@ -1,9 +1,8 @@
 <script lang="ts">
  import {AppBar} from '@skeletonlabs/skeleton-svelte';
  import {Box} from '@lucide/svelte';
- import {Trail} from './trail.svelte';
  import Divider from './Divider.svelte';
- import Heading from './Heading.svelte';
+ import Heading,{Trail} from './Heading.svelte';
  import Context from './Context.svelte';
  import {tick} from 'svelte';
  import Type,{Appearance} from './Type.svelte';
@@ -42,7 +41,7 @@
   });
  });
 </script>
-<svelte:window bind:innerWidth={viewport} onkeydown={e=>{if(e.key==='Escape'&&side)close()}}/>
+<svelte:window bind:innerWidth={viewport} onkeydown={e=>{if(e.key==='Escape'&&!document.querySelector(':popover-open')&&side)close()}}/>
 <div class={['lab','paper','world',{dark:appearance.dark,detail,fold,zoom,side}]} data-theme="cerberus" data-scale={scale}>
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span>/ &nbsp; Северный прилив</span></AppBar.Headline>
@@ -75,7 +74,7 @@
    </div>
   {:else}<h1>Северный прилив</h1>{/if}
  </main>
- {#if panel}
+ {#if panel&&(selected<0||items[selected])}
   <Context {items} bind:selected {side} {close}>
    {#snippet children(index:number)}
     <h2>{items[index].name}</h2><p>{items[index].summary}</p>

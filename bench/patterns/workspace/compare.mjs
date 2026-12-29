@@ -194,7 +194,9 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.mouse.move(b.x+5,b.y+100);await page.mouse.down();
    await page.mouse.move(b.x-27,b.y+100,{steps:8});await page.mouse.up();
    await expect(right).toHaveAttribute('aria-valuenow','320');
-   await centered();await check('split');await hit('[data-dismiss]');
+   await centered();await check('split');
+   await el('#filter').fill('Леон');await hit('[data-more]');await page.keyboard.press('Escape');
+   await expect(el('#filter')).toHaveValue('Леон');await hit('[data-dismiss]');
   }
   if(mobile)for(const selector of ['[data-menu]','[data-edit]']){
    assert.ok(await el(selector).evaluate(button=>{
@@ -317,7 +319,9 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(ta).toHaveValue(text);await visible();await hit('[data-save]');
   await expect(save).toHaveAttribute('aria-busy','true');
   if(!portable)await page.screenshot({path:'results/'+name+'-busy.png'});
-  await expect(el('article section>p')).toContainText('ТЕСТ');
+  await page.goBack();await expect(el('h1')).toHaveText('Элиас Ренн');
+  await expect(ta).toHaveCount(0);await expect(el('.actions')).not.toContainText('Сохранено');
+  await page.goForward();await expect(el('article section>p')).toContainText('ТЕСТ');
   await hit('[data-edit]');await expect(ta).toHaveValue(text);await ta.fill('потерять');await hit('[data-cancel]');await hit('[data-drop]');
   await expect(el('article section>p')).toContainText('ТЕСТ');
   await hit('[data-view]');await clean();

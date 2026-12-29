@@ -14,7 +14,7 @@
   const target=selected;
   if(side){if(dialog.matches(':modal'))dialog.close();if(!dialog.open)dialog.show()}
   else if(!dialog.matches(':modal')){if(dialog.open)dialog.close();dialog.showModal()}
-  dialog.querySelector<HTMLElement>(target>=0?'[data-dismiss]':'#filter')?.focus({preventScroll:true});
+  dialog.querySelector<HTMLElement>(!side||target>=0?'[data-dismiss]':'#filter')?.focus({preventScroll:true});
  });
 </script>
 {#if side}<Divider bind:this={divider} right collapse={close}/>{/if}

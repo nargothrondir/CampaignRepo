@@ -219,8 +219,6 @@ main{flex:1}
 .lab .reference [data-visit]{margin-top:16px;background:var(--tone);color:var(--a)}
 .lab .reference [data-visit]:hover{background:var(--a);color:var(--on)}
 .lab .reader article>p:first-child{margin-top:0}
-@media(max-width:420px){
-}
 @media(max-width:365px){
  .lab .tools [data-view]{max-width:125px;white-space:normal}
 }
@@ -243,6 +241,7 @@ main{flex:1}
  .lab .preferences{top:56px}
 }
 @media(max-width:900px){
+ .lab .preferences{left:8px;right:auto}
  .lab .tools{justify-content:flex-start;gap:3px}
  .lab dialog:modal .picker:not([hidden]),.lab dialog:modal .picker .results,.lab dialog:modal .reference{flex:0 1 auto}
  .lab dialog:modal .picker .results{padding-bottom:12px}
