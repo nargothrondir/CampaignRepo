@@ -1,7 +1,7 @@
 /* Reading workspace from bench/ux-patterns 1a7c822, lab.css.
    Keep the lab's geometry local to the mounted Edition document. */
 .edition {
- & :is(.btn,.btn-icon,button:not(.mainbtn,.danger)) {min-width:0;border:0;background:transparent;box-shadow:none;color:inherit}
+ & :where(.btn,.btn-icon,button):not(.mainbtn,.danger) {min-width:0;border:0;background:transparent;box-shadow:none;color:inherit}
  & button:not(.btn,.btn-icon) {padding:0}
  & :is(h1,h2,h3,p) {margin:0}
  & small {text-transform:none}
@@ -278,3 +278,4 @@
 .edition .workspace .entry .eye {min-width:36px}
 .edition .document-main .reader .prose h3 {font:600 20px/27px var(--ui)}
 .edition .reader .prose p {margin-bottom:0}
+.edition .actions button.mainbtn {background:var(--a);color:var(--on)}

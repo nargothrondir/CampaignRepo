@@ -10,10 +10,11 @@ cp m3/web/src/{app.html,params.js} lab/src/
 sed -i 's/lang="en"/lang="ru"/' lab/src/app.html
 cp m3/web/src/routes/+layout.js lab/src/routes/
 cp bench/patterns/+page.svelte bench/patterns/workspace/{Lab.svelte,Player.svelte,Type.svelte,Tip.svelte,Divider.svelte,Heading.svelte,Context.svelte,people.ts,lab.css} lab/src/routes/
+cp bench/patterns/workspace/people.ts people.mts
 # Mount the original player component with only the synthetic public projection.
 # This avoids comparing GM preview controls with an actual player's workspace.
 node --input-type=module <<'JS'
-import {initial,project} from './bench/patterns/workspace/people.ts';
+import {initial,project} from './people.mts';
 import {writeFileSync} from 'node:fs';
 writeFileSync('lab/src/routes/world/+page.svelte',
   '<script lang="ts">import Player from "../Player.svelte";</script>\n<Player pages={'+JSON.stringify(project(initial))+'}/>\n');

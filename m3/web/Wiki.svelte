@@ -324,10 +324,9 @@
         {/key}
       </div>
     {:else if draft && base}
-      <form id="wiki-editor" method="post" onsubmit={save} onfocusin={rememberField}>
+
         <Article {t} page={base} {pages} {dossier} gm edition bind:zoom navigate={consult}
           subtitle={base.frontmatter.summary || base.frontmatter.category} {toolbar} heading={editingHeading} editor={writing}/>
-      </form>
   <dialog bind:this={lookup} aria-label={t('GM reference','Справка мастера')} onclose={finishLookup}>
     <div class="tools reference-actions">
       {#if reference}
@@ -442,14 +441,14 @@
     <button type="button" class="btn btn-sm" data-cancel disabled={saving} onclick={()=>{
       if(confirm(t('Discard this draft?', 'Удалить этот черновик?')))close();
     }}>{t('Cancel','Отмена')}</button>
-    <button type="submit" class="btn btn-sm mainbtn" data-save aria-busy={saving} disabled={saving || ['refresh','uncertain'].includes(problem)}>{saving?t('Saving…','Сохранение…'):t('Save','Сохранить')}</button>
+    <button type="submit" form="wiki-editor" class="btn btn-sm mainbtn" data-save aria-busy={saving} disabled={saving || ['refresh','uncertain'].includes(problem)}>{saving?t('Saving…','Сохранение…'):t('Save','Сохранить')}</button>
     {#if !desktop}<div class="tools">{@render utilities()}</div>{/if}
   {/if}
 {/snippet}
 
 {#snippet writing()}
   {#if draft}
-    <div class="editing">
+    <form id="wiki-editor" class="editing" method="post" onsubmit={save} onfocusin={rememberField}>
       {#if problem}
         <p role="alert">
           {#if problem === 'conflict'}
@@ -522,7 +521,7 @@
       <textarea aria-label="Markdown" name="body" bind:this={editor} readonly={saving} bind:value={draft.body} hidden={preview}></textarea>
       {#if preview}<div class="preview"><Article {t} page={draft as ArticleData} {pages} {dossier} gm navigate={consult}/></div>{/if}
       <button class="btn btn-sm draft-preview" type="button" data-preview aria-expanded={preview} onclick={()=>preview=!preview}>{preview?t('Return to draft','К черновику'):t('Draft · GM preview','Черновик · Предпросмотр мастера')}</button>
-    </div>
+    </form>
   {/if}
 {/snippet}
 
@@ -583,7 +582,7 @@
   }
 
   [data-reading] {min-width:0;min-height:0;display:flex;flex:1}
-  #wiki-editor {display:flex;align-items:stretch;min-width:0;min-height:0;flex:1}
+  #wiki-editor {align-items:stretch;min-width:0;min-height:0;flex:1;flex-direction:column}
   .editing .metadata:not([hidden]) {display:flex;flex-wrap:wrap;gap:.5rem .85rem;flex:0 1 auto;max-height:48dvh;overflow:auto;padding:.35rem}
   .metadata label {flex:1 1 15rem}
   .metadata .wide {flex-basis:100%}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {chromium,expect} from '@playwright/test';
-import {people,initial,project,chapters,notes,approved} from '../../.edition-source/bench/patterns/workspace/people.ts';
+import {people,initial,project,chapters,notes,approved} from '../../.edition-source/people.mts';
 
 const dir='bench/foundation/pairs';
 mkdirSync(dir,{recursive:true});
@@ -112,6 +112,16 @@ async function exercise(reference,role,mobile,mode){
       await field.focus();
       await field.evaluate(el=>{el.setSelectionRange(0,0);el.scrollTop=0});
       await capture('edit');
+      if(!reference){
+        const text=await field.inputValue();
+        await field.fill(text+' unsaved');
+        await hit(page.locator('[data-all]'));
+        await page.locator('#filter').fill('Элиас');
+        await page.locator('#filter').press('Enter');
+        await hit(page.locator('[data-dismiss]'));
+        await expect(field).toHaveValue(text+' unsaved');
+        await expect(page.locator('[role=alert]')).toHaveCount(0);
+      }
     }else{
       if(reference)await hit(page.locator('.world nav .results button').filter({hasText:'Элиас Ренн'}).first());
       await expect(page.locator('.head h1')).toHaveText('Элиас Ренн');
