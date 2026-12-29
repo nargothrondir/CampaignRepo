@@ -38,6 +38,19 @@
       const linked = lookup(key);
       return {href:linked ? resolve(dossier(linked.slug)) : '', missing:!linked};
     };
+    // Only managers receive relationship metadata. Resolve it against this
+    // snapshot, skipping ambiguous aliases and absent targets.
+    const labels = new SvelteMap<string,string>();
+    if (gm && Array.isArray(page.frontmatter.relationships)) {
+      for (const edge of page.frontmatter.relationships) {
+        if (typeof edge?.target !== 'string') continue;
+        const target = lookup(edge.target);
+        const label = edge.label || edge.type;
+        if (target && target !== page && typeof label === 'string' && !labels.has(target.slug)) {
+          labels.set(target.slug, label);
+        }
+      }
+    }
     let budget = 512 * 1024;
     const include = (key: string) => {
       const item = lookup(key);
@@ -54,7 +67,7 @@
         ALLOWED_ATTR:['class','href','src','alt','title','colspan','rowspan'],
         ADD_ATTR:['data-roll','data-mod','data-label'], ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false
       });
-      if (!fragment) return {backlinks,routes};
+      if (!fragment) return {backlinks,routes,labels};
       const campaign = /^\/campaigns\/(\d+)\//.exec(resolve(dossier(page.slug)))?.[1];
       for (const img of fragment.querySelectorAll('img')) {
         const name = /^\/?wiki\/media\/([\p{L}\p{N}_.-]+\.png)$/u.exec(img.getAttribute('src') || '')?.[1];
@@ -92,9 +105,9 @@
         lead = document.createDocumentFragment();
         while (first.firstChild) lead.append(first.firstChild);
       }
-      return {fragment,lead,backlinks,routes};
+      return {fragment,lead,backlinks,routes,labels};
     } catch {
-      return {backlinks,routes};
+      return {backlinks,routes,labels};
     }
   });
 
@@ -135,6 +148,9 @@
         if (item && item.slug !== page.slug) links.set(item.slug,item);
       }
     }
+    for (const item of pages) {
+      if (result.labels.has(item.slug)) links.set(item.slug,item);
+    }
     for (const fragment of [result.lead,result.fragment]) {
       for (const link of fragment?.querySelectorAll('a[href]') ?? []) {
         const item = result.routes.get((link.getAttribute('href') ?? '').split('#')[0]);
@@ -145,7 +161,7 @@
     return [...links.values()];
   });
   const items = $derived(related.map(({slug,frontmatter:f}) => ({
-    slug, name:f.name, summary:f.summary || f.category
+    slug, name:f.name, summary:result.labels.get(slug) || f.summary || f.category
   })));
   const wide = new MediaQuery('(min-width: 1100px)');
   let selected = $state(-1);

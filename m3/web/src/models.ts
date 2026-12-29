@@ -11,6 +11,7 @@ export type Invite = {
 export type Fields = {
   name: string; category: string; summary?: string; visibility?: string;
   playerId?: string; playerName?: string; playerDescription?: string; hidePortraitFromPlayers?: boolean;
+  relationships?: {target:string; type:string; label?:string}[];
   knownToPlayers?: boolean; keyLinks?: string[]; approvalStatus?: string; tags?: string[]; aliases?: string[];
 };
 export type ArticleData = { slug: string; body: string; frontmatter: Fields };

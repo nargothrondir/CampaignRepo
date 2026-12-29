@@ -14,6 +14,7 @@ const gm=people.map(p=>({
   slug:'actor-'+p.id,sha:'a'.repeat(40),
   frontmatter:{name:p.name,category:'npc',summary:p.role,visibility:initial[p.id]?'players':'gm',
     approvalStatus:approved(p.id)?'approved':'pending',
+    relationships:p.id?[]:people.slice(1).map(other=>({target:'actor-'+other.id,type:'contact',label:other.verb})),
     keyLinks:p.id?[]:people.slice(1).map(other=>'actor-'+other.id),
     ...(p.alias?{playerName:p.alias,playerDescription:world[0].summary,playerId:'person-0'}:{})},
   body:':::gm\n'+notes[p.id]+'\n:::\n\n'+p.fact+'\n\n'+(p.id?'':story(chapters))
@@ -110,6 +111,7 @@ async function exercise(reference,role,mobile,mode){
       }
       await hit(page.locator('[data-all]'));
       await expect(page.locator('[data-related]')).toHaveCount(40);
+      await expect(page.locator('[data-related]').first()).toContainText('Передал карту');
       await capture('links');
       await hit(page.locator('[data-dismiss]'));
       await hit(page.locator(reference?'[data-edit]':'[data-reading] [data-edit]'));
@@ -120,9 +122,11 @@ async function exercise(reference,role,mobile,mode){
       await field.evaluate(el=>{el.setSelectionRange(0,0);el.scrollTop=0});
       await capture('edit');
       if(!reference){
+        await expect(page.locator('[data-save]')).toBeDisabled();
         const text=await field.inputValue();
         await field.fill(text+' unsaved');
         await hit(page.locator('[data-all]'));
+        await expect(page.locator('[data-save]')).toBeEnabled();
         await page.locator('#filter').fill('Элиас');
         await page.locator('#filter').press('Enter');
         await hit(page.locator('[data-dismiss]'));

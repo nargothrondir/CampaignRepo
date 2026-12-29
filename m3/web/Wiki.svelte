@@ -30,6 +30,12 @@
   });
 
   let draft = $state<{create: boolean, editTemplate: boolean, slug: string, sha: string | null, template: {path: string, sha: string} | null, originalBody?: string, body: string, previous: Partial<Fields>, frontmatter: Fields} | null>(null);
+  const unchanged = $derived.by(() => {
+    const item = draft;
+    if (!item || item.create || item.body !== item.originalBody) return false;
+    return (['name','category','summary','visibility','playerName','playerDescription','hidePortraitFromPlayers'] as const)
+      .every(key => item.previous[key] === item.frontmatter[key]);
+  });
   let saving = $state(false);
   let problem = $state('');
   let stale = $state(false);
@@ -221,7 +227,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!manager || !draft || saving || signal.aborted || ['refresh','uncertain'].includes(problem)) return;
+    if (!manager || !draft || unchanged || saving || signal.aborted || ['refresh','uncertain'].includes(problem)) return;
     const {create, slug, sha, frontmatter, body} = draft;
     const key = create ? slug.trim() || slugify(frontmatter.name) : slug;
     if (!key || !frontmatter.name.trim() || !frontmatter.category.trim() || (!create && !sha)) {
@@ -438,7 +444,7 @@
     <button type="button" class="btn btn-sm" data-cancel disabled={saving} onclick={()=>{
       if(confirm(t('Discard this draft?', 'Удалить этот черновик?')))close();
     }}>{t('Cancel','Отмена')}</button>
-    <button type="submit" form="wiki-editor" class="btn btn-sm mainbtn" data-save aria-busy={saving} disabled={saving || ['refresh','uncertain'].includes(problem)}>{saving?t('Saving…','Сохранение…'):t('Save','Сохранить')}</button>
+    <button type="submit" form="wiki-editor" class="btn btn-sm mainbtn" data-save aria-busy={saving} disabled={unchanged || saving || ['refresh','uncertain'].includes(problem)}>{saving?t('Saving…','Сохранение…'):t('Save','Сохранить')}</button>
     {#if !desktop}<div class="tools">{@render utilities()}</div>{/if}
   {/if}
 {/snippet}
@@ -511,7 +517,7 @@
         {#if !unconfirmed(draft.frontmatter) && draft.frontmatter.visibility !== 'players'}
           <LockKeyhole size={16}/> {t('GM only','Только мастер')}
         {:else}
-          <FileText size={16}/> {t('Source · check audience','Исходный текст · проверьте видимость')}
+          <FileText size={16}/> {t('Source · check audience','Текст · проверьте видимость')}
         {/if}
         <span class="length">{draft.body.length} {t('chars','зн.')}</span>
       </strong>
@@ -544,7 +550,14 @@
           onclick={() => draft ? consult(page) : read(page)}>
           <span class="identity">{page.frontmatter.name}<small>{page.frontmatter.summary || page.frontmatter.category}</small></span>
         </button>
-        {#if !draft}{@render eye(page)}{/if}
+        {#if !draft}
+          {@render eye(page)}
+        {:else if !unconfirmed(page.frontmatter)}
+          <span class="eye saved-eye" data-muted={!hasPlayerView(page.frontmatter)}>
+            {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
+            <span class="sr-only">{hasPlayerView(page.frontmatter) ? t('Published','Опубликовано') : t('Unpublished','Не опубликовано')} · {page.frontmatter.name}</span>
+          </span>
+        {/if}
       </div>
     {:else}
       <p>{t('No matching pages.','Страницы не найдены.')}</p>

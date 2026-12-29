@@ -9,3 +9,32 @@ E2–E5 and E7 target existing routes. Use the projected wiki for player referen
 E6 uses the revision-bound editor for visibility review. No quick write while drafting. The existing write path can normalize content and change public identity fields (m3/server/src/wiki_write.rs). It cannot verify the exact prospective projection. Do not automatically approve or retry, or infer access from an eye icon.
 
 E8 requires independent review, the Foundation browser matrix, full Kit checks, recovery verification and owner approval before replacing Preview. On rollback drain pending writes, switch back to the verified matching UI and server, then check current revisions and access. Never restore an older database to reverse a UI change.
+
+## Source transfer and comparison
+
+The document workspace reuses the approved layout and rules from
+`bench/patterns/workspace` at `1a7c822`. The scoped stylesheet is
+`m3/web/edition.css`. App and Wiki own the shell and catalog. Article mounts
+Heading and Context against the active snapshot. The dashboard, campaign
+index, board and administration remain separate screens.
+
+The UI Foundation workflow produces two different kinds of evidence.
+
+- Download `edition-pairs` for 16 Chromium pairs and `measurements.json`.
+  The left side runs the pinned prototype. The right side runs the static
+  client against read-only responses derived from the same synthetic people.
+  Check both themes at 1200×675 and 390×844. Compare the GM reading, links
+  and editing views and the player reading view. The player harness mounts
+  Player directly with the public projection. These captures cannot establish
+  server authorization or persistence. Geometry is diagnostic, not a pixel gate.
+- Download `foundation-preview` for the separate Rust rehearsal. It uses the
+  pinned synthetic writer with the candidate static files. Check both roles,
+  access boundaries, edits, revision conflicts, interrupted requests and CSP.
+  The Kit workflow also checks both architectures and rollback.
+
+The app edits the full Markdown source under the existing revision contract.
+The prototype edits a private excerpt in memory. Never treat a whole document
+as a private note based on its opening block. While drafting, rail eyes show
+the saved snapshot only. They cannot trigger a second write. The GM reference
+uses relationship labels when available. Player links come from the server's
+projected documents. No fixture or prototype entry point ships with Preview.

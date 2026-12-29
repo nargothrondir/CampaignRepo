@@ -28,7 +28,7 @@
   <Tip type="button" class="btn-icon btn-icon-sm" data-dismiss label={t('Close reference','Закрыть справку')} onclick={close}><X size={18}/></Tip>
  </div>
  <div hidden={selected>=0} class="picker">
-  <input id="filter" type="search" placeholder={t('Name or connection','Имя или связь')} aria-label={t('Find a connection','Поиск связи')} bind:value={term}/>
+  <input id="filter" type="search" placeholder={t('Name or description','Имя или описание')} aria-label={t('Find a connection','Поиск связи')} bind:value={term}/>
   <div class="results">
    {#each rows as item (item.slug)}
     <button type="button" data-related={item.name} onclick={e=>{last=e.currentTarget;selected=item.index}}><span class="identity">{item.name}<small>{item.summary}</small></span><ChevronRight size={18}/></button>

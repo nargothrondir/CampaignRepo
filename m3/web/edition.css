@@ -89,7 +89,8 @@
 & details:not([open])>.public span{transform:rotate(-90deg)}
 .editing{flex:1;gap:8px;padding-block:12px;max-width:calc(730px + 2 * var(--pad))}
 .editing strong{border-left:3px solid var(--warn);background:var(--warm);padding:6px 10px}
-.length{margin-left:auto;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.saved-eye{display:flex;align-items:center;opacity:.75}
+.length{white-space:nowrap;margin-left:auto;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
 & textarea{flex:1;min-height:0;resize:none;padding:6px 10px;font:var(--body);background:transparent;border:0;color:inherit;caret-color:var(--a)}
 & textarea:focus{outline:none;box-shadow:inset 2px 0 var(--a)}
 & textarea:focus-visible{outline:none;box-shadow:inset 3px 0 var(--a);background:color-mix(in srgb,var(--tone) 18%,var(--bg))}
