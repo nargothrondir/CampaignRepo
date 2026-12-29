@@ -1,8 +1,6 @@
 <script lang="ts">
- import Tip from './Tip.svelte';
  import Split from 'split-grid';
  import {onMount} from 'svelte';
- import {Settings2} from '@lucide/svelte';
  let {collapse,right=false}:{collapse:()=>void,right?:boolean}=$props();
  const key=$derived(right?'edition.context.width':'edition.catalog.width');
  const initial=$derived(right?288:240);
@@ -22,7 +20,6 @@
  function persist(){
   try{localStorage.setItem(key,String(preferred))}catch{/* Session-only when storage is unavailable. */}
  }
- export function reset(){change(initial);persist()}
  function keys(e:KeyboardEvent){
   const step=e.shiftKey?24:8;
   const sizes:Record<string,number>={Home:min,End:ceiling,ArrowUp:width+step,ArrowDown:width-step,ArrowLeft:width+(right?step:-step),ArrowRight:width+(right?-step:step)};
@@ -45,14 +42,4 @@
 <div class={['divider',{right}]} bind:this={gutter} role="slider" aria-controls={right?'context':'catalog'} aria-orientation="horizontal" tabindex="0"
  aria-label={right?'Ширина связей':'Ширина каталога'} aria-valuemin={min} aria-valuemax={ceiling} aria-valuenow={width} aria-valuetext={width+' пикселей'}
  aria-describedby={right?'context-help':'width-help'} onkeydown={keys}></div>
-{#if right}
-<span id="context-help" hidden>Потяните или используйте стрелки. Enter закрывает связи</span>
-{:else}
-<Tip class="adjust btn-icon btn-icon-sm" label="Настроить ширину каталога" popovertarget="widths" data-grip><Settings2 size={16}/></Tip>
-<span id="width-help" hidden>Потяните или используйте стрелки. Enter сворачивает каталог.</span>
-<div id="widths" popover="auto">
- <label>Ширина каталога · {width} px<input type="range" {min} max={ceiling} value={width} oninput={e=>change(e.currentTarget.valueAsNumber)} onchange={persist}/></label>
- <button class="btn btn-sm" onclick={reset}>Вернуть 240 px</button>
-</div>
-
-{/if}
+<span id={right?'context-help':'width-help'} hidden>Потяните или используйте стрелки. Enter {right?'закрывает связи':'сворачивает каталог'}.</span>

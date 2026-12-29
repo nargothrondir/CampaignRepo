@@ -46,8 +46,8 @@
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span>/ &nbsp; Северный прилив</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-   <Type {appearance} bind:scale/>
    {#if back}<button class="btn btn-sm" data-leave onclick={back.action}>{back.label}</button>{/if}
+   <Type {appearance} bind:scale/>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">

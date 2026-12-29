@@ -48,8 +48,6 @@
 .fold .workspace nav,.zoom .workspace nav,.zoom .banner,.zoom .shortcut{display:none}
 .line{min-height:42px}
 .workspace nav{position:relative}
-.lab #widths{position:fixed;inset:50% auto auto 312px;transform:translate(8px,-50%);background:var(--bg);color:var(--ink);padding:14px;border-radius:10px;box-shadow:0 5px 26px #08132525;border:1px solid var(--rule);font-size:14px}
-#widths input{display:block;accent-color:var(--a);width:100%;height:28px;margin:8px 0}
 .lab input::placeholder{color:var(--dim);opacity:1}
 .lab input[type=search]{background:var(--bg);border:1px solid light-dark(#85887e,#818a80);border-radius:var(--radius-base);margin:2px 12px 12px;padding:8px 12px;min-width:0;width:auto;font:400 14px/19px var(--ui)}
 .results,.reader,.reference{overflow:auto;overscroll-behavior:contain;flex:1}
@@ -97,7 +95,7 @@ main{flex:1}
 .reference small{color:var(--a);display:block;margin-bottom:6px}
 @media(max-width:1100px){.side .shortcut:last-child,.side .head span,.side .label span{display:none}.side{--pad:16px}}
 @media(max-width:900px){
- #widths:popover-open,.lab .grip,.lab .brand,.lab:not(.detail) main,.detail .workspace nav,.label span,.lab [data-focus],.targets .shortcut:last-child{display:none}
+ .lab .brand,.lab:not(.detail) main,.detail .workspace nav,.label span,.lab [data-focus],.targets .shortcut:last-child{display:none}
  .lab:not(.detail) .desk{flex:0 0 0}.lab:not(.detail) .workspace nav{display:flex;flex:1}.lab .banner{display:block}
  .lab .bar{padding:4px 6px}.lab .tools{width:100%;justify-content:space-between;gap:0}
  .lab :is(.btn,.btn-icon){font-size:13px;min-height:44px}.lab .btn-icon{width:44px;font-size:20px}.lab .btn{padding:6px 9px}
@@ -152,7 +150,7 @@ main{flex:1}
  .lab .tools{flex-wrap:wrap}
  .lab .tools [data-view] svg{display:none}
  .lab .tools [data-view]{font-size:12px}
- .lab .tools [data-view],.lab .tools [data-leave]{margin-left:auto}
+ .lab .tools [data-theme-mode]{margin-left:auto}
 
  .lab .entry .eye:focus-visible{outline-offset:-3px}
 
@@ -170,7 +168,6 @@ main{flex:1}
 }
 .lab main .reader{padding-inline:0}
 .lab .reader article{max-width:none;width:min(var(--measure),calc(100cqi - 2 * var(--pad)));margin-inline:auto}
-.lab [data-reset-context]{margin-left:auto}
 .lab .tool svg,.lab .tools svg{flex:none}
 .lab main .actions,.lab .targets{overflow:visible}
 .lab main .reader{scrollbar-gutter:stable both-edges}
@@ -186,16 +183,13 @@ main{flex:1}
 .edition-tip{background:#182c25;color:#fffef7;border-radius:6px;padding:6px 10px;font:500 13px/19px inter,system-ui,sans-serif;max-width:280px;box-shadow:0 4px 14px #102a2026;z-index:80}
 .edition-tip[hidden]{display:none}
 .lab .publish [role=alert]{color:var(--warn);background:var(--warm);padding:8px}
-.lab .adjust,.lab .divider{display:none}
+.lab .divider{display:none}
 @media(min-width:901px){
  .lab:not(.fold):not(.zoom) .workspace{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:240px 10px 1fr}
  .lab:not(.fold):not(.zoom) .divider,.lab.side .divider.right{display:grid;place-items:center;cursor:col-resize;touch-action:none;background:linear-gradient(to right,var(--nav) 45%,var(--rule) 45% 55%,var(--bg) 55%)}
  .divider::after{content:'';height:36px;width:3px;border-radius:3px;background:var(--dim)}
  .lab .divider:is(:focus-visible,:hover)::after{background:var(--a);width:5px;height:64px}
  .workspace nav{border:0}
- .workspace nav .line{padding-right:46px}
- .lab:not(.fold):not(.zoom) .adjust{display:flex;position:absolute;grid-column:1/2;grid-row:1/2;top:4px;right:3px}
- .lab #widths{left:min(25vw,310px);top:60px;transform:none}
 }
 @media(max-width:1100px){.lab.side{--pad:16px}.side .actions small{display:none}}
 @media(max-width:900px),(pointer:coarse){
@@ -230,7 +224,7 @@ main{flex:1}
 }
 .preferences strong{padding:8px 10px;color:var(--dim);font-size:13px}
 .lab .preferences .btn{width:100%;justify-content:flex-start;gap:10px}
-.preferences button svg:last-child:not(:first-child),.preferences [data-size] svg{margin-left:auto}
+.preferences [data-size] svg{margin-left:auto}
 .lab .feedback{background:var(--ink);color:var(--bg);border-radius:8px;font:500 14px/20px var(--ui);display:flex;align-items:center;gap:12px;padding:8px 12px}
 .lab .feedback button{color:inherit}
 .lab .feedback button:hover:enabled{background:transparent;color:inherit}
@@ -241,7 +235,6 @@ main{flex:1}
  .lab .preferences{top:56px}
 }
 @media(max-width:900px){
- .lab .preferences{left:8px;right:auto}
  .lab .tools{justify-content:flex-start;gap:3px}
  .lab dialog:modal .picker:not([hidden]),.lab dialog:modal .picker .results,.lab dialog:modal .reference{flex:0 1 auto}
  .lab dialog:modal .picker .results{padding-bottom:12px}

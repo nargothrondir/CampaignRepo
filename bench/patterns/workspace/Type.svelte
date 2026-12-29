@@ -21,20 +21,14 @@
  import Tip from './Tip.svelte';
  let {appearance,scale=$bindable(16)}:{appearance:Appearance,scale?:number}=$props();
  const modes=[{id:'system',name:'Как в системе',icon:Monitor},{id:'light',name:'Светлая',icon:Sun},{id:'dark',name:'Тёмная',icon:Moon}];
- const current=$derived(modes.find(m=>m.id===appearance.mode)??modes[0]);
- let themes:HTMLDivElement,reading:HTMLDivElement;
+ const index=$derived(modes.findIndex(mode=>mode.id===appearance.mode));
+ const current=$derived(modes[index]);
+ const next=$derived(modes[(index+1)%modes.length]);
+ let reading:HTMLDivElement;
 </script>
-<Tip data-theme-mode={current.id} class="btn-icon btn-icon-sm" label={'Тема · '+current.name} popovertarget="themes">
+<Tip data-theme-mode={current.id} class="btn-icon btn-icon-sm" label={'Тема · '+current.name+'. Переключить на «'+next.name+'»'} onclick={()=>appearance.choose(next.id)}>
  <current.icon size={18}/>
 </Tip>
-<div id="themes" class="preferences" bind:this={themes} popover="auto" role="group" aria-label="Тема оформления">
- <strong>Тема оформления</strong>
- {#each modes as mode (mode.id)}
-  <button class="btn btn-sm" data-mode={mode.id} aria-pressed={mode.id===current.id} onclick={()=>{appearance.choose(mode.id);themes.hidePopover()}}>
-   <mode.icon size={18}/>{mode.name}{#if mode.id===current.id}<Check size={18}/>{/if}
-  </button>
- {/each}
-</div>
 <Tip data-more class="btn-icon btn-icon-sm" label="Настройки чтения" popovertarget="reading"><Ellipsis size={18}/></Tip>
 <div id="reading" class="preferences" bind:this={reading} popover="auto" role="group" aria-label="Настройки чтения">
  <strong>Размер текста документа</strong>

@@ -149,8 +149,8 @@
  <AppBar class="banner"><AppBar.Toolbar class="bar">
   <AppBar.Headline class="brand"><Box size={20}/> CampaignRepo <span> / &nbsp; Северный прилив · Макет без API</span></AppBar.Headline>
   <AppBar.Trail class="tools">
-    <Type {appearance} bind:scale/>
     <Tip data-view label={unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'} class="btn btn-sm tool" disabled={editing>=0||unknown>=0} onclick={toggle}><ScanEye size={18}/><span class="touch">{unknown>=0?'Сначала проверьте видимость':shown[id]?'Глазами игрока':'Обзор мира игрока'}</span></Tip>
+    <Type {appearance} bind:scale/>
   </AppBar.Trail>
  </AppBar.Toolbar></AppBar>
  <div class="workspace">

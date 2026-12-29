@@ -49,23 +49,39 @@ async function run(pattern,mobile,dark,portable=false,short=false){
  try{
   console.log(name,portable);
   await page.goto((portable?pathToFileURL('results/prototypes.html').href:origin+'/')+'#'+pattern);
-  async function choose(mode){
-   await hit('[data-theme-mode]');await hit('[data-mode="'+mode+'"]');
-  }
   async function theme(){
    const chooser=el('[data-theme-mode]'),root=el('.lab'),current=dark?'dark':'light',other=dark?'light':'dark';
+   await expect(el('#themes,#widths,[data-grip],[data-reset-context]')).toHaveCount(0);
    await expect(chooser).toHaveAttribute('data-theme-mode','system');
    await expect(root).toHaveCSS('color-scheme',current);
    await page.emulateMedia({colorScheme:other});await expect(root).toHaveCSS('color-scheme',other);
-   await choose(current);await expect(root).toHaveCSS('color-scheme',current);
-   await choose(other);
+   await hit('[data-theme-mode]');
+   await expect(chooser).toHaveAttribute('data-theme-mode','light');
+   await expect(root).toHaveCSS('color-scheme','light');
+   await expect(el(':popover-open')).toHaveCount(0);
+   if(mobile)await hit('[data-theme-mode]');else await chooser.press('Enter');
+   await expect(chooser).toHaveAttribute('data-theme-mode','dark');
    if(!portable&&!mobile&&!short&&!dark&&page.url().startsWith(origin)){
-    await page.reload();await expect(chooser).toHaveAttribute('data-theme-mode',other);
+    await page.reload();await expect(chooser).toHaveAttribute('data-theme-mode','dark');
    }
-   await page.emulateMedia({colorScheme:current});await expect(root).toHaveCSS('color-scheme',other);
-   await choose('system');await expect(root).toHaveCSS('color-scheme',current);
+   await page.emulateMedia({colorScheme:current});await expect(root).toHaveCSS('color-scheme','dark');
+   await hit('[data-theme-mode]');await expect(chooser).toHaveAttribute('data-theme-mode','system');
+   await expect(root).toHaveCSS('color-scheme',current);
   }
-  await el('[data-search]').waitFor();await theme();
+  async function toolsOrder(){
+   const buttons=el('.tools button:visible');
+   assert.ok(await buttons.last().evaluate(n=>n.hasAttribute('data-more')));
+   const first=el('[data-view],[data-leave]');
+   if(await first.count())assert.ok((await first.boundingBox()).x<(await el('[data-theme-mode]').boundingBox()).x);
+   assert.ok((await el('[data-theme-mode]').boundingBox()).x<(await el('[data-more]').boundingBox()).x);
+  }
+  async function setWidth(){
+   const divider=el('.divider:not(.right)');
+   await divider.press('End');
+   for(let i=0;i<4;i++)await divider.press('Shift+ArrowLeft');
+   await expect(divider).toHaveAttribute('aria-valuenow','276');
+  }
+  await el('[data-search]').waitFor();await theme();await toolsOrder();
   await el('[data-eye="3"]').waitFor();
   if(!portable)await page.evaluate(axe.source);
   const sample='Ёж Щука йод съёмка Дд Лл Жж Цц Чч Ээ Яя Ъъ ьы Юю Фф';
@@ -91,7 +107,6 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   }
   await page.evaluate(()=>document.querySelectorAll('[id^=probe-]').forEach(n=>n.remove()));
   await check('index');
-  await hit('[data-theme-mode]');await check('theme');await page.keyboard.press('Escape');
   await hit('[data-more]');await check('reading');await page.keyboard.press('Escape');
   const catalog=await el('nav .results').first().evaluate(n=>Array.from(n.children).filter(b=>b.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom).length);
   const eye=i=>el('[data-eye="'+i+'"]');
@@ -168,7 +183,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await page.setViewportSize({width:1200,height});await expect(gutter).toHaveAttribute('aria-valuenow','364');
    await gutter.press('Enter');await expect(el('[data-menu]')).toBeFocused();
    await page.keyboard.press('Enter');await expect(gutter).toBeVisible();
-   await hit('[data-grip]');await el('[type=range]').fill('276');
+   await setWidth();
    await check('width');await page.keyboard.press('Escape');
    await hit('[data-menu]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
    await hit('[data-menu]');await hit('[data-focus]');await expect(el('.workspace nav')).toBeHidden();await hit('[data-menu]');
@@ -307,7 +322,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    await expect(el('dialog:modal .reference')).toBeVisible();
    await page.setViewportSize({width:1200,height});
    await expect(el('.side .reference')).toBeVisible();
-   await expect(el('[type=range]')).toHaveValue('276');
+   await expect(el('.divider:not(.right)')).toHaveAttribute('aria-valuenow','276');
   }
   await hit('[data-back]');await expect(el('#filter')).toHaveValue('Леон Мар-Вега');
   await hit('[data-dismiss]');await expect(el('[data-all]')).toBeFocused();
@@ -326,6 +341,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
   await expect(el('article section>p')).toContainText('ТЕСТ');
   await hit('[data-view]');await clean();
   async function readWorld(standalone=false){
+   await toolsOrder();
    if(mobile)await hit('.world nav .results button:first-child');
    await expect(el('.world h1')).toHaveText('Серая чайка');
    await expect(el('.world [data-all]')).toHaveCount(0);
@@ -335,7 +351,7 @@ async function run(pattern,mobile,dark,portable=false,short=false){
    assert.equal(await lookup('мерной цепью'),1);await search.fill('');
    await hit('.world nav .results button:nth-child(2)');
    if(standalone&&!mobile){
-    await hit('[data-grip]');await el('[type=range]').fill('276');await page.keyboard.press('Escape');
+    await setWidth();await page.keyboard.press('Escape');
     await page.mouse.move(0,0);await page.keyboard.press('Escape');
    }
    await clean();await centered();await check(standalone?'world':'player');
@@ -352,14 +368,14 @@ async function run(pattern,mobile,dark,portable=false,short=false){
     await centered();
     const right=el('.divider.right');
     if(!standalone)await expect(right).toHaveAttribute('aria-valuenow','320');
-    await hit('[data-reset-context]');await expect(right).toHaveAttribute('aria-valuenow','288');
+    await expect(el('[data-reset-context]')).toHaveCount(0);
     await right.press('Home');await expect(right).toHaveAttribute('aria-valuenow','252');
     await right.press('ArrowLeft');await expect(right).toHaveAttribute('aria-valuenow','260');
     await right.press('Enter');await expect(el('[data-all]')).toBeFocused();
     await hit('[data-all]');await expect(right).toHaveAttribute('aria-valuenow','260');
     await right.press('Shift+ArrowLeft');await right.press('Shift+ArrowLeft');await right.press('ArrowLeft');
     await expect(right).toHaveAttribute('aria-valuenow','316');
-    await hit('[data-reset-context]');await centered();
+    await centered();
    }
    await check(standalone?'world-links':'player-links');
    if(mobile){
