@@ -33,8 +33,11 @@
   const unchanged = $derived.by(() => {
     const item = draft;
     if (!item || item.create || item.body !== item.originalBody) return false;
-    return (['name','category','summary','visibility','playerName','playerDescription','hidePortraitFromPlayers'] as const)
-      .every(key => item.previous[key] === item.frontmatter[key]);
+    // Binding an absent optional field can initialize it to the control's
+    // empty value. Compare input values without rewriting the snapshot.
+    return Boolean(item.previous.hidePortraitFromPlayers) === Boolean(item.frontmatter.hidePortraitFromPlayers)
+      && (['name','category','summary','visibility','playerName','playerDescription'] as const)
+        .every(key => (item.previous[key] ?? '') === (item.frontmatter[key] ?? ''));
   });
   let saving = $state(false);
   let problem = $state('');
