@@ -65,6 +65,8 @@
    }
   }
   shown[target]=confirmed[target];unknown=-1;
+  // Re-enable the trigger before the native dialog restores focus.
+  await tick();
   confirmBox.close();
   toaster.success({title:(shown[target]?'Открыто · ':'Скрыто · ')+candidate.name});
  }
