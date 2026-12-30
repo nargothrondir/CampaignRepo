@@ -125,8 +125,27 @@ async function exercise(role, touch, lang, mode) {
     const pin=page.locator('.pin').filter({hasText:'Сущность во Тьме'}).first();
     await pin.waitFor();
     await capture('board');
-    await activate(pin);
+    // Hold the real session request long enough to inspect the transition.
+    const gate=Promise.withResolvers();
+    await page.route(origin+'/api/m5/session',async route=>{
+      await gate.promise;
+      await route.continue();
+    },{times:1});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    try {
+      await activate(pin);
+      const status=page.locator('main[aria-busy="true"] [role="status"]');
+      await expect(status).toHaveAccessibleName(lang==='ru'?'Загрузка…':'Loading…');
+      await expect(status).toHaveText('');
+      await expect(status.locator('svg')).toBeVisible();
+      await expect(status.locator('svg')).toHaveCSS('animation-name','none');
+      await page.screenshot({path:'bench/foundation/'+prefix+'-loading.png'});
+    } finally {
+      gate.resolve();
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    }
     await page.locator('.dossier h1').waitFor();
+    await expect(page.locator('main')).toHaveAttribute('aria-busy','false');
     await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
     assert.ok(!/Альбрехт|Совет хранителей/.test(await page.locator('body').innerText()));
     await expect(page.locator('.dossier .portrait img')).toHaveCount(0);
@@ -151,6 +170,29 @@ async function exercise(role, touch, lang, mode) {
     await expect(page.locator('[data-page="council"] [data-player-view]')).toHaveCount(0);
     if(role==='player') await expect(page.locator('[data-player-view],[data-members]')).toHaveCount(0);
     await capture('wiki');
+    const tools=page.locator('[data-palette], [data-settings], [data-new-page], [data-logout], [data-page="albrecht"] :is([data-player-view],[data-visibility],[data-read],[data-edit])');
+    await expect(tools).toHaveCount(role==='gm'?8:2);
+    for(const tool of await tools.all()){
+      await expect(tool).toHaveAccessibleName(/.+/);
+      await expect(tool).toHaveText('');
+      await expect(tool.locator('svg')).toBeVisible();
+      const box=await tool.boundingBox();
+      assert.ok(box.width>=44 && box.height>=44,'Minimum icon target 44px');
+    }
+    if(!touch && role==='gm'){
+      const settings=page.locator('[data-settings]');
+      const hint=page.getByRole('tooltip').filter({hasText:lang==='ru'?'Настройки':'Settings'});
+      await settings.hover();
+      await expect(hint).toBeVisible();
+      await page.mouse.move(0,0);
+      await expect(hint).toBeHidden();
+      await page.locator('[data-palette]').focus();
+      await page.keyboard.press('Tab');
+      await expect(settings).toBeFocused();
+      await expect(hint).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(hint).toBeHidden();
+    }
     await measure('workspace',page.locator('main'));
     await measure('directory',page.locator('[data-page]').first().locator('..'));
     await measure('first',page.locator('[data-page]').first());
