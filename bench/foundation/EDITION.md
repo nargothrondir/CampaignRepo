@@ -25,7 +25,15 @@ E2–E5 target existing routes. E7 covers only part of the remaining screens. Us
 
 E6 uses the revision-bound editor for visibility review. Parallel publication remains blocked while a draft is open. The existing write path can normalize content and change public identity fields (m3/server/src/wiki_write.rs). It cannot verify the exact prospective projection. Do not automatically approve or retry, or infer access from an eye icon.
 
-E8 remains open for recovery and owner acceptance. It requires independent review, the Foundation browser matrix, full Kit checks, recovery verification and owner approval before replacing Preview. On rollback drain pending writes, switch back to the verified matching UI and server, then check current revisions and access. Never restore an older database to reverse a UI change.
+## E8 acceptance
+
+The owner accepted Edition at [PR #3](https://github.com/nargothrondir/CampaignRepo/pull/3) head `d056f14`, identical in content to merge `7ff63ed`. GM dossiers support browser Back and Forward with a draft guard. Mobile keeps a separate Catalog button and page actions. The approved exception uses an Edit icon without its text label at widths up to 420 px.
+
+- Review covered [16 reference pairs](https://github.com/nargothrondir/CampaignRepo/actions/runs/52696542294) and the [Rust Preview](https://github.com/nargothrondir/CampaignRepo/actions/runs/52696542278) with `Findings []`.
+- [Foundation on `7ff63ed`](https://github.com/nargothrondir/CampaignRepo/actions/runs/52704666649) passed the paired comparison, real amd64 Preview and Kit browser and rollback checks on amd64 and arm64. Independent review confirmed synthetic recovery.
+- [Legacy](https://github.com/nargothrondir/CampaignRepo/actions/runs/52704674712) and [Kit](https://github.com/nargothrondir/CampaignRepo/actions/runs/52704674776) passed on PR #1’s synthetic merge `47e4615`. [Publication](https://github.com/nargothrondir/CampaignRepo/actions/runs/52704666442) was skipped.
+
+Preview replacement requires separate approval. Production remains blocked. On rollback drain pending writes, switch back to the verified matching UI and server, then check current revisions and access. Never restore an older database to reverse a UI change.
 
 ## Source transfer and comparison
 

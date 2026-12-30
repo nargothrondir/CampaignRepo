@@ -51,9 +51,9 @@ Linux amd64, Node 24.24.0, Rust 1.100.1. The integrated run passed the round tri
 
 The rust-anything MCP scan of the membership and invite routes with auth, permissions and database helpers classified four units as caution. Its strict tool self-test is separate from the application evidence. No unit gate or whole-app certification is claimed. The [matrix check](../../scripts/m5-matrix.py) accounts for all 34 workflows, 35 pages and 160 explicit HTTP methods. Assignment does not establish behavioral parity. Keep U04–U34 open, including full editing, the board, imports, backups, remote storage and integration parity. No M6 switch or release approval follows from this run.
 
-## Proposed sequence after M5.2
+## Scope after M5.2
 
-Complete [Edition E8](../../bench/foundation/EDITION.md) before starting M5.3. The owner approved M0–M8. The following breakdown remains a proposal. Track coverage in the [matrix](matrix.md).
+The owner accepted [Edition E8](../../bench/foundation/EDITION.md#e8-acceptance) and authorized M5.3 on isolated synthetic data only. The [matrix](matrix.md) still tracks outstanding functional parity. M5.4–M5.9 remain proposed within the approved M0–M8 plan.
 
 - M5.3 · P0 · Wiki, dossier, editor, media and access
 - M5.4 · P0 · Shared board and GM graph
