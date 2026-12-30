@@ -1,11 +1,11 @@
 <script lang="ts">
   import { AppBar } from '@skeletonlabs/skeleton-svelte';
   import { resolve } from '$app/paths';
-  import type { ArticleData, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
+  import type { ArticleData, WikiVisit, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
   import { sessionChanges } from './src/session.js';
   import { onMount, tick } from 'svelte';
 
-  import { beforeNavigate, goto } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, Box, Check, ChevronRight, Ellipsis, Monitor, Moon, PanelLeft, ScanEye, Search, Sun, X } from '@lucide/svelte';
@@ -88,6 +88,16 @@
   let gameTypes = $state.raw<string[]>([]);
   let sessionError = $state(false);
 
+  // Per mounted campaign only. Kit stores an opaque key, never a slug or filter.
+  const visits: WikiVisit[] = [];
+  let visitOwner: number | undefined;
+  afterNavigate(({type,from,to}) => {
+    if (portal && type === 'popstate' && from?.url.pathname === to?.url.pathname && from?.url.search === to?.url.search) {
+      // Recheck session, membership and snapshot before resolving a history entry.
+      void load(false, true);
+    }
+  });
+
   function denied() {
     clear();
     query = '';
@@ -165,7 +175,8 @@
     wiki = board = page = results = null;
     status = 'loading';
   }
-  async function load(search = false) {
+  async function load(search = false, restoring = false) {
+    if (!restoring) visits.length = 0;
     clear();
     active = new AbortController();
     const { signal } = active;
@@ -223,6 +234,9 @@
       if (portal) {
         const snapshot = await get(api + '/wiki', signal);
         if (signal.aborted) return;
+        const role = list.campaigns.find(c => String(c.id) === id)?.role;
+        if (user?.id !== visitOwner || (role !== 'owner' && role !== 'gm')) visits.length = 0;
+        visitOwner = user?.id;
         campaigns = list.campaigns;
         wiki = snapshot;
         status = 'portal';
@@ -464,7 +478,7 @@
   {:else if status === 'loading' || !active}
     <p role="status">{t('Loading…','Загрузка…')}</p>
   {:else if status === 'portal' && Wiki && campaign && wiki}
-    <Wiki {t} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing bind:workspace bind:viewHref {utilities} />
+    <Wiki {t} {visits} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing bind:workspace bind:viewHref {utilities} />
   {:else if status !== 'ready'}
     <Access {t} {user} view={status} {campaign} list={people} {invites} {token} {invitation} signal={active.signal} {denied} />
   {:else if !id}

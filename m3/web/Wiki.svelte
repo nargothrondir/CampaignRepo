@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page as route } from '$app/state';
   import { resolve } from '$app/paths';
-  import type { Translate, ArticleData, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
+  import type { Translate, ArticleData, WikiVisit, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
   import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, SlidersHorizontal} from '@lucide/svelte';
   import Tip from './Tip.svelte';
   import Divider from './Divider.svelte';
@@ -8,10 +10,11 @@
   import Settings from './Settings.svelte';
   let settings=$state(false);
   import Article from './Article.svelte';
-  import {tick, type Snippet} from 'svelte';
+  import {onMount, tick, type Snippet} from 'svelte';
   import {slugify} from '../../lib/slug.ts';
 
-  let {t, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable(), workspace = $bindable(false), viewHref = $bindable(''), utilities}: {
+  let {t, visits, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable(), workspace = $bindable(false), viewHref = $bindable(''), utilities}: {
+    visits: WikiVisit[];
     t: Translate; campaign: Campaign; wiki: Snapshot; api: string; boardPath: BoardPath;
     dossier: (slug: string) => DossierPath; signal: AbortSignal; denied: () => void; editing?: boolean; workspace?: boolean; viewHref?: string; utilities: Snippet;
   } = $props();
@@ -67,6 +70,7 @@
   });
   const desktop = $derived(viewport > 900);
   let reference = $state.raw<WikiPage | null>(null);
+  let catalog = $state<HTMLDialogElement>();
   let lookup = $state<HTMLDialogElement>();
   let consulting = $state(false);
   let audience = $state<HTMLSelectElement>();
@@ -119,12 +123,47 @@
     lookup.querySelector<HTMLElement>(page ? '[data-reference-title]' : 'input')?.focus();
   }
 
+  function currentVisit() {
+    const state = route.state;
+    const key = 'visit' in state ? state.visit : undefined;
+    return visits.find(entry => entry.key === key);
+  }
+
+  onMount(() => {
+    if (!manager) return;
+    const visit = currentVisit();
+    if (!visit) {
+      // Back to the original catalog entry. The filter stays in campaign memory.
+      const last = visits.at(-1);
+      if (last) {
+        ({query,category} = last);
+        searchInput?.focus();
+      }
+      return;
+    }
+    const item = pages.find(p => p.slug === visit.slug);
+    if (!item) return;
+    catalogFilter = {query:visit.query, category:visit.category};
+    void show(item);
+  });
+
   async function read(page: WikiPage) {
     if (saving || draft || !manager) return;
+    catalog?.close();
+    if (page.slug === reading?.slug) return;
     if (!reading) {
       catalogFilter = {query,category};
       query = category = '';
     }
+    const visit = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    await goto(resolve(`campaigns/${campaign.id}${route.url.search}${route.url.hash}`), {state:{visit}});
+    if (signal.aborted || !('visit' in route.state) || route.state.visit !== visit) return;
+    visits.push({key:visit, slug:page.slug, fromCatalog:!reading, ...catalogFilter});
+    if (visits.length > 100) visits.shift();
+    await show(page);
+  }
+
+  async function show(page: WikiPage) {
     reading = page;
     watching = null;
     watchError = false;
@@ -208,6 +247,8 @@
   }
 
   async function close() {
+    const visit = currentVisit();
+    if (visit) visits.splice(visits.indexOf(visit),1);
     zoom = folded = false;
     base = undefined;
     lastField = null;
@@ -322,6 +363,12 @@
       </nav>
       <Divider {t} controls="wiki-rail" collapse={fold}/>
     {/if}
+    {#if reading && !desktop}
+      <dialog id="catalog" bind:this={catalog} aria-label={t('Catalog','Каталог')}>
+        <Tip class="btn-icon btn-icon-sm" label={t('Close','Закрыть')} onclick={()=>catalog?.close()}><X size={18}/></Tip>
+        {@render rail()}
+      </dialog>
+    {/if}
     {#if reading}
       <Palette bind:this={palette} {t} {pages} {manager} {campaign} {boardPath} {dossier} {read} shortcutOnly/>
       <div data-reading>
@@ -398,13 +445,17 @@
 
 {#snippet toolbar()}
   {#if reading}
-    <Tip type="button" data-prev data-wiki-back label={t('All pages','Все страницы')} class="btn-icon btn-icon-sm" disabled={saving}
-      onclick={() => {reading = null;close();}}><ArrowLeft size={18}/></Tip>
+    <Tip type="button" data-prev data-wiki-back class="btn-icon btn-icon-sm" disabled={saving}
+      label={currentVisit()?.fromCatalog ? t('All pages','Все страницы') : t('Back','Назад')}
+      onclick={() => history.back()}><ArrowLeft size={18}/></Tip>
   {/if}
   {#if desktop}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-toggle aria-expanded={!folded && !zoom}
       label={folded || zoom ? t('Open catalog','Развернуть каталог') : t('Collapse catalog','Свернуть каталог')}
       onclick={fold}><PanelLeft size={18}/></Tip>
+  {:else if reading}
+    <Tip type="button" class="btn btn-sm tool" data-menu aria-controls="catalog" aria-haspopup="dialog"
+      label={t('Catalog','Каталог')} onclick={()=>catalog?.showModal()}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
   {:else if draft}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-reference label={t('Reference','Справка')} onclick={()=>consult(null)}><PanelLeft size={18}/></Tip>
 
