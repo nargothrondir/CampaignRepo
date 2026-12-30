@@ -99,6 +99,7 @@ fn main() -> Result<()> {
     drop(credentials);
     Err(Command::new("/app/campaignrepo-reader")
         .env_clear()
+        .envs(std::env::vars_os().filter(|(key, _)| key == "M5_PREVIEW_ORIGIN"))
         .env("CAMPAIGNREPO_DB", db_path)
         .env("CAMPAIGNREPO_ROOT", dir.join("campaigns"))
         .env("M3_SYNTHETIC", "1")

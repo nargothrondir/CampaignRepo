@@ -141,22 +141,83 @@ fn create(tx: &Transaction<'_>, root: &Path, user: i64, input: &Value) -> Result
     ))
 }
 
+// This is the browser's authority, never a bind address or a relay destination.
+fn preview_host(origin: &str) -> Result<std::net::SocketAddr> {
+    let invalid = || anyhow::anyhow!("Invalid M5_PREVIEW_ORIGIN");
+    let host = origin
+        .strip_prefix("http://")
+        .and_then(|s| s.parse::<std::net::SocketAddrV4>().ok())
+        .ok_or_else(invalid)?;
+    let [a, b, _, _] = host.ip().octets();
+    if a != 100
+        || !(64..=127).contains(&b)
+        || host.port() < 1024
+        || origin != format!("http://{host}")
+    {
+        return Err(invalid());
+    }
+    Ok(host.into())
+}
+
+pub fn configured_host() -> Result<Option<std::net::SocketAddr>> {
+    let Some(origin) = env::var_os("M5_PREVIEW_ORIGIN") else {
+        return Ok(None);
+    };
+    ensure!(enabled() && env::var("M5_PREVIEW").as_deref() == Ok("1"));
+    preview_host(origin.to_str().context("Invalid M5_PREVIEW_ORIGIN")?).map(Some)
+}
+
+#[test]
+fn preview_origin_is_one_canonical_shared_ipv4_endpoint() {
+    assert_eq!(
+        preview_host("http://100.64.0.1:13703").unwrap().to_string(),
+        "100.64.0.1:13703"
+    );
+    for value in [
+        "",
+        "*",
+        "http://0.0.0.0:13703",
+        "http://100.63.255.255:13703",
+        "http://100.128.0.1:13703",
+        "https://100.64.0.1:13703",
+        "http://100.64.0.1",
+        "http://100.64.0.1:0",
+        "http://100.64.0.1:013703",
+        "http://user@100.64.0.1:13703",
+        "http://100.64.0.1:13703/",
+        "http://100.64.0.1:13703?x",
+        "http://100.64.0.1:13703#x",
+        "http://100.64.0.1:13703,localhost",
+        "http://[::1]:13703",
+    ] {
+        assert!(preview_host(value).is_err());
+    }
+}
+
 pub async fn serve(
     mut req: Request<Incoming>,
     host: std::net::SocketAddr,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> Reply {
-    if req.headers().get("host").and_then(|v| v.to_str().ok()) != Some(host.to_string().as_str()) {
+    let h = req.headers();
+    let read_only = matches!(req.method().as_str(), "GET" | "HEAD");
+    let exact = |name: &'static str, expected: &str| {
+        let mut values = h.get_all(name).iter();
+        values.next().is_some_and(|value| value == expected) && values.next().is_none()
+    };
+    if req.uri().authority().is_some()
+        || !req.uri().path().starts_with('/')
+        || !exact("host", &host.to_string())
+        || ((!read_only || h.contains_key("origin")) && !exact("origin", &format!("http://{host}")))
+        || h.keys().any(|key| {
+            key == "forwarded" || key == "x-real-ip" || key.as_str().starts_with("x-forwarded-")
+        })
+    {
         return deny(403);
     }
-    let body = if matches!(req.method().as_str(), "GET" | "HEAD") {
+    let body = if read_only {
         Value::Null
     } else {
-        let h = req.headers();
-        if h.get("origin").and_then(|v| v.to_str().ok()) != Some(format!("http://{host}").as_str())
-        {
-            return deny(403);
-        }
         let empty_allowed = wiki::route(req.uri().path(), req.method().as_str())
             && (req.method() == hyper::Method::DELETE || req.uri().path().ends_with("/watch"));
         let json_type = h

@@ -282,9 +282,11 @@ async fn main() -> Result<()> {
     } else {
         address
     };
+    #[cfg(feature = "m5")]
+    let configured_host = access::configured_host()?;
     let listener = TcpListener::bind(address).await?;
     #[cfg(feature = "m5")]
-    let host = listener.local_addr()?;
+    let host = configured_host.unwrap_or(listener.local_addr()?);
     println!("{}", listener.local_addr()?);
     let workers = Arc::new(Semaphore::new(4));
     let sockets = Arc::new(Semaphore::new(32));
