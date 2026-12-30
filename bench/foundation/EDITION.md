@@ -10,7 +10,7 @@ Use [UI Foundation](../../.github/workflows/foundation.yml) to reproduce the [pa
 
 ## Rollout and safeguards
 
-E0 references the synthetic workspace on 5079f0f (Kit run 52170565976). Its web tree matches 6bca18c (Foundation run 52169283699). Use the synthetic Rust image pinned in the workflow. No shared writer or real volume.
+E0 references the synthetic workspace on 5079f0f (Kit run 52170565976). Its web tree matches 6bca18c (Foundation run 52169283699). E0 used a pinned synthetic Rust image. No shared writer or real volume.
 
 The Edition palette and Inter headings supersede the original visual choices of ADR 0003. Skeleton remains the token and component foundation. E1 bundles Latin and Cyrillic Inter and Literata from locked packages in a local chunk since Rust only serves script and stylesheet assets. The build includes their notices. Only appearance, language, text size and bounded pane widths belong in browser preferences.
 
@@ -28,7 +28,11 @@ The document workspace reuses the approved layout and rules from
 Heading and Context against the active snapshot. The dashboard, campaign
 index, board and administration remain separate screens.
 
-The UI Foundation workflow produces two different kinds of evidence.
+For work branches, open an internal draft PR targeting `migration/kit-static`.
+[Kit](../../.github/workflows/kit-static.yml) checks the PR head directly.
+On migration pushes UI Foundation calls Kit unless Publish already does.
+Match the artifact SHA and checkout to the current head before review.
+The owner-triggered paired job and Kit produce separate evidence.
 
 - Download `edition-pairs` for 16 Chromium pairs and `measurements.json`.
   The left side runs the pinned prototype. The right side runs the static
@@ -38,7 +42,7 @@ The UI Foundation workflow produces two different kinds of evidence.
   Player directly with the public projection. These captures cannot establish
   server authorization or persistence. Geometry is diagnostic, not a pixel gate.
 - Download `foundation-preview` for the separate Rust rehearsal. It uses the
-  pinned synthetic writer with the candidate static files. Check both roles,
+  amd64 Preview built by Kit from the same revision, including its own static files and fresh synthetic seed. Check both roles,
   access boundaries, edits, revision conflicts, interrupted requests and CSP.
   The Kit workflow also checks both architectures and rollback.
 
