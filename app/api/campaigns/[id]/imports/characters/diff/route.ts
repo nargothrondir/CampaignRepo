@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const schema = z.object({
   sourcePath: z.string().min(1),
-  sourceJson: z.record(z.any())
+  sourceJson: z.record(z.string(), z.any())
 });
 
 type FlatValue = string | number | boolean | null;

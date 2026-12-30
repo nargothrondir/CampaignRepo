@@ -156,6 +156,11 @@ export type WikiFieldSchema = {
 };
 
 export type WikiPageFrontmatter = {
+  playerName?: string;
+  playerDescription?: string;
+  hidePortraitFromPlayers?: boolean;
+  playerId?: string;
+  entityId?: string;
   category: Category;
   type: string;
   name: string;
@@ -414,6 +419,7 @@ export type WikiTemplate = {
 };
 
 export type CampaignMedia = {
+  playerVisible?: boolean;
   name: string;
   path: string;
   sha: string;

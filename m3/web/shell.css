@@ -1,0 +1,55 @@
+/* Keep application controls together, including the signed-in state. */
+.masthead .shell-bar nav {gap:.125rem}
+.masthead .shell-bar .btn {min-width:44px; min-height:44px; padding-inline:.5rem}
+.masthead .shell-bar .brand svg {color:var(--accent); width:1.4rem}
+@media (max-width:480px) {
+  .masthead .shell-bar {padding-block:.125rem; gap:.25rem}
+  .masthead .brand {font-size:.9rem}
+  .masthead .shell-bar .btn {font-size:.875rem}
+}
+@media (max-width:385px) {
+  .masthead .brand span {display:none}
+  .masthead .brand {justify-content:center; width:44px}
+}
+
+#reading {
+  inset:3.6rem clamp(.75rem,2.5vw,3rem) auto auto; margin:0;
+  width:min(16rem,calc(100% - 1.5rem)); max-height:calc(100dvh - 4rem);
+  overflow:auto; padding:.5rem; background:var(--card); color:var(--ink);
+  border:1px solid var(--line); border-radius:var(--radius-container);
+  box-shadow:var(--shadow-md)
+}
+#reading strong {display:block; padding:.5rem; font-size:.875rem}
+#reading button {
+  justify-content:space-between; width:100%; min-height:44px;
+  color:inherit; background:transparent; border:none; font-weight:500
+}
+#reading button:is(:hover,[aria-pressed=true]) {background:var(--wash); color:var(--accent); filter:none}
+
+.trail a.back {gap:.25rem}
+.library .campaign {padding:.875rem 1rem; border-top:1px solid var(--line); box-shadow:none}
+.library .campaign h2 {display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-block:.4rem; font-size:1.075rem}
+.library .campaign h2 svg {flex:none}
+.library .manage {display:inline-flex; align-items:center; gap:.25rem; min-height:44px; padding:.5rem .625rem; font-size:.875rem; text-decoration:none}
+.library .manage:hover {text-decoration:underline}
+.library small,.pins small {color:var(--muted); font-size:.8rem}
+.investigation-tools form {flex:0 1 28rem}
+.investigation-tools input {flex:1; width:0}
+[data-projection] {
+  max-width:var(--measure); margin:1rem auto; padding:.625rem .875rem;
+  border-inline-start:3px solid var(--accent); color:var(--ink); background:var(--wash); font-size:.875rem
+}
+.pins .pin {
+  grid-template-columns:2.5rem minmax(0,1fr);
+  padding:.625rem; align-items:start; gap:.625rem
+}
+.pins .pin h3 {font-size:1rem; line-height:1.3; margin:0}
+.pins .pin .portrait {font:600 1rem var(--ui)}
+.pins .pin:hover,.library .campaign:hover {background:var(--wash)}
+.observations .entry {padding:.75rem 1rem}
+.observations .entry .text,.dossier .text {font:var(--doc-font)}
+.observations .entry :is(.text,footer) {margin-block:.5rem 0}
+:is(.pins,.observations,.dossier) .tags {gap:.25rem .5rem}
+:is(.pins,.observations,.dossier) .tags .badge {
+  background:transparent; color:var(--muted); padding:0; font-size:.8rem; font-weight:450
+}

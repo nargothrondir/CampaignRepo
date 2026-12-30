@@ -1,14 +1,16 @@
-﻿import fs from "node:fs/promises";
-import os from "node:os";
-import nodePath from "node:path";
+import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { campaignDirectory } from "@/lib/local-path";
+import { LocalFolderAdapter } from "@/lib/storage-local";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { getDb, listCampaigns, removeCampaign } from "@/lib/db";
-import { createRepo, GitHubError, initializeRepo, isGitHubAppConnection } from "@/lib/github";
+import { clientCampaign } from "@/lib/permissions";
+import { getCampaign, getDb, listCampaigns, removeCampaign } from "@/lib/db";
+import { createRepo, initializeRepo, isGitHubAppConnection, requirePrivateRepo } from "@/lib/github";
 import { parseRepoInput } from "@/lib/repo";
 import { gameTypes } from "@/lib/templates";
-import { getStorageAdapter } from "@/lib/storage";
+
 import type { Campaign } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +20,7 @@ const createSchema = z.discriminatedUnion("mode", [
     mode: z.literal("create"),
     name: z.string().min(1),
     repo: z.string().optional(),
-    private: z.boolean().default(true),
+    private: z.literal(true).default(true),
     branch: z.string().default("main"),
     gameType: z.enum(gameTypes as [string, ...string[]])
   }),
@@ -32,17 +34,16 @@ const createSchema = z.discriminatedUnion("mode", [
   }),
   z.object({
     mode: z.literal("local"),
-    name: z.string().min(1),
-    localPath: z.string().optional(),
+    name: z.string().trim().min(1).max(200),
     gameType: z.enum(gameTypes as [string, ...string[]])
-  })
+  }).strict()
 ]);
 
 const deleteSchema = z.object({ id: z.number().int().positive() });
 
 export async function GET() {
   const user = await requireUser();
-  return NextResponse.json({ campaigns: listCampaigns(user.id) });
+  return NextResponse.json({ campaigns: listCampaigns(user.id).map(clientCampaign) });
 }
 
 export async function DELETE(req: Request) {
@@ -58,32 +59,37 @@ export async function DELETE(req: Request) {
 
 export async function POST(req: Request) {
   const user = await requireUser();
-  const input = createSchema.parse(await req.json());
+  const parsed = createSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid campaign settings." }, { status: 400 });
+  const input = parsed.data;
 
   if (input.mode === "local") {
-    const safeName = input.name.replace(/[<>:"/\\|?*]/g, "-").trim() || "campaign";
-    const defaultPath = nodePath.join(os.homedir(), "Campaigns", safeName);
-    const absPath = nodePath.resolve(input.localPath || defaultPath);
-    await fs.mkdir(absPath, { recursive: true });
-    const basename = nodePath.basename(absPath);
+    const repo = randomUUID();
+    const directory = campaignDirectory(repo);
     const db = getDb();
-    let result;
     try {
-      result = db
-        .prepare("INSERT INTO campaigns (userId, name, owner, repo, branch, gameType, storageBackend, localPath) VALUES (?, ?, 'local', ?, 'local', ?, 'local', ?)")
-        .run(user.id, input.name, basename, input.gameType, absPath);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "";
-      if (msg.includes("UNIQUE")) return NextResponse.json({ error: `A local campaign already exists for "${basename}".` }, { status: 409 });
-      throw error;
+      await fs.mkdir(directory, { mode: 0o700 });
+      // Prepare privately before publishing the campaign and its owner together.
+      await new LocalFolderAdapter(directory).initializeRepo({
+        id: 0, userId: user.id, name: input.name, gameType: input.gameType as Campaign["gameType"],
+        owner: "local", repo, branch: "local", storageBackend: "local", createdAt: new Date().toISOString()
+      });
+      const campaign = db.transaction(() => {
+        const result = db.prepare(`
+          INSERT INTO campaigns (userId, name, owner, repo, branch, gameType, storageBackend, localPath)
+          VALUES (?, ?, 'local', ?, 'local', ?, 'local', ?)
+        `).run(user.id, input.name, repo, input.gameType, directory);
+        db.prepare("INSERT INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, 'owner')").run(result.lastInsertRowid, user.id);
+        return getCampaign(user.id, Number(result.lastInsertRowid));
+      }).immediate();
+      return NextResponse.json({ campaign });
+    } catch {
+      // Leave the private directory for operator inspection on ambiguous I/O errors.
+      return NextResponse.json({ error: "Could not initialize campaign storage." }, { status: 503 });
     }
-    db.prepare("INSERT OR IGNORE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, 'owner')").run(result.lastInsertRowid, user.id);
-    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(result.lastInsertRowid) as Campaign;
-    const storage = getStorageAdapter(campaign);
-    if (storage) await storage.initializeRepo(campaign);
-    return NextResponse.json({ campaign });
   }
 
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!user.githubToken) return NextResponse.json({ error: "Connect GitHub first." }, { status: 400 });
   let { owner, repo } = parseRepoInput((input as any).owner || "", (input as any).repo || "");
   let branch = (input as any).branch || "main";
@@ -98,21 +104,26 @@ export async function POST(req: Request) {
       branch = created.default_branch || "main";
     }
     if (!owner || !repo) return NextResponse.json({ error: "Owner and repo are required." }, { status: 400 });
+    const target = {owner, repo, branch};
+    const remoteId = await requirePrivateRepo(user.githubToken, target);
     const db = getDb();
-    const result = db
-      .prepare("INSERT INTO campaigns (userId, name, owner, repo, branch, gameType, storageBackend) VALUES (?, ?, ?, ?, ?, ?, 'github')")
-      .run(user.id, input.name, owner, repo, branch, input.gameType);
-    db.prepare("INSERT OR IGNORE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, 'owner')").run(result.lastInsertRowid, user.id);
-    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(result.lastInsertRowid) as Campaign;
-    await initializeRepo(user.githubToken, campaign);
+    function checkUnassigned() {
+      if (db.prepare("SELECT 1 FROM campaigns WHERE storageBackend='github' AND lower(owner)=lower(?) AND lower(repo)=lower(?)")
+        .get(owner, repo)) throw new Error();
+    }
+    checkUnassigned();
+    await initializeRepo(user.githubToken, { ...target, name:input.name, gameType:input.gameType as Campaign["gameType"],
+      storageBackend:"github", userId:user.id, id:0, createdAt:new Date().toISOString() });
+    if (await requirePrivateRepo(user.githubToken, target) !== remoteId) throw new Error();
+    const campaign = db.transaction(() => {
+      checkUnassigned();
+      const result = db.prepare("INSERT INTO campaigns (userId,name,owner,repo,branch,gameType,storageBackend) VALUES (?,?,?,?,?,?,'github')")
+        .run(user.id,input.name,owner,repo,branch,input.gameType);
+      db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,'owner')").run(result.lastInsertRowid,user.id);
+      return getCampaign(user.id, Number(result.lastInsertRowid));
+    }).immediate();
     return NextResponse.json({ campaign });
-  } catch (error) {
-    const message =
-      error instanceof GitHubError
-        ? `GitHub error${error.status ? ` ${error.status}` : ""}: ${error.message}`
-        : error instanceof Error
-          ? error.message
-          : "Could not build repo.";
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({error:"Could not verify or initialize private GitHub repository."}, {status:400});
   }
 }

@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Import &amp; Export</h1>
-          <p className="muted">Bulk import from CSV or Foundry VTT, and export your campaign as a portable archive.</p>
+          <h1><UiText en="Import &amp; Export" ru="Импорт и экспорт" /></h1>
+          <p className="muted"><UiText en="Bulk import from CSV or Foundry VTT, and export your campaign as a portable archive." ru="Перенос данных кампании." /></p>
         </div>
       </header>
       <ImportClient campaignId={campaign.id} campaignName={campaign.name} />
-    </main>
+    </CampaignFrame>
   );
 }

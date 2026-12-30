@@ -1,0 +1,11 @@
+{
+  "schemaSha256": "23b78865f1a478532bb777179039377b03baa91bba5f1cf4651b514a7da9389c",
+  "schemaVersion": 2,
+  "sqlite": "3.54.1",
+  "node": "v24.24.0",
+  "uid": 1000,
+  "licenseSha256": "2c769dc76513e120f0e9aedeb713c446a5b5c69dcf87768f506a152da6cb5528",
+  "root": "/app/campaigns",
+  "file": "/app/data/campaignrepo.sqlite",
+  "image": "sha256:3ff98d170a487bc75ae91fb165f1d353e73897bb9efa0bf2464f5b0285ab1369"
+}

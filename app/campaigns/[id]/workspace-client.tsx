@@ -1,9 +1,13 @@
 "use client";
 
 import { useRepoRefresh } from "@/app/components/use-repo-refresh";
+import { usePreferences } from "@/app/components/ui-preferences";
+import { categoryLabel } from "@/lib/ui-category";
+import { formatCount } from "@/lib/ui-locale";
 import MaintenanceMenu from "@/app/components/maintenance-menu";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Campaign, CampaignGraphEdge, CampaignGraphNode, CampaignMedia, CampaignTimelineItem, WikiPage, WikiTemplate } from "@/lib/types";
@@ -48,9 +52,9 @@ function categoryIdInput(value: string) {
 
 function pageLookupKey(value: string) {
   return value
-    .trim()
+    .normalize("NFC").trim()
     .replace(/['"]/g, "")
-    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
     .toLowerCase();
 }
@@ -59,6 +63,9 @@ function pageLookupKey(value: string) {
 const CAMPAIGN_PAGE_SLUG = "campaign";
 
 export default function CampaignClient({ campaign, categories }: { campaign: Campaign; categories: { id: string; label: string }[] }) {
+  const { t, locale } = usePreferences();
+  const canManage = campaign.role === "owner" || campaign.role === "gm";
+  const [pagesStatus, setPagesStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [campaignCategories, setCampaignCategories] = useState(categories);
   const [pages, setPages] = useState<WikiPage[]>([]);
   const [mutedTags, setMutedTags] = useState<string[]>([]);
@@ -91,6 +98,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   }, []);
   const [openNodes, setOpenNodes] = useState<Record<string, boolean>>({});
   const [openCats, setOpenCats] = useState<Record<string, boolean>>({});
+  const publicSitesEnabled = false;
   const [publicSite, setPublicSite] = useState<{ slug: string; enabled: boolean; description?: string | null; tags?: string[]; communityKind?: string; contributionGuidelines?: string | null } | null>(null);
   const [syncState, setSyncState] = useState<{ dirty: string[]; conflicts: string[] } | null>(null);
   const [publicLinkName, setPublicLinkName] = useState(publicLinkInput(campaign.name));
@@ -100,7 +108,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   const [publicCommunityKind, setPublicCommunityKind] = useState("campaign");
   const [publicContributionGuidelines, setPublicContributionGuidelines] = useState("");
   const [theme, setTheme] = useState<CampaignTheme>({});
-  const [tab, setTab] = useState(campaign.role === "owner" || campaign.role === "gm" ? "pages" : "world");
+  const requestedTab = useSearchParams().get("tab");
   const pendingReviews = pages.filter((page) => page.frontmatter.approvalStatus !== "approved").length;
   const pageTemplates = templates.filter((template) => template.category === pageCategory);
 
@@ -125,28 +133,38 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   }, [campaign.id, savedMediaFilters]);
 
   async function load(preserveDrafts = false) {
-    const canManage = campaign.role === "owner" || campaign.role === "gm";
+    try {
+      await loadWorkspace(preserveDrafts);
+    } catch (error) {
+      setPagesStatus("error");
+      if (preserveDrafts) throw error;
+    }
+  }
+
+  async function loadWorkspace(preserveDrafts: boolean) {
     const [pagesRes, graphRes, setupRes, templatesRes, mediaRes, validationRes, publicRes, themeRes, categoriesRes] = await Promise.all([
       fetch(`/api/campaigns/${campaign.id}/pages`),
       fetch(`/api/campaigns/${campaign.id}/graph`),
-      fetch(`/api/campaigns/${campaign.id}/setup`),
+      campaign.role === "owner" ? fetch(`/api/campaigns/${campaign.id}/setup`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/templates`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/media`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/validation`) : Promise.resolve(null),
-      canManage ? fetch(`/api/campaigns/${campaign.id}/public`) : Promise.resolve(null),
+      publicSitesEnabled && canManage ? fetch(`/api/campaigns/${campaign.id}/public`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/theme`) : Promise.resolve(null),
       canManage ? fetch(`/api/campaigns/${campaign.id}/categories`) : Promise.resolve(null)
     ]);
     const pagesData = await pagesRes.json();
     const graphData = graphRes.ok ? await graphRes.json() : { nodes: [], edges: [], timeline: [] };
-    const setupData = setupRes.ok ? await setupRes.json() : { markdown: "" };
+    const setupData = setupRes?.ok ? await setupRes.json() : { markdown: "" };
     const templatesData = templatesRes && templatesRes.ok ? await templatesRes.json() : { templates: [] };
     const mediaData = mediaRes && mediaRes.ok ? await mediaRes.json() : { media: [] };
     const validationData = validationRes && validationRes.ok ? await validationRes.json() : null;
     const publicData = publicRes && publicRes.ok ? await publicRes.json() : { site: null };
     const themeData = themeRes && themeRes.ok ? await themeRes.json() : { theme: {} };
     const categoriesData = categoriesRes && categoriesRes.ok ? await categoriesRes.json() : { categories };
-    setPages(pagesData.pages || []);
+    if (!pagesRes.ok || !Array.isArray(pagesData.pages)) throw new Error("Could not load pages.");
+    setPagesStatus(pagesData.error || pagesData.cache?.refreshError ? "error" : "loaded");
+    setPages(pagesData.pages);
     setMutedTags(pagesData.mutedTags || []);
     setSyncState(pagesData.sync || null);
     setGraph({ nodes: graphData.nodes || [], edges: graphData.edges || [], timeline: graphData.timeline || [] });
@@ -180,14 +198,14 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       banner: String(form.get("banner") || "") || undefined,
       logo: String(form.get("logo") || "") || undefined
     };
-    setMessage("Saving theme...");
+    setMessage(t("Saving theme...", "Сохраняем тему…"));
     const res = await fetch(`/api/campaigns/${campaign.id}/theme`, { method: "PUT", body: JSON.stringify({ theme: next }) });
     const data = await res.json();
     if (res.ok) {
       setTheme(data.theme || {});
-      setMessage("Theme saved to campaign.yaml. Reload to see it everywhere.");
+      setMessage(t("Theme saved to campaign.yaml. Reload to see it everywhere.", "Тема сохранена в campaign.yaml. Обновите страницу, чтобы применить её."));
     } else {
-      setMessage(data.error || "Could not save theme.");
+      setMessage(data.error || t("Could not save theme.", "Не удалось сохранить тему."));
     }
   }
 
@@ -261,7 +279,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
 
   async function saveCategories(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMessage("Saving categories...");
+    setMessage(t("Saving categories...", "Сохраняем категории…"));
     const cleaned = campaignCategories
       .map((category) => ({ id: categoryIdInput(category.id || category.label), label: category.label.trim() }))
       .filter((category) => category.id && category.label);
@@ -269,9 +287,9 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     const data = await res.json();
     if (res.ok) {
       setCampaignCategories(data.categories || cleaned);
-      setMessage("Categories saved to campaign.yaml.");
+      setMessage(t("Categories saved to campaign.yaml.", "Категории сохранены в campaign.yaml."));
     } else {
-      setMessage(data.error || "Could not save categories.");
+      setMessage(data.error || t("Could not save categories.", "Не удалось сохранить категории."));
     }
   }
 
@@ -291,42 +309,42 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
 
   // Offer demo data once per campaign (managers only), on first visit in this browser.
   const demoPromptKey = `cr-demo-prompt-${campaign.id}`;
-  const canManageDemo = campaign.role === "owner" || campaign.role === "gm";
+  const offerDemo = canManage && showDemoPrompt && pagesStatus === "loaded"
+    && pages.every(page => page.slug === "getting-started");
   useEffect(() => {
-    if (!canManageDemo) return;
+    if (!canManage) return;
     try { if (!localStorage.getItem(demoPromptKey)) setShowDemoPrompt(true); } catch { /* ignore */ }
-  }, [canManageDemo, demoPromptKey]);
+  }, [canManage, demoPromptKey]);
 
   function dismissDemoPrompt() {
     try { localStorage.setItem(demoPromptKey, "seen"); } catch { /* ignore */ }
     setShowDemoPrompt(false);
   }
 
-  async function seedDemo() {
+  async function changeDemo(add: boolean) {
+    if (!add && !window.confirm(t("Remove all demo pages from this campaign?", "Удалить все демонстрационные страницы из кампании?"))) return;
     setDemoBusy(true);
-    setMessage("Adding demo data...");
-    const res = await fetch(`/api/campaigns/${campaign.id}/demo`, { method: "POST" });
-    const data = await res.json();
-    setDemoBusy(false);
-    dismissDemoPrompt();
-    if (res.ok) { setMessage(data.created ? `Added ${data.created} demo page${data.created === 1 ? "" : "s"}.` : "Demo pages already present."); void load(); }
-    else setMessage(data.error || "Could not add demo data.");
-  }
-
-  async function removeDemo() {
-    if (!window.confirm("Remove all demo pages from this campaign?")) return;
-    setDemoBusy(true);
-    setMessage("Removing demo data...");
-    const res = await fetch(`/api/campaigns/${campaign.id}/demo`, { method: "DELETE" });
-    const data = await res.json();
-    setDemoBusy(false);
-    if (res.ok) { setMessage(`Removed ${data.removed} demo page${data.removed === 1 ? "" : "s"}.`); void load(); }
-    else setMessage(data.error || "Could not remove demo data.");
+    setMessage(add ? t("Adding demo data…", "Добавляем примеры…") : t("Removing demo data…", "Удаляем примеры…"));
+    try {
+      const res = await fetch(`/api/campaigns/${campaign.id}/demo`, { method: add ? "POST" : "DELETE" });
+      if (!res.ok) throw new Error("Demo update failed.");
+      const data = await res.json();
+      dismissDemoPrompt();
+      const count = add ? data.created : data.removed;
+      setMessage(add && !count ? t("Demo pages already present.", "Примеры уже добавлены.")
+        : add ? t(`Demo pages added: ${count}.`, `Добавлено демонстрационных страниц: ${count}.`)
+        : t(`Demo pages removed: ${count}.`, `Удалено демонстрационных страниц: ${count}.`));
+      await load();
+    } catch {
+      setMessage(t("Could not update demo pages. Refresh before retrying.", "Не удалось обновить примеры. Обновите страницу перед повторной попыткой."));
+    } finally {
+      setDemoBusy(false);
+    }
   }
 
   async function createPage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMessage("Creating page...");
+    setMessage(t("Creating page...", "Создаём страницу…"));
     const form = new FormData(event.currentTarget);
     const category = String(form.get("category") || "");
     const visibility = String(form.get("visibility") || "gm");
@@ -341,12 +359,12 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       const editQuery = res.status === 409 ? "?edit=1" : "";
       window.location.href = `/campaigns/${campaign.id}/pages/${data.slug}${editQuery}`;
     }
-    else setMessage(data.error || "Could not create page.");
+    else setMessage(data.error || t("Could not create page.", "Не удалось создать страницу."));
   }
 
   // Provision the pinned "Campaign" home page on first use, then open it in the editor.
   async function createCampaignPage() {
-    setMessage("Setting up the campaign page...");
+    setMessage(t("Setting up the campaign page...", "Создаём главную страницу кампании…"));
     const res = await fetch(`/api/campaigns/${campaign.id}/pages`, {
       method: "POST",
       body: JSON.stringify({ name: "Campaign", category: "lore", visibility: "gm", content: campaignDataBody(campaign.name, campaign.gameType) })
@@ -355,7 +373,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     if ((res.ok || res.status === 409) && data.slug) {
       const editQuery = res.status === 409 ? "" : "?edit=1";
       window.location.href = `/campaigns/${campaign.id}/pages/${data.slug}${editQuery}`;
-    } else setMessage(data.error || "Could not create the campaign page.");
+    } else setMessage(data.error || t("Could not create the campaign page.", "Не удалось создать главную страницу кампании."));
   }
 
   async function createTemplate(event: FormEvent<HTMLFormElement>) {
@@ -379,10 +397,10 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     const data = await res.json();
     if (res.ok) {
       setTemplates((current) => [...current, data.template].sort((a, b) => `${a.gameType}:${a.category}:${a.name}`.localeCompare(`${b.gameType}:${b.category}:${b.name}`)));
-      setMessage("Template saved to the campaign repo.");
+      setMessage(t("Template saved to the campaign repo.", "Шаблон сохранён в кампании."));
       event.currentTarget.reset();
     } else {
-      setMessage(data.error || "Could not create template.");
+      setMessage(data.error || t("Could not create template.", "Не удалось создать шаблон."));
     }
   }
 
@@ -391,7 +409,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     const form = new FormData(event.currentTarget);
     const file = form.get("file");
     if (!(file instanceof File) || !file.name) {
-      setMessage("Choose a media file first.");
+      setMessage(t("Choose a media file first.", "Сначала выберите файл."));
       return;
     }
     const base64 = await new Promise<string>((resolve, reject) => {
@@ -417,50 +435,60 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     const data = await res.json();
     if (res.ok) {
       setMedia((current) => [data.media, ...current.filter((item) => item.path !== data.media.path)]);
-      setMessage("Media uploaded to the campaign repo.");
+      setMessage(t("Media uploaded to the campaign repo.", "Файл загружен в кампанию."));
       event.currentTarget.reset();
     } else {
-      setMessage(data.error || "Could not upload media.");
+      setMessage(data.error || t("Could not upload media.", "Не удалось загрузить файл."));
     }
   }
 
   async function deleteMedia(item: CampaignMedia) {
-    if (!window.confirm(`Delete ${item.name} from the campaign repo?`)) return;
+    if (!window.confirm(t(`Delete ${item.name} from the campaign repo?`, `Удалить файл «${item.name}» из кампании?`))) return;
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "DELETE",
-      body: JSON.stringify({ path: item.path })
+      body: JSON.stringify({ sha: item.sha, path: item.path })
     });
     const data = await res.json();
     if (res.ok) {
       setMedia((current) => current.filter((mediaItem) => mediaItem.path !== item.path));
-      setMessage("Media deleted from the campaign repo.");
+      setMessage(t("Media deleted from the campaign repo.", "Файл удалён из кампании."));
     } else {
-      setMessage(data.error || "Could not delete media.");
+      setMessage(data.error || t("Could not delete media.", "Не удалось удалить файл."));
     }
   }
 
   async function renameMedia(item: CampaignMedia) {
-    const nextName = window.prompt("Rename media file", item.name);
+    const nextName = window.prompt(t("Rename media file", "Переименовать файл"), item.name);
     if (!nextName || nextName === item.name) return;
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ path: item.path, fileName: nextName })
+      body: JSON.stringify({ sha: item.sha, path: item.path, fileName: nextName })
     });
     const data = await res.json();
     if (res.ok) {
       setMedia((current) => [data.media, ...current.filter((mediaItem) => mediaItem.path !== item.path)]);
-      setMessage("Media renamed in the campaign repo.");
+      setMessage(t("Media renamed in the campaign repo.", "Файл переименован."));
     } else {
-      setMessage(data.error || "Could not rename media.");
+      setMessage(data.error || t("Could not rename media.", "Не удалось переименовать файл."));
     }
   }
 
+  async function togglePlayerAccess(item: CampaignMedia) {
+    const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
+      method: "PATCH",
+      body: JSON.stringify({ path: item.path, sha: item.sha, playerVisible: !item.playerVisible })
+    });
+    if (!res.ok) return setMessage(t("Could not change visibility. Reload the media library.", "Не удалось изменить видимость. Обновите медиатеку."));
+    const data = await res.json();
+    setMedia(current => current.map(old => old.path === item.path ? data.media : old));
+  }
+
   async function editMediaMetadata(item: CampaignMedia) {
-    const alt = window.prompt("Alt text or link label", item.alt || item.name);
+    const alt = window.prompt(t("Alt text or link label", "Альтернативный текст или подпись ссылки"), item.alt || item.name);
     if (alt === null) return;
-    const caption = window.prompt("Caption", item.caption || "");
+    const caption = window.prompt(t("Caption", "Подпись"), item.caption || "");
     if (caption === null) return;
-    const tagsInput = window.prompt("Tags, comma separated", item.tags?.join(", ") || "");
+    const tagsInput = window.prompt(t("Tags, comma separated", "Метки через запятую"), item.tags?.join(", ") || "");
     if (tagsInput === null) return;
     const tags = tagsInput
       .split(",")
@@ -468,25 +496,25 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       .filter(Boolean);
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ path: item.path, alt, caption, tags })
+      body: JSON.stringify({ sha: item.sha, path: item.path, alt, caption, tags })
     });
     const data = await res.json();
     if (res.ok) {
       setMedia((current) => [data.media, ...current.filter((mediaItem) => mediaItem.path !== item.path)]);
-      setMessage("Media metadata updated.");
+      setMessage(t("Media metadata updated.", "Описание файла обновлено."));
     } else {
-      setMessage(data.error || "Could not update media metadata.");
+      setMessage(data.error || t("Could not update media metadata.", "Не удалось обновить описание."));
     }
   }
 
   function saveCurrentMediaFilter() {
     const value = mediaFilterInput.trim() || mediaFilter.trim();
     if (!value) {
-      setMessage("Type a media filter first, then save it.");
+      setMessage(t("Type a media filter first, then save it.", "Введите фильтр, чтобы его сохранить."));
       return;
     }
     setSavedMediaFilters((current) => current.includes(value) ? current : [...current, value].sort((a, b) => a.localeCompare(b)));
-    setMessage(`Saved media filter: ${value}`);
+    setMessage(t(`Saved media filter: ${value}`, `Фильтр сохранён: ${value}`));
   }
 
   function applySavedMediaFilter(value: string) {
@@ -504,12 +532,12 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
 
   async function bulkUpdateMedia(patch: { folder?: string; caption?: string; tags?: string[]; appendTags?: boolean }) {
     if (!selectedMediaPaths.length) {
-      setMessage("Select media files first.");
+      setMessage(t("Select media files first.", "Сначала выберите файлы."));
       return;
     }
     const res = await fetch(`/api/campaigns/${campaign.id}/media`, {
       method: "PATCH",
-      body: JSON.stringify({ action: "bulk", paths: selectedMediaPaths, ...patch })
+      body: JSON.stringify({ action: "bulk", paths: selectedMediaPaths, revisions: Object.fromEntries(media.map(item => [item.path, item.sha])), ...patch })
     });
     const data = await res.json();
     if (res.ok) {
@@ -519,26 +547,26 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
         return [...updated, ...current.filter((item) => !changed.has(item.path) && !updated.some((next) => next.path === item.path))];
       });
       setSelectedMediaPaths([]);
-      setMessage(`Updated ${updated.length} media file${updated.length === 1 ? "" : "s"}.`);
+      setMessage(t(`Files updated: ${updated.length}.`, `Обновлено файлов: ${updated.length}.`));
     } else {
-      setMessage(data.error || "Could not update selected media.");
+      setMessage(data.error || t("Could not update selected media.", "Не удалось обновить выбранные файлы."));
     }
   }
 
   async function bulkMoveMedia() {
-    const folder = window.prompt("Move selected media into folder under wiki/media", "");
+    const folder = window.prompt(t("Move selected media into folder under wiki/media", "Переместить файлы в папку внутри wiki/media"), "");
     if (folder === null) return;
     await bulkUpdateMedia({ folder });
   }
 
   async function bulkCaptionMedia() {
-    const caption = window.prompt("Set caption for selected media", "");
+    const caption = window.prompt(t("Set caption for selected media", "Задать подпись выбранным файлам"), "");
     if (caption === null) return;
     await bulkUpdateMedia({ caption });
   }
 
   async function bulkTagMedia(appendTags: boolean) {
-    const tagsInput = window.prompt(appendTags ? "Append tags to selected media" : "Replace tags on selected media", "");
+    const tagsInput = window.prompt(appendTags ? t("Append tags to selected media", "Добавить метки выбранным файлам") : t("Replace tags on selected media", "Заменить метки выбранных файлов"), "");
     if (tagsInput === null) return;
     const tags = tagsInput.split(",").map((tag) => tag.trim()).filter(Boolean);
     await bulkUpdateMedia({ tags, appendTags });
@@ -589,7 +617,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
 
   async function copyText(text: string) {
     await navigator.clipboard.writeText(text);
-    setMessage("Copied Markdown link.");
+    setMessage(t("Copied Markdown link.", "Ссылка в формате Markdown скопирована."));
   }
 
   async function runSearch(event: FormEvent<HTMLFormElement>) {
@@ -600,16 +628,23 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     setSearch(data.results || []);
   }
 
-  const canManage = campaign.role === "owner" || campaign.role === "gm";
   const tabs = canManage
     ? [
-        { id: "pages", label: "Pages" },
-        { id: "world", label: "World" },
-        { id: "media", label: "Media" },
-        { id: "templates", label: "Templates" },
-        { id: "settings", label: "Settings" }
+        { id: "pages", label: t("Pages", "Страницы") },
+        { id: "world", label: t("World", "Мир") },
+        { id: "media", label: t("Media", "Медиа") },
+        { id: "templates", label: t("Templates", "Шаблоны") },
+        { id: "settings", label: t("Settings", "Настройки") }
       ]
-    : [{ id: "world", label: "World" }];
+    : [{ id: "world", label: t("World", "Мир") }];
+
+  const tab = tabs.find(item => item.id === requestedTab)?.id ?? tabs[0].id;
+  function setTab(next: string) {
+    const url = new URL(window.location.href);
+    if (next === "pages") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
 
   // Sidebar: category sections, each with the parent->child hierarchy nested inside.
   const navFilterLc = navFilter.trim().toLowerCase();
@@ -643,6 +678,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     }
   }
   const catDot = (page: WikiPage) => <span className="cat-dot" style={{ background: `var(--cat-${page.frontmatter.category}, var(--gold))` }} />;
+  const displayCategory = (id: string) => categoryLabel(id, locale, campaignCategories.find(cat => cat.id === id)?.label);
   const navCategories = [
     ...campaignCategories,
     ...Array.from(new Set(pages.map((page) => page.frontmatter.category)))
@@ -652,6 +688,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   const navLink = (page: WikiPage, depth: number): ReactNode => {
     const kids = childrenByParent.get(page.slug) || [];
     const isOpen = openNodes[page.slug] ?? false;
+    const expandLabel = isOpen ? t("Collapse", "Свернуть") : t("Expand", "Развернуть");
     return (
       <div className="nav-tree-item" key={page.slug}>
         <div className="nav-tree-row" style={{ paddingLeft: depth * 14 }}>
@@ -660,8 +697,8 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
               type="button"
               className="nav-tree-toggle"
               aria-expanded={isOpen}
-              aria-label={`${isOpen ? "Collapse" : "Expand"} ${kids.length} child page${kids.length === 1 ? "" : "s"} under ${page.frontmatter.name}`}
-              title={`${isOpen ? "Collapse" : "Expand"} ${kids.length} child page${kids.length === 1 ? "" : "s"}`}
+              aria-label={`${expandLabel} · ${page.frontmatter.name} (${kids.length})`}
+              title={expandLabel}
               onClick={() => setOpenNodes((s) => ({ ...s, [page.slug]: !isOpen }))}
             >
               {isOpen ? <ChevronDown aria-hidden="true" size={18} /> : <ChevronRight aria-hidden="true" size={18} />}
@@ -673,11 +710,11 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
             {catDot(page)}
             <span className="nav-tree-name">{page.frontmatter.name}</span>
             {syncState?.conflicts.includes(page.slug) ? (
-              <span className="nav-sync-badge nav-sync-conflict" title="Local and remote versions conflict — resolve in the Health center">⚠</span>
+              <span className="nav-sync-badge nav-sync-conflict" title={t("Local and remote versions conflict — resolve in the Health center", "Конфликт версий. Разрешите его в разделе диагностики.")}>⚠</span>
             ) : syncState?.dirty.includes(page.slug) ? (
-              <span className="nav-sync-badge nav-sync-dirty" title="Saved locally — not yet committed to Git">●</span>
+              <span className="nav-sync-badge nav-sync-dirty" title={t("Saved locally — not yet committed to Git", "Сохранено локально. Изменения ещё не попали в Git.")}>●</span>
             ) : null}
-            {kids.length > 0 && <span className="nav-tree-child-count" title={`${kids.length} direct child page${kids.length === 1 ? "" : "s"}`}>{kids.length}</span>}
+            {kids.length > 0 && <span className="nav-tree-child-count" title={t("Direct child pages", "Вложенные страницы")}>{kids.length}</span>}
           </Link>
         </div>
         {kids.length > 0 && isOpen && kids.map((child) => navLink(child, depth + 1))}
@@ -697,7 +734,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     return (
       <div className="nav-group" key={cat.id}>
         <button type="button" className="nav-group-header" aria-expanded={open} onClick={() => setOpenCats((s) => ({ ...s, [cat.id]: !open }))}>
-          <span className="nav-group-title">{open ? "▾" : "▸"} {cat.label}</span>
+          <span className="nav-group-title">{open ? "▾" : "▸"} {displayCategory(cat.id)}</span>
           <span className="nav-count">{catPages.length}</span>
         </button>
         {open && (navFilterLc
@@ -710,10 +747,8 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   });
   const mutedNotice = mutedCount > 0 ? (
     <button type="button" className="nav-muted-toggle" onClick={() => setShowMuted((s) => !s)}
-      title={`Pages tagged ${mutedTags.join(", ")} are hidden from navigation and search. They still exist and open by direct link.`}>
-      {showMuted
-        ? `Hide ${mutedCount.toLocaleString()} muted page${mutedCount === 1 ? "" : "s"}`
-        : `${mutedCount.toLocaleString()} muted page${mutedCount === 1 ? "" : "s"} hidden — show`}
+      title={t(`Pages tagged ${mutedTags.join(", ")} are available by direct link.`, `Страницы с метками ${mutedTags.join(", ")} доступны по прямой ссылке.`)}>
+      {showMuted ? t("Hide muted pages", "Скрыть исключённые страницы") : t("Show muted pages", "Показать исключённые страницы")} ({mutedCount})
     </button>
   ) : null;
   const mediaFilterLc = mediaFilter.trim().toLowerCase();
@@ -727,7 +762,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
     gameType,
     templates: templates.filter((template) =>
       template.gameType === gameType &&
-      (!templateFilterLc || [template.name, template.category, template.summary, template.path].filter(Boolean).join(" ").toLowerCase().includes(templateFilterLc))
+      (!templateFilterLc || [template.name, template.category, displayCategory(template.category), template.summary, template.path].filter(Boolean).join(" ").toLowerCase().includes(templateFilterLc))
     )
   }));
   const visibleTemplateGroups = templateFilterLc ? templatesByGame.filter((group) => group.templates.length > 0) : templatesByGame;
@@ -735,7 +770,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
   const timelineEras = (() => {
     const groups = new Map<string, CampaignTimelineItem[]>();
     for (const item of graph.timeline) {
-      const key = item.era?.trim() || "Unsorted";
+      const key = item.era?.trim() || t("Unsorted", "Без эпохи");
       groups.set(key, [...(groups.get(key) || []), item]);
     }
     return [...groups.entries()]
@@ -770,85 +805,48 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
 
   return (
     <section className="workspace" id="main-content">
-      {showDemoPrompt && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="demo-modal-title">
-          <div className="modal-card">
-            <h2 id="demo-modal-title">Add demo data?</h2>
-            <p className="muted">
-              Populate this campaign with a small set of example {campaign.gameType} pages — a location, faction, NPC,
-              sample character, threat, and item — all cross-linked so you can see the wiki, relationship map, and player
-              portal in action. They're tagged as demo and easy to remove later.
-            </p>
-            <div className="modal-actions">
-              <button type="button" disabled={demoBusy} onClick={seedDemo}>{demoBusy ? "Adding..." : "Add demo pages"}</button>
-              <button type="button" className="secondary" disabled={demoBusy} onClick={dismissDemoPrompt}>No thanks</button>
-            </div>
-          </div>
-        </div>
-      )}
       <button
         type="button"
         className="mobile-nav-toggle"
-        aria-label={navOpen ? "Close navigation" : "Open navigation"}
+        aria-label={navOpen ? t("Close page directory", "Закрыть список страниц") : t("Page directory", "Список страниц")}
         aria-expanded={navOpen}
         onClick={() => setNavOpen((v) => !v)}
       >
-        {navOpen ? "✕" : "☰"}
+        <span aria-hidden>{navOpen ? "✕" : "☰"}</span>
+        {t("Page directory", "Список страниц")}
       </button>
       <aside className={`side-nav${navOpen ? " nav-open" : ""}`}>
         <form onSubmit={runSearch} className="stack">
-          <input name="q" placeholder="Search this repo" />
-          <button>Search</button>
+          <input name="q" aria-label={t("Search this repo", "Поиск по кампании")} placeholder={t("Search this repo", "Поиск по кампании")} />
+          <button>{t("Search", "Поиск")}</button>
         </form>
         {search.map((row) => (
-          <Link key={row.id} href={row.category === "media" ? `/campaigns/${campaign.id}#media` : `/campaigns/${campaign.id}/pages/${row.slug}`} className="nav-link">
+          <Link key={row.id} href={row.category === "media" ? `/campaigns/${campaign.id}?tab=media` : `/campaigns/${campaign.id}/pages/${row.slug}`} className="nav-link">
             {row.title}
           </Link>
         ))}
-        <input className="nav-filter" value={navFilterInput} onChange={(event) => { setNavFilterInput(event.target.value); debounce(setNavFilter, event.target.value); }} placeholder="Filter pages" />
+        <input className="nav-filter" value={navFilterInput} onChange={(event) => { setNavFilterInput(event.target.value); debounce(setNavFilter, event.target.value); }} aria-label={t("Filter pages", "Фильтр по названию")} placeholder={t("Filter pages", "Фильтр по названию")} />
         {campaignPage ? (
           <Link href={`/campaigns/${campaign.id}/pages/${campaignPage.slug}`} className="nav-link nav-tree-link nav-pinned">
             <span aria-hidden="true">📖</span>
-            <span className="nav-tree-name">{campaignPage.frontmatter.name || "Campaign"}</span>
+            <span className="nav-tree-name">{campaignPage.frontmatter.name || t("Campaign", "Кампания")}</span>
           </Link>
         ) : canManage ? (
-          <button type="button" onClick={createCampaignPage} className="nav-link nav-tree-link nav-pinned" title="Create the campaign home page">
+          <button type="button" onClick={createCampaignPage} className="nav-link nav-tree-link nav-pinned" title={t("Create the campaign home page", "Создать главную страницу кампании")}>
             <span aria-hidden="true">📖</span>
-            <span className="nav-tree-name">Campaign</span>
+            <span className="nav-tree-name">{t("Campaign", "Кампания")}</span>
             <span className="nav-pinned-add" aria-hidden="true">＋</span>
           </button>
         ) : null}
         {navTree}
         {mutedNotice}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/boards`} className="nav-link nav-tool-link" aria-label="Boards"><span aria-hidden="true">🗂</span> Boards</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/family`} className="nav-link nav-tool-link" aria-label="Family Tree"><span aria-hidden="true">FT</span> Family Tree</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/generate`} className="nav-link nav-tool-link" aria-label="Generate content"><span aria-hidden="true">⚙</span> Generate</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/lexicon`} className="nav-link nav-tool-link" aria-label="Lexicon"><span aria-hidden="true">Ⓛ</span> Lexicon</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/manuscripts`} className="nav-link nav-tool-link" aria-label="Manuscripts"><span aria-hidden="true">📜</span> Manuscripts</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/tools/import`} className="nav-link nav-tool-link" aria-label="Import and Export"><span aria-hidden="true">⬆</span> Import / Export</Link>
-        )}
-        {canManage && (
-          <Link href={`/campaigns/${campaign.id}/ai`} className="nav-link nav-tool-link" aria-label="AI Assistant"><span aria-hidden="true">🤖</span> AI Assistant</Link>
-        )}
-        {canManage && campaign.forkOf && (
-          <Link href={`/campaigns/${campaign.id}/fork-proposal`} className="nav-link nav-tool-link" aria-label="Propose changes to source world">
-            <span aria-hidden="true">↑</span> Propose changes
-          </Link>
-        )}
+        {campaign.role === "owner" && <>
+          <a className="nav-link nav-tool-link" href={`/api/campaigns/${campaign.id}/export?format=zip`}>{t("Export ZIP", "Экспорт ZIP")}</a>
+          <a className="nav-link nav-tool-link" href={`/api/campaigns/${campaign.id}/export?format=json`}>{t("Export JSON", "Экспорт JSON")}</a>
+        </>}
         {canManage && pendingReviews > 0 && (
           <Link href={`/campaigns/${campaign.id}/admin`} className="review-callout">
-            {pendingReviews} review{pendingReviews === 1 ? "" : "s"} waiting
+            {t("Awaiting review", "Ожидают проверки")}: {pendingReviews}
           </Link>
         )}
       </aside>
@@ -856,54 +854,56 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
       <div className="workspace-main">
         {tabs.length > 1 && (
           <nav className="tabs">
-            {tabs.map((t) => (
-              <button type="button" key={t.id} className={tab === t.id ? "tab active" : "tab"} onClick={() => setTab(t.id)}>{t.label}</button>
+            {tabs.map((item) => (
+              <button type="button" key={item.id} aria-pressed={tab === item.id} className={tab === item.id ? "tab active" : "tab"} onClick={() => setTab(item.id)}>{item.label}</button>
             ))}
           </nav>
         )}
-        {canManage && tab === "pages" && pages.length === 0 && (
-          <div className="onboarding-hero" style={{ margin: "24px 0" }}>
-            <div className="onboarding-hero-icon">🗺️</div>
-            <h3>Your campaign is ready — start building your world</h3>
-            <p>Create your first page below, upload a map, or invite a player. Everything stays in a plain folder you can open in any editor.</p>
-            <ul className="onboarding-feature-list">
-              <li>Create a <strong>Character</strong>, <strong>Location</strong>, or <strong>Event</strong> page from the form below</li>
-              <li>Upload a map image in the <strong>Media</strong> tab, then pin it in <strong>Maps</strong></li>
-              <li>Invite players from the <strong>Admin</strong> tab — they get a spoiler-safe portal</li>
-              <li>Use <code>[[Page Name]]</code> to link pages together as you write</li>
-            </ul>
-          </div>
+        {pagesStatus === "error" && (
+          <p role="alert" className="error">{t("Could not refresh the campaign. The page list may be incomplete.", "Не удалось обновить кампанию. Список страниц может быть неполным.")}</p>
         )}
         {canManage && tab === "pages" && (
-          <section className="panel create-page-panel" id="media">
-            <h2>Create page</h2>
-            <p className="muted create-page-hint">Your last category, template, and visibility are remembered for the next page.</p>
+          <section className="panel create-page-panel">
+            <h2>{t("Create page", "Создать страницу")}</h2>
+            <p className="muted create-page-hint">{t("Your last category, template, and visibility are remembered for the next page.", "Выбранные категория, шаблон и видимость сохранятся для следующей страницы.")}</p>
             <form onSubmit={createPage} className="stack">
-              <label>Name<input name="name" required placeholder="Avery Stone" autoFocus /></label>
+              <label>{t("Name", "Название")}<input name="name" required placeholder={t("Avery Stone", "Анна Белова")} /></label>
               <div className="create-page-grid">
-                <label>Category<select name="category" value={pageCategory} onChange={(event) => setPageCategory(event.target.value)}>{campaignCategories.map((cat) => <option key={cat.id} value={cat.id}>{cat.label}</option>)}</select></label>
-                <label>Template<select name="templatePath" value={pageTemplates.some((t) => t.path === createTemplatePath) ? createTemplatePath : ""} onChange={(event) => setCreateTemplatePath(event.target.value)}><option value="">Starter default</option>{pageTemplates.map((template) => <option key={template.path} value={template.path}>{template.gameType} - {template.category} - {template.name}</option>)}</select></label>
-                <label>Visibility<select name="visibility" value={createVisibility} onChange={(event) => setCreateVisibility(event.target.value as "gm" | "players")}><option value="gm">GM only</option><option value="players">Player visible</option></select></label>
+                <label>{t("Category", "Категория")}<select name="category" value={pageCategory} onChange={(event) => setPageCategory(event.target.value)}>{campaignCategories.map((cat) => <option key={cat.id} value={cat.id}>{displayCategory(cat.id)}</option>)}</select></label>
+                <label>{t("Template", "Шаблон")}<select name="templatePath" value={pageTemplates.some((t) => t.path === createTemplatePath) ? createTemplatePath : ""} onChange={(event) => setCreateTemplatePath(event.target.value)}><option value="">{t("Starter default", "Базовый шаблон")}</option>{pageTemplates.map((template) => <option key={template.path} value={template.path}>{template.gameType} - {displayCategory(template.category)} - {template.name}</option>)}</select></label>
+                <label>{t("Visibility", "Видимость")}<select name="visibility" value={createVisibility} onChange={(event) => setCreateVisibility(event.target.value as "gm" | "players")}><option value="gm">{t("GM only", "Только мастеру")}</option><option value="players">{t("Player visible", "Видно игрокам")}</option></select></label>
               </div>
-              <button>Create page</button>
+              <button>{t("Create page", "Создать страницу")}</button>
             </form>
-            <p className="muted create-page-hint">Importing a character sheet or actor JSON? Use <Link href={`/campaigns/${campaign.id}/tools/import`} className="quiet-link">Import &amp; Export</Link>.</p>
-            <div className="demo-controls">
-              <span className="create-page-hint muted">Demo data — a set of example {campaign.gameType} pages you can add or clear anytime.</span>
-              <div className="demo-controls-actions">
-                <button type="button" className="secondary small" disabled={demoBusy} onClick={seedDemo}>{demoBusy ? "Working..." : "Add demo pages"}</button>
-                <button type="button" className="secondary small" disabled={demoBusy} onClick={removeDemo}>Remove demo pages</button>
+            {offerDemo ? (
+              <div className="demo-controls">
+                <span className="muted">{t(
+                  `Explore ${campaign.gameType} with linked demo pages. You can remove them later.`,
+                  `Посмотрите, как связаны страницы в ${campaign.gameType}. Примеры можно удалить позже.`
+                )}</span>
+                <div className="demo-controls-actions">
+                  <button type="button" className="secondary small" disabled={demoBusy} onClick={() => changeDemo(true)}>{t("Add demo pages", "Добавить примеры")}</button>
+                  <button type="button" className="secondary small" disabled={demoBusy} onClick={dismissDemoPrompt}>{t("No thanks", "Пропустить")}</button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <details>
+                <summary>{t("Demo pages", "Демонстрационные страницы")}</summary>
+                <div className="demo-controls-actions">
+                  <button type="button" className="secondary small" disabled={demoBusy} onClick={() => changeDemo(true)}>{t("Add demo pages", "Добавить примеры")}</button>
+                  <button type="button" className="secondary small" disabled={demoBusy} onClick={() => changeDemo(false)}>{t("Remove demo pages", "Удалить примеры")}</button>
+                </div>
+              </details>
+            )}
           </section>
         )}
 
         {tab === "world" && (
         <section className="dashboard-grid lore-grid">
           <div className="panel relationship-map-panel">
-            <h2>Relationship Map</h2>
+            <h2>{t("Relationship Map", "Карта связей")}</h2>
             {graphMapNodes.length > 1 ? (
-              <svg className="relationship-map" viewBox="0 0 520 290" role="img" aria-label="Campaign relationship map">
+              <svg className="relationship-map" viewBox="0 0 520 290" role="img" aria-label={t("Campaign relationship map", "Карта связей кампании")}>
                 {graphMapEdges.map((edge, index) => {
                   const source = graphMapNodeLookup.get(edge.source)!;
                   const target = graphMapNodeLookup.get(edge.target)!;
@@ -928,12 +928,12 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                 ))}
               </svg>
             ) : (
-              <p className="muted">Add wiki links or key links to draw the relationship map.</p>
+              <p className="muted">{t("Add wiki links or key links to draw the relationship map.", "Добавьте ссылки на другие страницы, чтобы построить карту связей.")}</p>
             )}
           </div>
 
           <div className="panel">
-            <h2>Timeline</h2>
+            <h2>{t("Timeline", "Хронология")}</h2>
             {timelineEras.length ? (
               <div className="timeline">
                 {timelineEras.map((era) => (
@@ -956,25 +956,25 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                 ))}
               </div>
             ) : (
-              <p className="muted">Create Event pages (set an Event date and optional Era) to build the campaign timeline.</p>
+              <p className="muted">{t("Create Event pages (set an Event date and optional Era) to build the campaign timeline.", "Создайте страницы событий с датами. Чтобы сгруппировать их по эпохам, укажите эпоху.")}</p>
             )}
           </div>
 
           <div className="panel">
-            <h2>Relationships</h2>
+            <h2>{t("Relationships", "Связи")}</h2>
             <div className="relationship-list">
               {linkedNodes.map((node) => (
                 <article key={node.slug} className="relationship-row">
                   <div>
                     <Link href={`/campaigns/${campaign.id}/pages/${node.slug}`}><strong>{node.name}</strong></Link>
-                    <span>{node.category} · {node.linkCount} links{node.missingLinks ? ` · ${node.missingLinks} missing` : ""}</span>
+                    <span>{displayCategory(node.category)} · {formatCount(locale, node.linkCount, { en: ["link", "links"], ru: ["связь", "связи", "связей"] })}{node.missingLinks ? t(` · ${node.missingLinks} missing`, ` · нет страниц: ${node.missingLinks}`) : ""}</span>
                   </div>
                   <p>
-                    Out: {node.outgoingLinks.length} · Back: {node.backlinks.length} · Key: {node.keyLinks.length}
+                    {t("Out", "Исходящие")}: {node.outgoingLinks.length} · {t("Back", "Обратные")}: {node.backlinks.length} · {t("Key", "Ключевые")}: {node.keyLinks.length}
                   </p>
                 </article>
               ))}
-              {!linkedNodes.length && <p className="muted">Use wiki links like [[Old Harbor]] to grow relationships.</p>}
+              {!linkedNodes.length && <p className="muted">{t("Use wiki links like [[Old Harbor]] to grow relationships.", "Связывайте страницы ссылками вида [[Старая гавань]].")}</p>}
             </div>
           </div>
         </section>
@@ -983,28 +983,28 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
         {canManage && tab === "media" && (
           <section className="dashboard-grid media-grid">
             <div className="panel">
-              <h2>Media Manager</h2>
+              <h2>{t("Media Manager", "Загрузка файлов")}</h2>
               <form onSubmit={uploadMedia} className="stack">
-                <label>Media file<input name="file" type="file" accept="image/*,application/pdf,audio/*" required /></label>
-                <label>Alt text or link label<input name="alt" placeholder="Regional map" /></label>
-                <label>Caption<input name="caption" placeholder="Player-facing map of the highport" /></label>
-                <label>Tags<input name="tags" placeholder="map, handout, jardin" /></label>
-                <button>Upload to /wiki/media</button>
+                <label>{t("Media file", "Файл")}<input name="file" type="file" accept="image/*,application/pdf,audio/*" required /></label>
+                <label>{t("Alt text or link label", "Альтернативный текст или подпись ссылки")}<input name="alt" placeholder={t("Regional map", "Карта региона")} /></label>
+                <label>{t("Caption", "Подпись")}<input name="caption" placeholder={t("Player-facing map of the highport", "Карта порта для игроков")} /></label>
+                <label>{t("Tags", "Метки")}<input name="tags" placeholder={t("map, handout, jardin", "карта, раздаточный материал, сад")} /></label>
+                <button>{t("Upload to /wiki/media", "Загрузить в /wiki/media")}</button>
               </form>
             </div>
 
             <div className="panel media-library">
-              <h2>Media Library</h2>
+              <h2>{t("Media Library", "Медиатека")}</h2>
               <div className="media-cleanup-bar">
-                <input type="search" className="library-filter" value={mediaFilterInput} onChange={(event) => { setMediaFilterInput(event.target.value); debounce(setMediaFilter, event.target.value); }} placeholder="Filter media by name, type, caption, or tag" />
-                <button type="button" className="secondary" onClick={saveCurrentMediaFilter}>Save filter</button>
+                <input type="search" className="library-filter" value={mediaFilterInput} onChange={(event) => { setMediaFilterInput(event.target.value); debounce(setMediaFilter, event.target.value); }} aria-label={t("Filter media by name, type, caption, or tag", "Название, формат, подпись или метка")} placeholder={t("Filter media by name, type, caption, or tag", "Название, формат, подпись или метка")} />
+                <button type="button" className="secondary" onClick={saveCurrentMediaFilter}>{t("Save filter", "Сохранить фильтр")}</button>
               </div>
               {savedMediaFilters.length > 0 && (
                 <div className="media-filter-chips">
                   {savedMediaFilters.map((filter) => (
                     <span key={filter} className="tag-chip">
                       <button type="button" className="linklike" onClick={() => applySavedMediaFilter(filter)}>{filter}</button>
-                      <button type="button" className="linklike" aria-label={`Remove ${filter}`} onClick={() => removeSavedMediaFilter(filter)}>x</button>
+                      <button type="button" className="linklike" aria-label={t(`Remove ${filter}`, `Удалить ${filter}`)} onClick={() => removeSavedMediaFilter(filter)}>x</button>
                     </span>
                   ))}
                 </div>
@@ -1020,19 +1020,19 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                         else setSelectedMediaPaths((current) => current.filter((path) => !filteredMediaPaths.includes(path)));
                       }}
                     />
-                    Select visible
+                    {t("Select visible", "Выбрать видимые")}
                   </label>
-                  <span className="muted">{selectedVisibleMedia.length} selected</span>
-                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={bulkMoveMedia}>Move</button>
-                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={bulkCaptionMedia}>Caption</button>
-                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={() => bulkTagMedia(false)}>Replace tags</button>
-                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={() => bulkTagMedia(true)}>Append tags</button>
+                  <span className="muted">{t("Selected", "Выбрано")}: {selectedVisibleMedia.length}</span>
+                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={bulkMoveMedia}>{t("Move", "Переместить")}</button>
+                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={bulkCaptionMedia}>{t("Caption", "Подпись")}</button>
+                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={() => bulkTagMedia(false)}>{t("Replace tags", "Заменить метки")}</button>
+                  <button type="button" className="secondary" disabled={!selectedMediaPaths.length} onClick={() => bulkTagMedia(true)}>{t("Append tags", "Добавить метки")}</button>
                 </div>
               )}
               <div className="media-list">
                 {filteredMedia.map((item) => (
                   <article key={item.path} className="media-row">
-                    <label className="media-select" aria-label={`Select ${item.name}`}>
+                    <label className="media-select" aria-label={t(`Select ${item.name}`, `Выбрать ${item.name}`)}>
                       <input type="checkbox" checked={selectedMediaPaths.includes(item.path)} onChange={(event) => toggleMediaSelection(item.path, event.target.checked)} />
                     </label>
                     <div className={`media-preview media-preview-${item.mediaType}`}>
@@ -1049,16 +1049,17 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                       <code>{item.markdown}</code>
                     </div>
                     <div className="member-actions">
-                      <button type="button" className="secondary" onClick={() => copyText(item.markdown)}>Copy Markdown</button>
-                      <button type="button" className="secondary" onClick={() => editMediaMetadata(item)}>Edit Metadata</button>
-                      <button type="button" className="secondary" onClick={() => renameMedia(item)}>Rename</button>
-                      {item.downloadUrl && <a className="button secondary" href={item.downloadUrl}>Open</a>}
-                      <button type="button" className="danger" onClick={() => deleteMedia(item)}>Delete</button>
+                      <button type="button" className="secondary" onClick={() => copyText(item.markdown)}>{t("Copy Markdown", "Копировать Markdown")}</button>
+                      <button type="button" className="secondary" onClick={() => editMediaMetadata(item)}>{t("Edit Metadata", "Изменить описание")}</button>
+                      <button type="button" className="secondary" onClick={() => renameMedia(item)}>{t("Rename", "Переименовать")}</button>
+                      <button type="button" className="secondary" onClick={() => togglePlayerAccess(item)}>{item.playerVisible ? t("Hide from players", "Скрыть от игроков") : t("Publish to players", "Открыть игрокам")}</button>
+                      {item.downloadUrl && <a className="button secondary" href={item.downloadUrl}>{t("Open", "Открыть")}</a>}
+                      <button type="button" className="danger" onClick={() => deleteMedia(item)}>{t("Delete", "Удалить")}</button>
                     </div>
                   </article>
                 ))}
-                {!media.length && <p className="muted">No media uploaded yet.</p>}
-                {media.length > 0 && !filteredMedia.length && <p className="muted">No media matches this filter.</p>}
+                {!media.length && <p className="muted">{t("No media uploaded yet.", "Файлов пока нет.")}</p>}
+                {media.length > 0 && !filteredMedia.length && <p className="muted">{t("No media matches this filter.", "Нет файлов по этому фильтру.")}</p>}
               </div>
             </div>
           </section>
@@ -1067,42 +1068,42 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
         {canManage && tab === "templates" && (
           <section className="dashboard-grid">
             <div className="panel">
-              <h2>Template Creator</h2>
+              <h2>{t("Template Creator", "Создание шаблона")}</h2>
               <form onSubmit={createTemplate} className="stack">
-                <label>Template name<input name="templateName" required placeholder="Faction Patron" /></label>
-                <label>Game type<select name="gameType" defaultValue={campaign.gameType}>{gameTypeGroups.map((group) => (
+                <label>{t("Template name", "Название шаблона")}<input name="templateName" required placeholder={t("Faction Patron", "Покровитель фракции")} /></label>
+                <label>{t("Game type", "Игровая система")}<select name="gameType" defaultValue={campaign.gameType}>{gameTypeGroups.map((group) => (
                   <optgroup key={group.label} label={group.label}>{group.types.map((type) => <option key={type}>{type}</option>)}</optgroup>
                 ))}</select></label>
-                <label>Content type<select name="templateCategory">{campaignCategories.map((cat) => <option key={cat.id} value={cat.id}>{cat.label}</option>)}</select></label>
-                <label>Summary<input name="summary" placeholder="Reusable structure for..." /></label>
-                <label>Tags<input name="tags" placeholder="traveller, patron, navy" /></label>
-                <label>Markdown body<textarea name="content" rows={10} placeholder={"# {{name}}\n\n## Overview\n\n\n:::gm\nSecret notes.\n::: "} /></label>
-                <button>Save template</button>
+                <label>{t("Content type", "Категория")}<select name="templateCategory">{campaignCategories.map((cat) => <option key={cat.id} value={cat.id}>{displayCategory(cat.id)}</option>)}</select></label>
+                <label>{t("Summary", "Описание")}<input name="summary" placeholder={t("Reusable structure for...", "Заготовка для…")} /></label>
+                <label>{t("Tags", "Метки")}<input name="tags" placeholder={t("traveller, patron, navy", "путешественник, покровитель, флот")} /></label>
+                <label>{t("Markdown body", "Содержимое в Markdown")}<textarea name="content" rows={10} placeholder={t("# {{name}}\n\n## Overview\n\n:::gm\nSecret notes.\n:::", "# {{name}}\n\n## Описание\n\n:::gm\nСекретные заметки.\n:::")} /></label>
+                <button>{t("Save template", "Сохранить шаблон")}</button>
               </form>
             </div>
 
             <div className="panel template-library">
-              <h2>Template Library</h2>
-              <input type="search" className="library-filter" value={templateFilterInput} onChange={(event) => { setTemplateFilterInput(event.target.value); debounce(setTemplateFilter, event.target.value); }} placeholder="Filter templates by name, category, or summary" />
+              <h2>{t("Template Library", "Библиотека шаблонов")}</h2>
+              <input type="search" className="library-filter" value={templateFilterInput} onChange={(event) => { setTemplateFilterInput(event.target.value); debounce(setTemplateFilter, event.target.value); }} aria-label={t("Filter templates by name, category, or summary", "Название, категория или описание")} placeholder={t("Filter templates by name, category, or summary", "Название, категория или описание")} />
               {visibleTemplateGroups.map((group) => (
                 <div key={group.gameType} className="template-group">
                   <h3>{group.gameType}</h3>
                   {group.templates.map((template) => (
                     <article key={template.path} className="template-row">
                       <strong>{template.name}</strong>
-                      <span>{template.category} · {template.path}</span>
+                      <span>{displayCategory(template.category)} · {template.path}</span>
                       {template.summary && <p>{template.summary}</p>}
                     </article>
                   ))}
-                  {!group.templates.length && <p className="muted">No templates yet.</p>}
+                  {!group.templates.length && <p className="muted">{t("No templates yet.", "Пока нет шаблонов.")}</p>}
                 </div>
               ))}
-              {templateFilterLc && !visibleTemplateGroups.length && <p className="muted">No templates match this filter.</p>}
+              {templateFilterLc && !visibleTemplateGroups.length && <p className="muted">{t("No templates match this filter.", "Нет шаблонов по этому фильтру.")}</p>}
             </div>
           </section>
         )}
 
-        {canManage && tab === "settings" && (
+        {publicSitesEnabled && canManage && tab === "settings" && (
           <section className="panel">
             <div className="section-heading">
               <div>
@@ -1217,27 +1218,27 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           <section className="panel">
             <div className="section-heading">
               <div>
-                <h2>Theme</h2>
-                <p className="muted">Accent colors, display font, and banner — stored in campaign.yaml and applied to the workspace, player portal, and public site.</p>
+                <h2>{t("Theme", "Тема кампании")}</h2>
+                <p className="muted">{t("Campaign colors, font and banner are stored in campaign.yaml.", "Цвета, шрифт и баннер кампании сохраняются в campaign.yaml.")}</p>
               </div>
             </div>
             <form onSubmit={saveTheme} className="theme-form">
               <div className="theme-fields">
-                <label>Theme preset<select name="preset" defaultValue={theme.preset || themePresetForGame(campaign.gameType)} key={`p-${theme.preset || ""}`}>
+                <label>{t("Theme preset", "Стиль")}<select name="preset" defaultValue={theme.preset || themePresetForGame(campaign.gameType)} key={`p-${theme.preset || ""}`}>
                   {themePresetNames.map((preset) => <option key={preset || "base"} value={preset}>{themePresetLabels[preset]}</option>)}
                 </select></label>
-                <label>Accent (gold)<input type="color" name="accent" defaultValue={theme.accent || defaultAccent} key={`a-${theme.accent || ""}`} /></label>
-                <label>Secondary (purple)<input type="color" name="accent2" defaultValue={theme.accent2 || defaultAccent2} key={`a2-${theme.accent2 || ""}`} /></label>
-                <label>Display font<select name="displayFont" defaultValue={theme.displayFont || "Fraunces"} key={`f-${theme.displayFont || ""}`}>{themeFontNames.map((font) => <option key={font} value={font}>{font}</option>)}</select></label>
-                <label>Banner image<select name="banner" defaultValue={theme.banner || ""} key={`b-${theme.banner || ""}`}>
-                  <option value="">None</option>
+                <label>{t("Accent (gold)", "Основной акцент")}<input type="color" name="accent" defaultValue={theme.accent || defaultAccent} key={`a-${theme.accent || ""}`} /></label>
+                <label>{t("Secondary (purple)", "Второй акцент")}<input type="color" name="accent2" defaultValue={theme.accent2 || defaultAccent2} key={`a2-${theme.accent2 || ""}`} /></label>
+                <label>{t("Display font", "Шрифт заголовков")}<select name="displayFont" defaultValue={theme.displayFont || "Fraunces"} key={`f-${theme.displayFont || ""}`}>{themeFontNames.map((font) => <option key={font} value={font}>{font}</option>)}</select></label>
+                <label>{t("Banner image", "Баннер")}<select name="banner" defaultValue={theme.banner || ""} key={`b-${theme.banner || ""}`}>
+                  <option value="">{t("None", "Нет")}</option>
                   {media.filter((item) => item.mediaType === "image").map((item) => {
                     const rel = item.path.replace(/^wiki\/media\//, "");
                     return <option key={item.path} value={rel}>{item.name}</option>;
                   })}
                 </select></label>
-                <label>Logo image<select name="logo" defaultValue={theme.logo || ""} key={`l-${theme.logo || ""}`}>
-                  <option value="">None</option>
+                <label>{t("Logo image", "Логотип")}<select name="logo" defaultValue={theme.logo || ""} key={`l-${theme.logo || ""}`}>
+                  <option value="">{t("None", "Нет")}</option>
                   {media.filter((item) => item.mediaType === "image").map((item) => {
                     const rel = item.path.replace(/^wiki\/media\//, "");
                     return <option key={item.path} value={rel}>{item.name}</option>;
@@ -1245,7 +1246,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                 </select></label>
               </div>
               <div className="member-actions">
-                <button type="submit">Save theme</button>
+                <button type="submit">{t("Save theme", "Сохранить тему")}</button>
               </div>
             </form>
           </section>
@@ -1255,16 +1256,16 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           <section className="panel">
             <div className="section-heading">
               <div>
-                <h2>Categories</h2>
-                <p className="muted">Rename or add page categories for this campaign. These are stored in campaign.yaml and used by the workspace, player-facing lists, and public site.</p>
+                <h2>{t("Categories", "Категории")}</h2>
+                <p className="muted">{t("Edit category names in campaign.yaml. Custom names are shared across languages.", "Измените названия категорий в campaign.yaml. Ваши названия одинаковы для всех языков.")}</p>
               </div>
               <div className="member-actions">
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setCampaignCategories((current) => [...current, { id: `custom_${current.length + 1}`, label: "New category" }])}
+                  onClick={() => setCampaignCategories((current) => [...current, { id: `custom_${current.length + 1}`, label: t("New category", "Новая категория") }])}
                 >
-                  Add category
+                  {t("Add category", "Добавить категорию")}
                 </button>
               </div>
             </div>
@@ -1273,7 +1274,7 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                 {campaignCategories.map((category, index) => (
                   <div className="category-editor-row" key={`${category.id}-${index}`}>
                     <label>
-                      Label
+                      {t("Label", "Название")}
                       <input
                         value={category.label}
                         onChange={(event) => setCampaignCategories((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))}
@@ -1292,13 +1293,13 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                       disabled={campaignCategories.length <= 1}
                       onClick={() => setCampaignCategories((current) => current.filter((_, i) => i !== index))}
                     >
-                      Remove
+                      {t("Remove", "Удалить")}
                     </button>
                   </div>
                 ))}
               </div>
               <div className="member-actions">
-                <button type="submit">Save categories</button>
+                <button type="submit">{t("Save categories", "Сохранить категории")}</button>
               </div>
             </form>
           </section>
@@ -1308,15 +1309,15 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
           <section className="panel">
             <div className="section-heading">
               <div>
-                <h2>Repo validation</h2>
-                <p className="muted">Checks the GitHub repo for the required CampaignRepo folders and starter files. Wrong type means CampaignRepo expected a file or folder but GitHub reported something else at that path.</p>
+                <h2>{t("Repo validation", "Проверка хранилища")}</h2>
+                <p className="muted">{t("Checks the required campaign files and folders.", "Проверка обязательных файлов и папок кампании.")}</p>
               </div>
               <div className="member-actions">
                 <MaintenanceMenu actions={[
-                  { label: "Rebuild search", kind: "index", run: rebuildIndex },
-                  { label: "Sync now", kind: "sync", run: syncNow },
-                  { label: "Repair indexes", kind: "repair", run: repairIndexes },
-                  { label: "Repair structure", kind: "repair", run: repairRepo }
+                  { label: t("Rebuild search", "Перестроить поиск"), kind: "index", run: rebuildIndex },
+                  { label: t("Sync now", "Синхронизировать"), kind: "sync", run: syncNow },
+                  ...(campaign.role === "owner" ? [{ label: t("Repair indexes", "Восстановить индексы"), kind: "repair" as const, run: repairIndexes }] : []),
+                  { label: t("Repair structure", "Восстановить структуру"), kind: "repair", run: repairRepo }
                 ]} />
               </div>
             </div>
@@ -1335,20 +1336,20 @@ export default function CampaignClient({ campaign, categories }: { campaign: Cam
                   {check.error && <p className="error">{check.error}</p>}
                 </article>
               ))}
-              {!validation && <p className="muted">Connect GitHub to run repo validation.</p>}
+              {!validation && <p className="muted">{t("Validation unavailable.", "Проверка недоступна.")}</p>}
             </div>
           </section>
         )}
 
-        {canManage && tab === "settings" && (
+        {campaign.role === "owner" && tab === "settings" && (
           <section className="panel">
-            <h2>Setup instructions</h2>
+            <h2>{t("Setup instructions", "Инструкции по настройке")}</h2>
             <textarea readOnly rows={10} value={setup} />
-            <button onClick={() => navigator.clipboard.writeText(setup)}>Copy setup instructions</button>
+            <button onClick={() => navigator.clipboard.writeText(setup)}>{t("Copy setup instructions", "Скопировать инструкции")}</button>
           </section>
         )}
       </div>
-      {message && <p className="toast">{message}</p>}
+      {message && <p className="toast" role="status">{message}</p>}
     </section>
   );
 }

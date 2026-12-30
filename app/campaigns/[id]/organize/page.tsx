@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -23,15 +24,15 @@ export default async function OrganizePage({ params }: { params: Promise<{ id: s
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Organize pages</h1>
-          <p className="muted">Filter, multi-select, and bulk-edit pages — all in a single commit.</p>
+          <h1><UiText en="Organize pages" ru="Управление страницами" /></h1>
+          <p className="muted"><UiText en="Filter, multi-select, and bulk-edit pages — all in a single commit." ru="Фильтрация, выбор и групповое редактирование страниц." /></p>
         </div>
       </header>
       <OrganizeClient campaign={campaign} categories={categories} />
-    </main>
+    </CampaignFrame>
   );
 }

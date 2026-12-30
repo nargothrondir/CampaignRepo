@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
   const theme = await loadCampaignTheme(campaign, user.githubToken);
   const themeVars = themeToCssVars(theme) as CSSProperties;
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Overview</h1>
-          <p className="muted">{canManage ? "Your campaign at a glance — arrange the widgets below." : "Your campaign at a glance."}</p>
+          <h1><UiText en="Overview" ru="Обзор" /></h1>
+          <p className="muted"><UiText en="Your campaign at a glance." ru="Главные события и материалы кампании." /></p>
         </div>
       </header>
       <OverviewClient campaign={campaign} canManage={canManage} />
-    </main>
+    </CampaignFrame>
   );
 }

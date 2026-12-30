@@ -1,0 +1,129 @@
+--- scratch/prepare.py
++++ scratch/prepare.py
+@@ -9,2 +9,2 @@
+-  const {measure}=await import("../docs/bench-static/run.mjs");
+-  await measure({origin,sessions,id:campaign.id,size:"small"});
++  const {measure}=await import("../scratch/run.mjs");
++
+@@ -12 +12 @@
+-  for(let i=0;i<80;i++)await page("extra-"+i,"Свидетель "+i,"npc","Запись в журнале "+i,"## Свидетель\\n\\n"+"Сведения об участниках. ".repeat(30)+"[[Северная пристань]]");
++  for(let i=0;i<160;i++)await page("extra-"+i,"Свидетель "+i,"npc","Запись в журнале "+i,"## Свидетель\\n\\n"+"Сведения об участниках. ".repeat(30)+"[[Северная пристань]]");
+--- scratch/run.mjs
++++ scratch/run.mjs
+@@ -13 +13 @@
+-for(const [name,dir] of Object.entries({vite:'m3/web/dist',kit:'m3/kit/build'})){
++for(const [name,dir] of Object.entries({vite:'scratch/plain',kit:'m3/web/dist'})){
+@@ -19,4 +19,2 @@
+- const boot=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
+- const style=[...files.values()].map(b=>b.toString().match(/id="svelte-announcer"[^>]*style="([^"]+)"/)?.[1]).find(Boolean);
+- const csp="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"+(boot?"; script-src 'self' 'sha256-"+hash(boot)+"'":"");
+- variants[name]={files,html,csp:csp+(style?"; style-src-attr 'unsafe-hashes' 'sha256-"+hash(style)+"'":"")};
++ const csp="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
++ variants[name]={files,html,csp};
+@@ -34 +32 @@
+-    const r=await fetch(origin+req.url,{headers:{cookie:req.headers.cookie},redirect:'error'});
++    const r=await fetch(origin+req.url,{headers:{connection:'close',cookie:req.headers.cookie},redirect:'error'});
+@@ -50 +48 @@
+-   res.writeHead(200,{'content-security-policy':csp,'cache-control':cache&&!doc?'private, max-age=3600, immutable':'private, no-store','content-type':doc?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':'application/javascript'});
++   res.writeHead(200,{'content-security-policy':csp,'cache-control':cache&&!doc&&/^\/(assets|_app\/immutable)\//.test(path)?'private, max-age=3600, immutable':'private, no-store','content-type':doc?'text/html':path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':'application/javascript'});
+@@ -52 +50 @@
+-  }catch(e){console.error(e.message);process.exitCode=1;res.writeHead(500);res.end()}
++  }catch(e){console.error(e.message,e.cause?.code);process.exitCode=1;res.writeHead(500);res.end()}
+@@ -58,0 +57 @@
++ for(const latency of [0,40])
+@@ -75,0 +75,8 @@
++  reset();
++  if(cache) {
++    const warm=await ctx.newPage();
++    for(const [path,sel] of [['/dashboard','[data-portal]'],['/campaigns/'+id,'[data-page="pier"]'],['/campaigns/'+id+'/pages/pier','[data-article]']]){
++      await warm.goto(host+path);await warm.locator(sel).waitFor({timeout:6000});
++    }
++    await warm.close();
++  }
+@@ -76,0 +84 @@
++  if(latency)await (await ctx.newCDPSession(pg)).send('Network.emulateNetworkConditions',{offline:false,latency,downloadThroughput:-1,uploadThroughput:-1});
+@@ -78,22 +85,0 @@
+-  if(process.env.PROBE){
+-    try {
+-      reset();
+-      const cdp=await ctx.newCDPSession(pg);
+-      const dest=role==='player'?'/pages/pier':'';
+-      await pg.goto(host+'/campaigns/'+id+dest);
+-      await pg.locator(role==='player'?'.dossier [data-article]':'[data-new-page]').waitFor();
+-      await cdp.send('HeapProfiler.collectGarbage');
+-      const heap=(await cdp.send('Runtime.getHeapUsage')).usedSize;
+-      let warning=false;
+-      if(role==='gm'){
+-        await pg.locator('[data-new-page]').click();
+-        await pg.locator('#wiki-editor [name=name]').fill('Unsaved sample');
+-        pg.on('dialog',async d=>{warning=d.type()==='beforeunload';await d.dismiss()});
+-        await pg.locator('a.brand').click({noWaitAfter:true});
+-        await pg.waitForFunction(()=>!!document.querySelector('[data-portal]'),null,{timeout:900}).catch(()=>{});
+-        assert.ok(warning || pg.url().endsWith('/dashboard'));
+-      }
+-      if(round>=0)console.log(JSON.stringify({size,current,role,round,heap,warning,editor:!!await pg.locator('#wiki-editor').count()}));
+-    }finally{await ctx.close()}
+-    continue;
+-  }
+@@ -103 +89 @@
+-  const row={round,size,role,cache,current,load:loadavg()[0]};
++  const row={latency,round,size,role,cache,current,load:loadavg()[0]};
+--- scratch/summary.py
++++ scratch/summary.py
+@@ -1,20 +1,5 @@
+-import json,statistics as stat, pathlib,collections,math
+-path=pathlib.Path(__file__).parent
+-def read(name):return [json.loads(l) for l in (path/name).read_text().splitlines()]
+-data=read("raw.jsonl")
+-pairs=collections.defaultdict(dict)
+-for r in data:
+-    key=(r['size'],r['role'],r['cache'],r['round'])
+-    assert r['current'] not in pairs[key]
+-    pairs[key][r['current']]=r
+-assert len(pairs)==96
+-for a in pairs.values():
+-    x,y=a['vite'],a['kit']
+-    assert x['cards']==y['cards']
+-    for k in ('home','wiki','detail'):
+-        assert (x[k]['api'],x[k]['apiBytes'])==(y[k]['api'],y[k]['apiBytes'])
+-def show(vals):
+-    return '%.1f / %.1f'%(stat.median(vals),sorted(vals)[math.ceil(.9*len(vals))-1])
+-print('size role cache implementation cards dashboard portal detail total (median / p90 ms) bytes')
+-for size in ['small','large']:
+- for role in ['player','gm']:
++from statistics import median
++import json,sys
++rows=[json.loads(x) for x in open('scratch/bench.jsonl')]
++for role in ['player','gm']:
++ for latency in [0,40]:
+@@ -22,23 +7,7 @@
+-   for variant in ['vite','kit']:
+-    rows=[a[variant] for k,a in pairs.items() if k[:3]==(size,role,cache)]
+-    assert len(rows)==12
+-    steps=['home','wiki','detail']
+-    print(size,role,cache,variant,rows[0]['cards'],*[show([r[s]['ms'] for r in rows]) for s in steps],show([sum(r[s]['ms'] for s in steps) for r in rows]),[rows[0][s]['bytes'] for s in steps])
+-if (path/'build.jsonl').exists():
+- for variant in ['web','kit']:
+-    rows=[r for r in read('build.jsonl') if r['variant']==variant]
+-    assert len(rows)==6
+-    print(variant,{k:stat.median(r[k] for r in rows) for k in ['ms','rssKiB','files','size']})
+-if (path/'probe.jsonl').exists():
+- records=read('probe.jsonl')
+- for role in ['gm','player']:
+-  for size in ['small','large']:
+-   for variant in ['vite','kit']:
+-    group=[r for r in records if (r['role'],r['size'],r['current'])==(role,size,variant)]
+-    assert len(group)==4
+-    print(role,size,variant,round(stat.median(r['heap'] for r in group)/1048576,2),'MiB',sum(r['warning'] and r['editor'] for r in group),'draft prompts and retained editors')
+-for size in ['small','large']:
+- for role in ['player','gm']:
+-  for cache in [False,True]:
+-    deltas=[sum(a['kit'][s]['ms']-a['vite'][s]['ms'] for s in ['home','wiki','detail']) for k,a in pairs.items() if k[:3]==(size,role,cache)]
+-    print(size,role,cache,'paired Kit minus Vite median ms',round(stat.median(deltas),2),'Kit faster',sum(d<0 for d in deltas),'/ 12')
++   def group(v):return [r for r in rows if (r['role'],r['latency'],r['cache'],r['current'])==(role,latency,cache,v)]
++   a,b=group('vite'),group('kit')
++   if not min(len(a),len(b)):continue
++   for x,y in zip(a,b):
++    assert x['cards']==y['cards'] and all(x[k]['apiBytes']==y[k]['apiBytes'] for k in ('home','wiki','detail'))
++   def times(z):return [round(median([r[k]['ms'] for r in z])) for k in ('home','wiki','detail')]+[round(median([sum(r[k]['ms'] for k in ('home','wiki','detail')) for r in z]))]
++   print(role,latency,cache,len(a),len(b),times(a),times(b))

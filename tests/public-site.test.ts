@@ -25,103 +25,35 @@ function makeCampaign(): Campaign {
 }
 
 describe("public site quests", () => {
-  it("prefers the repository manifest for public page navigation", async () => {
+  it("ignores stale navigation snapshots when projecting public pages", async () => {
     storageMock = {
-      getTextFile: vi.fn(async (path: string) => {
-        if (path !== ".campaignrepo/index.json") throw new Error(`unexpected read: ${path}`);
-        return {
-          sha: "manifest-sha",
-          text: JSON.stringify({
-            schemaVersion: 1,
-            generatedAt: "2026-07-13T18:00:00.000Z",
-            pages: [
-              {
-                id: "lore-public",
-                title: "Manifest Public Page",
-                path: "wiki/pages/manifest-public-page.md",
-                type: "lore",
-                tags: ["manifest"],
-                links: [],
-                summary: "Listed from manifest",
-                visibility: "players",
-                approvalStatus: "approved",
-                parent: "jardin"
-              }
-            ]
-          })
-        };
-      }),
-      listDirectory: vi.fn()
+      getTextFile: vi.fn(async () => ({ text: "stale" })),
+      listDirectoryTextFiles: vi.fn(async () => [
+        { name: "private.md", text: "---\nvisibility: gm\n---\nHidden" },
+        { name: "public.md", text: "---\nvisibility: players\napprovalStatus: approved\nparent: private\n---\nHello [[private]] :::gmHidden:::" }
+      ])
     };
-
     const pages = await loadPublicPages(makeCampaign());
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].frontmatter.name).toBe("Manifest Public Page");
-    expect(pages[0].frontmatter.parent).toBe("jardin");
-    expect(storageMock.getTextFile).toHaveBeenCalledTimes(1);
-    expect(storageMock.listDirectory).not.toHaveBeenCalled();
+    expect(pages.map(page => page.slug)).toEqual(["public"]);
+    expect(pages[0].content).toContain("Hello");
+    expect(JSON.stringify(pages)).not.toMatch(/private|Hidden/);
+    expect(storageMock.getTextFile).not.toHaveBeenCalled();
   });
 
-  it("loads public pages from the search snapshot without downloading every markdown page", async () => {
+  it("accepts metadata-only remote listings only with a matching file revision", async () => {
     storageMock = {
-      getTextFile: vi.fn(async (path: string) => {
-        if (path !== "wiki/search/index.json") throw new Error(`unexpected read: ${path}`);
-        return {
-          sha: "index-sha",
-          text: JSON.stringify([
-            {
-              id: "1:public-page",
-              campaignId: 1,
-              campaignName: "Public Test",
-              slug: "public-page",
-              title: "Public Page",
-              category: "lore",
-              summary: "Visible summary",
-              tags: ["visible"],
-              aliases: [],
-              visibility: "players",
-              approvalStatus: "approved",
-              text: "Visible.\n\n:::gm\nSecret.\n:::\n",
-              playerText: "Visible.\n",
-              links: [],
-              backlinks: [],
-              keyLinks: [],
-              parent: "jardin"
-            },
-            {
-              id: "1:private-page",
-              campaignId: 1,
-              campaignName: "Public Test",
-              slug: "private-page",
-              title: "Private Page",
-              category: "lore",
-              summary: "",
-              tags: [],
-              aliases: [],
-              visibility: "gm",
-              approvalStatus: "approved",
-              text: "Secret.",
-              playerText: "",
-              links: [],
-              backlinks: [],
-              keyLinks: []
-            }
-          ])
-        };
-      }),
-      listDirectory: vi.fn()
+      isLocal: false,
+      listDirectoryTextFiles: async () => [{ name: "a.md", path: "wiki/pages/a.md", text: null, sha: "1" }],
+      getTextFile: vi.fn(async () => ({ sha: "1", text: "---\nvisibility: players\napprovalStatus: approved\n---\nHello" }))
     };
+    expect((await loadPublicPages(makeCampaign()))[0].content).toBe("Hello");
+    storageMock.getTextFile.mockResolvedValue({ sha: "2", text: "stale" });
+    await expect(loadPublicPages(makeCampaign())).rejects.toThrow("Inconsistent");
+  });
 
-    const pages = await loadPublicPages(makeCampaign());
-
-    expect(pages).toHaveLength(1);
-    expect(pages[0].slug).toBe("public-page");
-    expect(pages[0].frontmatter.parent).toBe("jardin");
-    expect(pages[0].content).toBe("");
-    expect(pages[0].content).not.toContain("Secret.");
-    expect(storageMock.listDirectory).not.toHaveBeenCalled();
-    expect(storageMock.getTextFile).toHaveBeenCalledTimes(2);
+  it("does not fall back to the search index during an outage", async () => {
+    storageMock = { listDirectoryTextFiles: vi.fn(async () => { throw new Error("offline"); }) };
+    await expect(loadPublicPages(makeCampaign())).rejects.toThrow("offline");
   });
 
   it("loads only player-visible quests and strips GM blocks", async () => {

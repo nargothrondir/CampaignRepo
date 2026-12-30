@@ -1,25 +1,16 @@
 # Getting started with CampaignRepo
 
-From zero to a living, GitHub-backed campaign wiki in eight steps. The same
-guide is available in the app at `/getting-started`.
-
 ## 1. Sign in
-Run the app and open it. A first-run admin account is seeded as `admin` / `admin`
-and you'll be prompted to set a real password. Or create your own account at `/register`.
 
-## 2. Connect GitHub
-Each campaign is a GitHub repo, so CampaignRepo needs a token. On the dashboard,
-paste a personal access token under **GitHub connection**. Create one at
-<https://github.com/settings/tokens> with **read & write access to repository
-contents** (a fine-grained token scoped to your campaign repos is ideal).
+Ask the instance operator for a login. Change your temporary password on first sign-in. An invite grants campaign membership to an existing account. Operators can follow the [installation guide](docs/operations.md).
 
-## 3. Build or connect a campaign repo
-Under **Build Campaign Repo**:
-- **Create repo** — CampaignRepo creates a new GitHub repo and scaffolds it.
-- **Connect repo** — point at an existing repo; missing folders are repaired.
+## 2. Create your own campaign
 
-Choose your **game system** (Sword Chronicle, Dungeons & Dragons, World of
-Darkness, Traveller, Custom) — its template pack is seeded into the repo.
+Any active user can create a campaign from the dashboard. Choose **Custom** or a game-specific template pack. The server allocates a private local folder. A player may run an independent campaign without GitHub, Foundry or privileges in another campaign.
+
+## 3. Admit your group
+
+The owner can appoint GMs and transfer ownership. Owners and GMs can add players by email or invite. Use the player portal to check what appears. Keep the underlying files and exports private.
 
 ## 4. Know the repo layout
 - `/wiki/pages` — one Markdown file per page
@@ -28,7 +19,7 @@ Darkness, Traveller, Custom) — its template pack is seeded into the repo.
 - `/wiki/search/index.json` — portable search snapshot
 - `/wiki/campaign.yaml` — campaign settings
 
-Manual edits on GitHub are fine — keep the frontmatter intact.
+Stop writes and back up both stores before manual edits. Keep frontmatter intact and refresh after restart.
 
 ## 5. Write pages, link them, hide secrets
 - Link pages with `[[Page Name]]` or `[[Page Name|label]]`. Missing links offer a one-click create.
@@ -37,16 +28,13 @@ Manual edits on GitHub are fine — keep the frontmatter intact.
 
 ## 6. Control what players see
 Players only see pages marked **Players** and **Approved**, with `:::gm` content
-stripped. AI- and import-created pages land as **unapproved** and wait in the GM
+stripped. Reviewed imports land as **unapproved** and wait in the GM
 review queue (campaign admin page and the dashboard's cross-repo review).
 
-## 7. Add media, imports, and explore
-Upload images and handouts, import characters from Foundry / generic JSON, and
-browse the auto-built **Timeline** and **Relationship** graph. Search runs per
-repo or across every repo you can access.
+## 7. Share media deliberately
 
-## 8. Connect AI over MCP (optional)
-Mint an **MCP access token** on the dashboard, then point an external client
-(e.g. Claude Desktop) at `/api/mcp` with an `Authorization: Bearer` header. The
-AI can search, read, create pages, and propose updates — all landing as
-unapproved for your review.
+Use **Publish to players** in the media library to authorize a specific version. Replacing the file requires a new grant. Inspect the portal as a player before relying on visibility. Publishing prose can still reveal facts mentioned in plain text.
+
+## 8. Preserve the chronicle
+
+Owners can download ZIP or JSON for portability. Ask the operator to verify an encrypted [offline backup](docs/operations.md) for full recovery. Optional integrations stay off during private testing.

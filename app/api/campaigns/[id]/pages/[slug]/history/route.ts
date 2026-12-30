@@ -13,6 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (campaign.role === "player") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+  if (process.env.CAMPAIGNREPO_GITHUB !== "1") return NextResponse.json({error:"History unavailable"}, {status:404});
   const url = new URL(req.url);
   const sha = url.searchParams.get("sha");
 

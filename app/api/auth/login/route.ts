@@ -7,12 +7,14 @@ import { checkLogin, recordFailure, recordSuccess, clientIp } from "@/lib/login-
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  login: z.string().min(1),
+  login: z.string().trim().min(1).max(254),
   password: z.string().min(1)
 });
 
 export async function POST(req: Request) {
-  const input = schema.parse(await req.json());
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({error:"Invalid input"}, {status:400});
+  const input = parsed.data;
   const login = input.login.toLowerCase();
   // Throttle by both the account being tried and the client address.
   const keys = [`login:${login}`, `ip:${clientIp(req)}`];
@@ -27,10 +29,9 @@ export async function POST(req: Request) {
   }
 
   const row = getDb().prepare("SELECT * FROM users WHERE lower(email) = ? OR lower(name) = ?").get(login, login) as any;
-  if (row?.disabled) {
-    return NextResponse.json({ error: "This account is disabled." }, { status: 403 });
-  }
-  if (!row || !(await verifyPassword(input.password, row.passwordHash))) {
+
+  if (!row || row.disabled || !(await verifyPassword(input.password, row.passwordHash)) ||
+      !getDb().prepare("SELECT 1 FROM users WHERE id=? AND passwordHash=? AND disabled=0").get(row.id, row.passwordHash)) {
     recordFailure(keys);
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }

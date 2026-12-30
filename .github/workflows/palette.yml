@@ -1,0 +1,12 @@
+name: Palette study
+on:
+  push:
+    branches: [migration/kit-static]
+    paths: ['bench/palette/**', '.github/workflows/palette.yml']
+permissions:
+  contents: read
+jobs:
+  palette:
+    uses: ./.github/workflows/ui-audit.yml
+    with:
+      palette: true

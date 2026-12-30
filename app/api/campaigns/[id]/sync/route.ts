@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireApiUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { canManageCampaign, getCampaign } from "@/lib/db";
 import { getStorageAdapter } from "@/lib/storage";
 import { countDirtyPages, flushCampaignSync, listPageConflicts, resolvePageConflict } from "@/lib/sync-queue";
@@ -8,7 +8,7 @@ import { z } from "zod";
 export const dynamic = "force-dynamic";
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireApiUser(_);
+  const user = await requireUser();
   const { id } = await params;
   const campaign = getCampaign(user.id, Number(id));
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -21,7 +21,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
 /** Sync Now: flush every dirty page in one commit. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireApiUser(req);
+  const user = await requireUser();
   const { id } = await params;
   const campaign = getCampaign(user.id, Number(id));
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -40,7 +40,7 @@ const resolveSchema = z.object({
 
 /** Resolve a recorded page conflict: keep the local edit or adopt the remote version. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireApiUser(req);
+  const user = await requireUser();
   const { id } = await params;
   const campaign = getCampaign(user.id, Number(id));
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });

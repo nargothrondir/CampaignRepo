@@ -1,0 +1,188 @@
+name: Verify static Kit reader
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-reader:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      # Internal migration PRs verify the actual branch tip. Keep other PRs on the merge ref.
+      CANDIDATE_SHA: ${{ github.repository == 'nargothrondir/CampaignRepo' && github.event_name == 'pull_request' && github.base_ref == 'migration/kit-static' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm --prefix m3/web ci --ignore-scripts --no-audit
+          npm --prefix m3/web audit --audit-level=high
+          python3 scripts/m5-matrix.py
+      - name: Lint, typecheck and test static client
+        run: |
+          npm --prefix m3/web run lint
+          npm --prefix m3/web run typecheck
+          npm --prefix m3/web test
+      - name: Build and verify CSP
+        run: |
+          npm --prefix m3/web run build
+      - name: Check both server configurations and build the isolated reader
+        working-directory: m3/server
+        run: |
+          cargo fmt --check
+          cargo check --locked --no-default-features
+          cargo test --locked
+          cargo test --locked --features m5
+          cargo test --locked --all-features
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo build --locked --all-features --bins
+          RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target "$(rustc -vV | sed -n 's/^host: //p')" --bin campaignrepo-reader
+      - name: Verify the local image without publishing
+        id: reader
+        run: GITHUB_SHA="$CANDIDATE_SHA" scripts/kit-container.sh --preview
+      - name: Select Foundation for migration pushes and same-repository PRs
+        id: foundation
+        if: >-
+          matrix.arch == 'amd64' && github.repository == 'nargothrondir/CampaignRepo' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/migration/kit-static') ||
+           (github.event_name == 'pull_request' && github.base_ref == 'migration/kit-static' &&
+            github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE" ]]; then
+            git diff --quiet "$BASE...HEAD" -- m3 bench/foundation bench/ui/package.json scripts 'package*.json' .github/workflows/{foundation,kit-static}.yml ':(exclude)*.md' && exit 0
+            test "$?" = 1
+          fi
+          echo 'run=true' >> "$GITHUB_OUTPUT"
+      - name: Compare real Preview in a network namespace
+        if: steps.foundation.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="campaignrepo-preview:$CANDIDATE_SHA"
+          test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")" = "$(git rev-parse HEAD)"
+          npm install --prefix bench/ui --ignore-scripts --no-audit
+          npx --no-install playwright install --with-deps chromium
+          id=$(docker run --pull=never -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m "$IMAGE")
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$id" /app/preview credentials >/dev/null 2>&1; then break; fi
+            sleep .3
+          done
+          pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node bench/foundation/check.mjs
+      - name: Inspect Edition components with official Svelte MCP CLI
+        if: steps.foundation.outputs.run == 'true'
+        run: |
+          cd m3/web
+          for file in *.svelte src/routes/+layout.svelte; do
+            npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.foundation.outputs.run == 'true'
+        with:
+          name: foundation-preview
+          retention-days: 7
+          path: bench/foundation/*.png
+      - name: Build both isolated comparison servers
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          ref="$RUNNER_TEMP/fallback"
+          git worktree add --detach "$ref" 253e3e465148e5fdc6500ef1ce312f216674a36b
+          (
+            cd "$ref"
+            sha256sum --quiet -c "$GITHUB_WORKSPACE/docs/m0/inputs.sha256"
+            npm ci --ignore-scripts --no-audit
+          )
+          for source in "$GITHUB_WORKSPACE" "$ref"; do
+            (
+              cd "$source"
+              CAMPAIGNREPO_DB=:memory: npm run build
+              cp -r public .next/standalone/
+              cp -r .next/static .next/standalone/.next/
+              dest=.next/standalone/node_modules/better-sqlite3/prebuilds
+              mkdir -p "$dest"
+              cp node_modules/better-sqlite3/prebuilds/linux-$(node -p process.arch).node "$dest/"
+            )
+          done
+      - name: Check browser parity, interrupted writes and rollback on loopback
+        run: |
+          # Only the namespace setup needs privileges. Run project code as the runner.
+          sudo unshare --net sh -ec '
+            ip link set lo up
+            exec runuser -u "$1" -- env PATH="$2" NEXT_TELEMETRY_DISABLED=1 bash -e -s -- "$3"
+          ' sh "$(id -un)" "$PATH" "$RUNNER_TEMP/fallback" <<'CHECKS'
+          node scripts/m3-compare.mjs
+          node scripts/m4-local.mjs "$1"
+          node scripts/m4-git.cjs
+          node scripts/m5-compare.mjs "$1"
+          CHECKS
+      - name: Scan and archive the verified synthetic writer
+        run: |
+          image="campaignrepo-preview:$CANDIDATE_SHA"
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = "linux/${{ matrix.arch }}"
+          cd "$RUNNER_TEMP"
+          archive=preview-linux-${{ matrix.arch }}.tar
+          docker image save "$image" -o "$archive"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
+            -v "$RUNNER_TEMP/$archive:/image.tar:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            --cache-dir /tmp/trivy image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+          sha256sum "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-linux-${{ matrix.arch }}-${{ env.CANDIDATE_SHA }}
+          path: |
+            ${{ runner.temp }}/preview-linux-${{ matrix.arch }}.tar
+            ${{ runner.temp }}/preview-linux-${{ matrix.arch }}.tar.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Export the exact read-only image
+        env:
+          READER_ID: ${{ steps.reader.outputs.image }}
+        run: |
+          docker tag "$READER_ID" "campaignrepo-reader:$CANDIDATE_SHA"
+          docker image save "campaignrepo-reader:$CANDIDATE_SHA" -o "$RUNNER_TEMP/image.tar"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
+            -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            --cache-dir /tmp/trivy image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Archive tested reader image
+        run: |
+          cd "$RUNNER_TEMP"
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "campaignrepo-reader:$CANDIDATE_SHA")" = "linux/${{ matrix.arch }}"
+          mv image.tar reader-linux-${{ matrix.arch }}.tar
+          sha256sum reader-linux-${{ matrix.arch }}.tar > reader-linux-${{ matrix.arch }}.tar.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-linux-${{ matrix.arch }}-${{ env.CANDIDATE_SHA }}
+          path: |
+            ${{ runner.temp }}/reader-linux-${{ matrix.arch }}.tar
+            ${{ runner.temp }}/reader-linux-${{ matrix.arch }}.tar.sha256
+          if-no-files-found: error
+          retention-days: 7

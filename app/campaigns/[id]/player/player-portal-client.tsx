@@ -1,14 +1,18 @@
 "use client";
 
+import Dossier, { BoardLink, isPerson, Portrait } from "@/app/components/dossier";
+import { pagePortrait } from "@/lib/portrait";
 import ArticleContent from "@/app/components/article-content";
 
 import { renderArticle } from "@/lib/article";
 
 import { useRepoRefresh } from "@/app/components/use-repo-refresh";
 
-import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { usePreferences } from "@/app/components/ui-preferences";
+import { categoryLabel } from "@/lib/ui-category";
+import { MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { Campaign, WikiPage } from "@/lib/types";
-import { renderMarkdown, type IncludeResolver, type MediaPathResolver, type WikiLinkResolver } from "@/lib/markdown";
+import type { IncludeResolver, MediaPathResolver, WikiLinkResolver } from "@/lib/markdown";
 import { buildAliasMap, resolveLinkTarget } from "@/lib/links";
 
 type PlayerQuest = {
@@ -18,31 +22,38 @@ type PlayerQuest = {
 };
 
 export default function PlayerPortalClient({ campaign, categories }: { campaign: Campaign; categories: { id: string; label: string }[] }) {
+  const { t, locale } = usePreferences();
+  const [pagesStatus, setPagesStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [tab, setTab] = useState<"lore" | "quests">("lore");
   const [pages, setPages] = useState<WikiPage[]>([]);
   const [selectedSlug, setSelectedSlug] = useState("");
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
-  const [suggestTitle, setSuggestTitle] = useState("");
-  const [suggestCategory, setSuggestCategory] = useState(categories[0]?.id || "lore");
-  const [suggestSummary, setSuggestSummary] = useState("");
-  const [suggestContent, setSuggestContent] = useState("");
-  const [suggestSubmitting, setSuggestSubmitting] = useState(false);
   const [quests, setQuests] = useState<PlayerQuest[]>([]);
-  const [questsLoaded, setQuestsLoaded] = useState(false);
+  const [questsStatus, setQuestsStatus] = useState<"idle" | "loading" | "loaded" | "error">("idle");
+  const [articleError, setArticleError] = useState(false);
 
-  function loadPages() {
-    return fetch(`/api/campaigns/${campaign.id}/pages?mode=player`)
-      .then((res) => res.json())
-      .then((data) => {
-        const safePages = Array.isArray(data.pages) ? data.pages : [];
-        const hashSlug = window.location.hash.replace(/^#/, "");
-        setPages(safePages);
-        setSelectedSlug((current) => current || (safePages.some((page: WikiPage) => page.slug === hashSlug) ? hashSlug : safePages[0]?.slug || ""));
-      });
-  }
+  const loadPages = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/campaigns/${campaign.id}/pages?mode=player`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load pages.");
+      const data = await response.json();
+      if (!Array.isArray(data.pages)) throw new Error("Invalid page list.");
+      const safePages: WikiPage[] = data.pages;
+      let hashSlug = "";
+      try { hashSlug = decodeURIComponent(window.location.hash.slice(1)); } catch { /* Ignore malformed links. */ }
+      setPages(safePages);
+      setSelectedSlug(current => safePages.find(page => page.slug === (current || hashSlug))?.slug || safePages[0]?.slug || "");
+      setPagesStatus("loaded");
+    } catch (error) {
+      setPages([]);
+      setPagesStatus("error");
+      throw error;
+    }
+  }, [campaign.id]);
 
-  async function loadArticle(slug: string) {
+  const loadArticle = useCallback(async (slug: string) => {
+    setArticleError(false);
     if (!slug) return;
     const response = await fetch(`/api/campaigns/${campaign.id}/pages/${encodeURIComponent(slug)}?mode=player`, { cache: "no-store" });
     if (!response.ok) {
@@ -52,24 +63,35 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
     }
     const data = await response.json();
     if (data.page) setPages((current) => current.map((page) => page.slug === slug ? data.page : page));
+  }, [campaign.id]);
+
+  async function loadQuests() {
+    setQuestsStatus("loading");
+    try {
+      const response = await fetch(`/api/campaigns/${campaign.id}/quests?mode=player`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load quests.");
+      const data = await response.json();
+      if (!Array.isArray(data.quests)) throw new Error("Invalid quest list.");
+      setQuests(data.quests);
+      setQuestsStatus("loaded");
+    } catch (error) {
+      setQuests([]);
+      setQuestsStatus("error");
+      throw error;
+    }
   }
 
   useRepoRefresh(campaign.id, async () => {
-    await loadPages();
+    await Promise.all([loadPages(), questsStatus === "loaded" ? loadQuests() : null]);
     await loadArticle(selectedSlug);
-    if (questsLoaded) {
-      const res = await fetch(`/api/campaigns/${campaign.id}/quests?mode=player`, { cache: "no-store" });
-      if (!res.ok) throw new Error("Could not reload quests.");
-      const data = await res.json();
-      setQuests(data.quests || []);
-    }
   });
 
-  useEffect(() => { loadPages(); }, [campaign.id]);
+  useEffect(() => { void loadPages().catch(() => { /* The list displays its own load error. */ }); }, [loadPages]);
   useEffect(() => {
-    loadArticle(selectedSlug).catch(() => setMessage("Could not load article."));
-  }, [campaign.id, selectedSlug]);
+    loadArticle(selectedSlug).catch(() => setArticleError(true));
+  }, [loadArticle, selectedSlug]);
 
+  const categoryLabels = useMemo(() => new Map(categories.map(({ id, label }) => [id, categoryLabel(id, locale, label)])), [categories, locale]);
   const filteredPages = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return pages;
@@ -78,15 +100,15 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
         page.frontmatter.name,
         page.frontmatter.summary,
         page.frontmatter.category,
+        categoryLabels.get(page.frontmatter.category),
         ...(page.frontmatter.tags || []),
         ...(page.frontmatter.aliases || [])
       ].join(" ").toLowerCase();
       return haystack.includes(needle);
     });
-  }, [pages, query]);
+  }, [pages, query, categoryLabels]);
 
   const selectedPage = pages.find((page) => page.slug === selectedSlug) || filteredPages[0] || pages[0];
-  const categoryLabels = useMemo(() => new Map(categories.map((category) => [category.id, category.label])), [categories]);
 
   const resolveLink = useMemo<WikiLinkResolver>(() => {
     const aliasMap = buildAliasMap(
@@ -114,7 +136,8 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
     };
   }, [pages]);
 
-  const preview = useMemo(() => selectedPage ? renderArticle(selectedPage.content || "", selectedPage.frontmatter, "handout", resolveLink, resolveMedia, resolveInclude) : "", [selectedPage, resolveLink, resolveMedia, resolveInclude]);
+  const preview = useMemo(() => selectedPage ? renderArticle(selectedPage.content || "", selectedPage.frontmatter, "handout", resolveLink, resolveMedia, resolveInclude, undefined,
+    isPerson(selectedPage) ? { portrait: pagePortrait(campaign.id, selectedPage) } : undefined) : "", [campaign.id, selectedPage, resolveLink, resolveMedia, resolveInclude]);
 
   const onPreviewClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
@@ -131,119 +154,90 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
     [pages]
   );
 
-  function switchTab(t: "lore" | "quests") {
-    setTab(t);
-    if (t === "quests" && !questsLoaded) {
-      fetch(`/api/campaigns/${campaign.id}/quests?mode=player`)
-        .then((r) => r.json())
-        .then((d) => { setQuests(d.quests || []); setQuestsLoaded(true); })
-        .catch(() => setQuestsLoaded(true));
+  function switchTab(next: "lore" | "quests") {
+    setTab(next);
+    if (next === "quests" && (questsStatus === "idle" || questsStatus === "error")) {
+      void loadQuests().catch(() => { /* The list displays its own load error. */ });
     }
   }
 
   async function copyHandoutLink() {
     if (!selectedPage) return;
     window.history.replaceState(null, "", `#${selectedPage.slug}`);
-    await navigator.clipboard.writeText(`${window.location.origin}/campaigns/${campaign.id}/player#${selectedPage.slug}`);
-    setMessage("Copied player portal link.");
-  }
-
-  async function submitSuggestion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSuggestSubmitting(true);
-    setMessage("");
     try {
-      const response = await fetch(`/api/campaigns/${campaign.id}/suggestions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: suggestTitle,
-          category: suggestCategory,
-          summary: suggestSummary,
-          content: suggestContent
-        })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not submit suggestion.");
-      setSuggestTitle("");
-      setSuggestSummary("");
-      setSuggestContent("");
-      setMessage("Suggestion submitted for GM review.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not submit suggestion.");
-    } finally {
-      setSuggestSubmitting(false);
+      await navigator.clipboard.writeText(`${window.location.origin}/campaigns/${campaign.id}/player#${encodeURIComponent(selectedPage.slug)}`);
+      setMessage(t("Copied player portal link.", "Ссылка на портал игрока скопирована."));
+    } catch {
+      setMessage(t("Copy the link from the address bar.", "Скопируйте ссылку из адресной строки."));
     }
   }
 
+  const questStatus: Record<string, string> = {
+    active: t("Active", "В работе"),
+    hook: t("Hook", "Зацепка"),
+    completed: t("Completed", "Выполнено"),
+    failed: t("Failed", "Провалено")
+  };
   const activeQuests = quests.filter((q) => q.frontmatter.status === "active" || q.frontmatter.status === "hook");
   const doneQuests = quests.filter((q) => q.frontmatter.status === "completed" || q.frontmatter.status === "failed");
 
   return (
     <section className="player-portal">
       <div className="tab-row player-tab-row">
-        <button type="button" className={tab === "lore" ? "tab-btn active" : "tab-btn"} onClick={() => switchTab("lore")}>Lore</button>
-        <button type="button" className={tab === "quests" ? "tab-btn active" : "tab-btn"} onClick={() => switchTab("quests")}>Quests</button>
+        <button type="button" className={tab === "lore" ? "tab-btn active" : "tab-btn"} aria-pressed={tab === "lore"} onClick={() => switchTab("lore")}>{t("Lore", "Знания о мире")}</button>
+        <button type="button" className={tab === "quests" ? "tab-btn active" : "tab-btn"} aria-pressed={tab === "quests"} onClick={() => switchTab("quests")}>{t("Quests", "Задания")}</button>
       </div>
 
       {tab === "lore" && (
         <>
           <aside className="player-library">
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search player lore" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} type="search" aria-label={t("Search player lore", "Поиск по материалам")} placeholder={t("Search player lore", "Поиск по материалам")} />
             <div className="nav-group">
-              <h3>Player Pages</h3>
+              <h3>{t("Player Pages", "Страницы игрока")}</h3>
               {filteredPages.map((page) => (
                 <button
                   type="button"
                   key={page.slug}
+                  aria-current={page.slug === selectedPage?.slug ? "page" : undefined}
                   className={page.slug === selectedPage?.slug ? "nav-link active" : "nav-link"}
                   onClick={() => {
                     setSelectedSlug(page.slug);
                     window.history.replaceState(null, "", `#${page.slug}`);
                   }}
                 >
+                  {isPerson(page) && <Portrait campaignId={campaign.id} page={page} small />}
                   <strong>{page.frontmatter.name}</strong>
-                  <span>{categoryLabels.get(page.frontmatter.category) || page.frontmatter.category}</span>
+                  <span>{categoryLabels.get(page.frontmatter.category) || categoryLabel(page.frontmatter.category, locale)}</span>
                 </button>
               ))}
-              {!filteredPages.length && <p className="muted">No approved player-visible pages match.</p>}
+              {pages.length > 0 && !filteredPages.length && <p className="muted">{t("No approved player-visible pages match.", "Ничего не найдено.")}</p>}
             </div>
-            <form className="player-suggestion-form" onSubmit={submitSuggestion}>
-              <h3>Suggest an Addition</h3>
-              <label>
-                Title
-                <input value={suggestTitle} onChange={(event) => setSuggestTitle(event.target.value)} placeholder="Name or topic" required />
-              </label>
-              <label>
-                Category
-                <select value={suggestCategory} onChange={(event) => setSuggestCategory(event.target.value)}>
-                  {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
-                </select>
-              </label>
-              <label>
-                Summary
-                <input value={suggestSummary} onChange={(event) => setSuggestSummary(event.target.value)} placeholder="Optional short note" />
-              </label>
-              <label>
-                Details
-                <textarea value={suggestContent} onChange={(event) => setSuggestContent(event.target.value)} placeholder="What should the GM review?" rows={6} required />
-              </label>
-              <button type="submit" disabled={suggestSubmitting || !suggestTitle.trim() || suggestContent.trim().length < 10}>
-                {suggestSubmitting ? "Submitting..." : "Send to GM"}
-              </button>
-            </form>
           </aside>
 
           <article className="player-reader preview page-reader">
             {selectedPage ? (
               <>
                 <div className="player-reader-actions">
-                  <button type="button" className="secondary" onClick={copyHandoutLink}>Copy Link</button>
+                  <button type="button" className="secondary" onClick={copyHandoutLink}>{t("Copy Link", "Скопировать ссылку")}</button>
                 </div>
-                <ArticleContent html={preview} onClick={onPreviewClick} />
+                {articleError && <p role="alert">{t("Could not load article.", "Не удалось загрузить страницу.")}</p>}
+                {isPerson(selectedPage) ? (
+                  <Dossier campaignId={campaign.id} page={selectedPage}>
+                    <ArticleContent html={preview} onClick={onPreviewClick} />
+                  </Dossier>
+                ) : (
+                  <>
+                    <BoardLink campaignId={campaign.id} slug={selectedPage.slug} />
+                    <ArticleContent html={preview} onClick={onPreviewClick} />
+                  </>
+                )}
               </>
             ) : (
-              <p className="muted">No approved player-visible pages yet.</p>
+              <p role="status" className="muted">
+                {pagesStatus === "loading" ? t("Loading pages…", "Загрузка страниц…")
+                  : pagesStatus === "error" ? t("Could not load pages.", "Не удалось загрузить страницы.")
+                  : t("No approved player-visible pages yet.", "Мастер пока не открыл вам ни одной страницы.")}
+              </p>
             )}
           </article>
         </>
@@ -251,11 +245,12 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
 
       {tab === "quests" && (
         <div className="player-quests">
-          {!questsLoaded && <p className="muted">Loading quests…</p>}
-          {questsLoaded && quests.length === 0 && <p className="muted">No player-visible quests yet.</p>}
+          {questsStatus === "error" && <p role="alert">{t("Could not load quests.", "Не удалось загрузить задания.")} <button type="button" onClick={() => switchTab("quests")}>{t("Retry", "Повторить")}</button></p>}
+          {questsStatus === "loading" && <p className="muted">{t("Loading quests…", "Загрузка заданий…")}</p>}
+          {questsStatus === "loaded" && quests.length === 0 && <p className="muted">{t("No player-visible quests yet.", "Доступных заданий пока нет.")}</p>}
           {activeQuests.length > 0 && (
             <section className="player-quest-group">
-              <h3>Active &amp; Hooks</h3>
+              <h3>{t("Active & Hooks", "Текущие задания и зацепки")}</h3>
               {activeQuests.map((q) => {
                 const done = q.frontmatter.objectives.filter((o) => o.done).length;
                 const total = q.frontmatter.objectives.length;
@@ -264,15 +259,15 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
                     <h4>{q.frontmatter.title}</h4>
                     <div className="player-quest-meta">
                       {q.frontmatter.arc && <span className="badge">{q.frontmatter.arc}</span>}
-                      <span className={`badge badge-${q.frontmatter.status}`}>{q.frontmatter.status}</span>
-                      {q.frontmatter.reward && <span className="badge">Reward: {q.frontmatter.reward}</span>}
+                      <span className={`badge badge-${q.frontmatter.status}`}>{questStatus[q.frontmatter.status]}</span>
+                      {q.frontmatter.reward && <span className="badge">{t("Reward", "Награда")}: {q.frontmatter.reward}</span>}
                     </div>
                     {total > 0 && (
                       <div className="player-quest-objectives">
                         <div className="player-quest-progress">
                           <div className="player-quest-bar" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
                         </div>
-                        <span className="player-quest-obj-count">{done}/{total} objectives</span>
+                        <span className="player-quest-obj-count">{t("Objectives", "Цели")}: {done}/{total}</span>
                         <ul className="player-quest-obj-list">
                           {q.frontmatter.objectives.map((o, i) => (
                             <li key={i} className={o.done ? "obj-done" : ""}>{o.text}</li>
@@ -288,13 +283,13 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
           )}
           {doneQuests.length > 0 && (
             <section className="player-quest-group player-quest-group-done">
-              <h3>Completed / Failed</h3>
+              <h3>{t("Completed / Failed", "Завершённые и проваленные")}</h3>
               {doneQuests.map((q) => (
                 <article className="player-quest-card player-quest-card-done" key={q.slug}>
                   <h4>{q.frontmatter.title}</h4>
                   <div className="player-quest-meta">
                     {q.frontmatter.arc && <span className="badge">{q.frontmatter.arc}</span>}
-                    <span className={`badge badge-${q.frontmatter.status}`}>{q.frontmatter.status}</span>
+                    <span className={`badge badge-${q.frontmatter.status}`}>{questStatus[q.frontmatter.status]}</span>
                   </div>
                 </article>
               ))}
@@ -303,7 +298,7 @@ export default function PlayerPortalClient({ campaign, categories }: { campaign:
         </div>
       )}
 
-      {message && <p className="toast">{message}</p>}
+      {message && <p className="toast" role="status">{message}</p>}
     </section>
   );
 }

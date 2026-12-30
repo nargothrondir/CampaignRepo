@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import { parseWikiLinks, stripGmBlocks } from "@/lib/markdown";
 import { aliasMapFromPages, resolveTarget } from "@/lib/links";
 import type { Campaign, SearchDocument, WikiPage } from "@/lib/types";
@@ -114,6 +115,7 @@ export function leanSnapshotDocs(docs: SearchDocument[]): SearchDocument[] {
 }
 
 export async function rebuildSearchIndex(storage: StorageAdapter, campaign: Campaign) {
+  if (isReadOnly()) throw new Error("Read-only maintenance");
   const docs = await buildSearchDocuments(storage, campaign);
   // SQLite keeps the full bodies for live full-text search; the repo gets the
   // lean, portable form.
@@ -150,6 +152,7 @@ export async function removePageFromSearchIndex(storage: StorageAdapter, campaig
 const scheduledRebuilds = new Map<number, ReturnType<typeof setTimeout>>();
 
 export function scheduleSearchIndexRebuild(campaign: Campaign, delayMs = 15_000) {
+  if (isReadOnly()) return;
   const existing = scheduledRebuilds.get(campaign.id);
   if (existing) clearTimeout(existing);
   persistPendingJob(campaign.id, "rebuild", Date.now() + delayMs);

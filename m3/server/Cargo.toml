@@ -1,0 +1,44 @@
+[package]
+name = "campaignrepo-reader"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+default-run = "campaignrepo-reader"
+
+[dependencies]
+bcrypt = {version="0.17",optional=true}
+anyhow = "1"
+http-body-util = "0.1"
+hyper = {version="1",features=["http1","server"]}
+hyper-util = {version="0.1",features=["tokio"]}
+tokio = {version="1",features=["rt-multi-thread","net","time","sync","macros"]}
+rusqlite = {version="0.44",features=["bundled"]}
+serde_json = "1"
+regex = "1"
+sha1 = "0.10"
+percent-encoding = "2"
+form_urlencoded = "1"
+uuid = {version="1", features=["v4"], optional=true}
+unicode-normalization = {version="0.1", optional=true}
+sha2 = {version="0.10", optional=true}
+serde_yaml_ng = "0.10"
+
+[features]
+m5 = ["dep:bcrypt","dep:uuid","dep:sha2","dep:unicode-normalization"]
+m4 = ["dep:uuid", "dep:unicode-normalization", "dep:sha2"]
+
+[[bin]]
+name = "m4_local"
+path = "src/bin/m4_local.rs"
+required-features = ["m4"]
+
+[[bin]]
+name = "m4_git"
+path = "src/bin/m4_git.rs"
+required-features = ["m4"]
+
+[[bin]]
+name = "preview"
+path = "src/bin/preview.rs"
+required-features = ["m5"]

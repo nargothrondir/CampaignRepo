@@ -1,0 +1,229 @@
+/* The server sets data-appearance before paint. System follows live OS changes.
+   Only the campaign option opts the reading surface into genre presets. */
+:root {
+  color-scheme: light dark;
+  --ux-bar-height: 64px;
+  --ux-gutter: clamp(16px, 2.4vw, 36px);
+  --bg-base: light-dark(#f8f7f4, #17191f);
+  --bg-surface: light-dark(#fffefc, #20232b);
+  --bg-elevated: light-dark(#ffffff, #292d37);
+  --bg-soft: light-dark(#f1efeb, #303440);
+  --bg-glass: light-dark(#fffefcf2, #20232bf2);
+  --field-bg: light-dark(#ffffff, #191c22);
+  --text-primary: light-dark(#26232b, #f4efe9);
+  --text-secondary: light-dark(#595866, #c6c6d1);
+  --text-tertiary: light-dark(#676372, #b0b0bd);
+  --text-muted: var(--text-tertiary);
+  --gold: light-dark(#8a3048, #f1a6b4);
+  --gold-bright: light-dark(#641d33, #ffd2d9);
+  --gold-glow: color-mix(in srgb, var(--gold) 20%, transparent);
+  --wash-gold: light-dark(#f6e7e9, #482b38);
+  --purple: light-dark(#4c5594, #b7c2ff);
+  --purple-deep: light-dark(#31386e, #99a8ee);
+  --purple-glow: color-mix(in srgb, var(--purple) 22%, transparent);
+  --wash-purple: color-mix(in srgb, var(--purple) 10%, transparent);
+  --danger: light-dark(#a22534, #ffa4a0);
+  --border-faint: light-dark(#eae8e4, #32353e);
+  --border-soft: light-dark(#ddd9d3, #404450);
+  --border-strong: light-dark(#bdb7b2, #676e80);
+  --backdrop: var(--bg-base);
+  --shadow-panel: 0 2px 5px light-dark(#38253306,#0002);
+  --shadow-pop: 0 10px 32px light-dark(#38253318,#0005);
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, sans-serif;
+  --tracking-label: .01em;
+  --text-hero: clamp(28px, 3vw, 40px);
+  --radius-md: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+}
+:root[data-appearance="light"] { color-scheme: light; }
+:root:is([data-appearance="dark"],[data-appearance="campaign"]) { color-scheme: dark; }
+.app-shell[data-theme="fantasy"] { color-scheme: light; }
+:root, .app-shell {
+  --text: var(--text-primary);
+  --border: var(--border-soft);
+  --border-subtle: var(--border-faint);
+  --bg-hover: var(--bg-soft);
+  --text-md: var(--text-base);
+  --on-accent: var(--bg-base);
+}
+html { scroll-padding-top: calc(var(--ux-bar-height) + 16px); }
+body { line-height: 1.5; font-size: var(--text-base); }
+button, .button, label, .quiet-link, .nav-group-header, .player-library .nav-link span,
+.dashboard-toggle-panel > summary small, .campaign-card-meta, .campaign-card-slug {
+  text-transform: none; letter-spacing: normal; font-family: var(--font-body);
+}
+button, .button { font-weight: 550; font-size: 14px; }
+input:is([type="checkbox"],[type="radio"]) { width: auto; flex: none; accent-color: var(--gold); }
+:where(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+button.active, .segmented button.active { color: var(--on-accent); }
+input, select, textarea, .stack, .panel { min-width: 0; }
+.panel, .auth-panel { box-shadow: var(--shadow-panel); }
+.ux-content, .workspace > *, .player-portal > *, .topbar > * { min-width: 0; }
+.ux-campaign { display: flex; min-height: calc(100svh - var(--ux-bar-height)); }
+.ux-content { flex: 1; }
+.app-shell { width: min(var(--app-max), calc(100% - 2 * var(--ux-gutter))); padding: var(--ux-gutter) 0; }
+.app-shell:focus { outline: none; }
+.topbar { margin-bottom: var(--ux-gutter); }
+.topbar h1, .auth-panel h1 { font-weight: 400; letter-spacing: -.03em; line-height: 1.14; overflow-wrap: anywhere; }
+.topbar .quiet-link, .campaign-meta-row { font-size: 13px; font-family: var(--font-body); display: inline-flex; margin: 0 0 6px; color: var(--text-secondary); }
+.topbar .muted { margin: 6px 0 0; font-size: 14px; }
+.repo-logo-plate { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.topbar .campaign-pack-mark { width: 56px; height: 32px; padding: 3px 5px; }
+.ux-bar, .ux-preferences, .ux-preferences label, .ux-settings summary, .ux-find, .ux-menu a, .ux-menu button {
+  display: flex; align-items: center; gap: 8px;
+}
+.ux-bar {
+  position: sticky; top: 0; z-index: 80; background: var(--bg-surface);
+  height: var(--ux-bar-height); border-bottom: 1px solid var(--border-soft); padding: 0 20px; gap: 14px;
+}
+.ux-bar .brand-lockup { margin: 0 auto 0 0; gap: 8px; }
+.brand-word, .brand-word b { font-weight: 600; letter-spacing: -.03em; }
+.ux-find { color: var(--text-secondary); background: var(--bg-base); padding: 0 10px; gap: 10px; font-weight: 400; font-size: 13px; }
+.ux-find kbd { padding: 2px 5px; background: var(--bg-surface); border: 1px solid var(--border-soft); border-radius: 5px; font-size: 11px; }
+.ux-preferences label { color: var(--text-secondary); position: relative; }
+.ux-preferences label svg { position: absolute; left: 10px; pointer-events: none; }
+.ux-preferences select {
+  width: auto; height: 40px; cursor: pointer; padding: 0 6px 0 31px;
+  border-radius: 8px; background: var(--bg-surface); font: 500 13px var(--font-body);
+}
+.ux-preferences select:hover { border-color: var(--gold); }
+.ux-settings { position: relative; }
+.ux-settings summary, .ux-bar .notif-bell-btn {
+  justify-content: center; list-style: none; cursor: pointer; width: 40px; height: 40px;
+  color: var(--text-secondary); padding: 0; border: 0; background: transparent; border-radius: 8px;
+}
+.ux-settings summary::-webkit-details-marker { display: none; }
+.ux-settings summary:hover, .ux-settings[open] summary, .ux-menu :is(a, button):hover, .ux-bar .notif-bell-btn:hover {
+  color: var(--gold); background: var(--wash-gold);
+}
+.ux-menu, .ux-bar .notif-dropdown {
+  background: var(--bg-elevated); border: 1px solid var(--border-soft); border-radius: 12px;
+  box-shadow: var(--shadow-pop); position: absolute; top: calc(100% + 8px); right: 0;
+  padding: 6px; width: min(268px, calc(100vw - 24px)); max-height: calc(100svh - 80px); overflow: auto;
+}
+.ux-bar .notif-dropdown { right: -48px; width: min(336px, calc(100vw - 24px)); }
+.ux-menu a, .ux-menu button {
+  width: 100%; justify-content: start; border: 0; text-transform: none; font: 500 14px var(--font-body);
+  padding: 10px; border-radius: 7px; color: var(--text-primary); background: transparent; box-shadow: none;
+}
+.ux-menu .ux-genre { display: grid; gap: 6px; padding: 10px; color: var(--text-secondary); }
+.ux-menu form { margin: 4px 0 0; border-top: 1px solid var(--border-soft); padding-top: 4px; }
+.ux-menu [role=status] { font-size: 13px; }
+.ux-bar .notif-item-meta, .ux-bar .notif-item-body { color: var(--text-secondary); }
+
+/* Reading surfaces and the campaign directory */
+.ux-content .workspace, .ux-content .player-portal { gap: var(--ux-gutter); }
+.ux-content :is(.side-nav, .page-sidebar, .player-library) {
+  top: calc(var(--ux-bar-height) + 14px); max-height: calc(100svh - var(--ux-bar-height) - 30px); overflow: auto;
+  background: var(--bg-surface); scrollbar-width: thin;
+}
+.ux-content .nav-group-title, .ux-content .player-library h3 {
+  color: var(--text-secondary); font: 600 11px/1.5 var(--font-body); text-transform: uppercase; letter-spacing: .07em;
+}
+.ux-content .nav-link { text-align: start; overflow-wrap: anywhere; font-size: 14px; }
+.ux-content .player-library .nav-link.active, .ux-content .nav-link:hover { color: var(--gold); background: var(--wash-gold); }
+.ux-content .tab-btn.active { color: var(--gold); background: transparent; border-color: var(--gold); border-width: 0 0 2px; }
+.ux-content .tab-row { flex-wrap: wrap; }
+.ux-content .tabs .tab { font: 550 14px var(--font-body); text-transform: none; }
+.ux-content .nav-group-header { text-align: left; }
+.create-page-panel h2 { margin: 0 0 8px; }
+.create-page-panel .stack { margin-block: 16px; }
+.create-page-panel .stack > button { background: var(--gold); color: var(--bg-surface); border-color: var(--gold); }
+.create-page-panel .stack > button:hover { background: var(--gold-bright); }
+.create-page-panel summary { cursor: pointer; color: var(--text-secondary); font-size: 14px; }
+.ux-content .family-tree-app { width: 100%; height: auto; padding: 0; }
+.ux-content .family-echo-shell {
+  position: relative; width: 100%; height: calc(100svh - var(--ux-bar-height));
+}
+.ux-content .family-echo-sidebar { overflow: auto; }
+.ux-content .graph-filter-item { font-weight: 400; text-transform: none; font-family: var(--font-body); }
+.ux-content .graph-filter-label { overflow-wrap: anywhere; white-space: normal; }
+.graph-canvas .graph-node :is(text.graph-node-initials, text.graph-cluster-count) { fill: #101015 !important; }
+.graph-canvas .graph-node text.graph-node-label { font: 500 12px var(--font-body); fill: var(--text-secondary) !important; }
+.ux-content :is(.graph-canvas,.graph-filters) { max-height: calc(100svh - var(--ux-bar-height) - 160px); }
+.ux-content .player-reader { padding: 8px 0; }
+.ux-content .player-reader .reader-body { font: 16px/1.65 var(--font-body); }
+@media (min-width:981px) {
+  .ux-content :is(.player-portal,.workspace) { grid-template-columns: clamp(210px, 19vw, 260px) minmax(0, 1fr); }
+}
+
+/* Account screens */
+.auth-kinetic { display: none; }
+.auth-shell {
+  min-height: 100svh; background: radial-gradient(ellipse at 80% 0%, var(--wash-gold), transparent 58%),
+    radial-gradient(ellipse at 0% 100%, var(--wash-purple), transparent 54%), var(--bg-base);
+}
+.auth-panel { padding: clamp(22px, 4vw, 36px); gap: 16px; box-shadow: var(--shadow-pop); }
+.auth-panel .ux-preferences { justify-content: flex-end; }
+.auth-panel .brand-lockup { margin-bottom: 24px; }
+.auth-panel .muted { margin: 6px 0 0; font-size: 14px; }
+.auth-panel .stack { gap: 16px; }
+.auth-panel input, .auth-panel button { min-height: 46px; font-size: 16px; }
+.auth-panel button[type=submit], .dashboard-toggle-body form > button, .dashboard-search-form button, .onboarding-hero .button {
+  color: var(--bg-surface); background: var(--gold); border-color: var(--gold);
+}
+.auth-panel button[type=submit]:hover, .dashboard-toggle-body form > button:hover, .dashboard-search-form button:hover { background: var(--gold-bright); }
+.dashboard-shell { --app-max: 1120px; }
+.dashboard-shell .repos-band { padding: 10px 0; }
+.dashboard-shell .campaign-card { justify-items: start; text-align: left; overflow-wrap: anywhere; padding: 24px; box-shadow: var(--shadow-panel); }
+.campaign-card .campaign-card-logo { justify-content: start; margin: 4px 0; }
+.campaign-card .campaign-card-name { line-height: 1.2; font: 500 22px/1.2 var(--font-display); overflow-wrap: anywhere; }
+.campaign-card .campaign-card-meta { color: var(--text-secondary); font-size: 13px; }
+.campaign-card .campaign-card-reorder button { background: var(--bg-surface); }
+.dashboard-shell .repo-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 18px; }
+.dashboard-shell .dashboard-toggle-panel { box-shadow: none; margin-top: 10px; }
+.dashboard-shell .dashboard-toggle-panel > summary span { text-transform: none; font: 550 16px var(--font-body); }
+.dashboard-shell .dashboard-toggle-panel > summary small { font-size: 13px; }
+.dashboard-shell .instructions { font-size: 14px; color: var(--text-secondary); }
+.dashboard-shell .instructions summary { cursor: pointer; }
+@media (max-width:980px) {
+  .ux-bar { gap: 6px; padding: 0 12px; }
+  .ux-find span, .ux-find kbd { display: none; }
+  .ux-find { width: 40px; background: transparent; border: 0; }
+  .ux-content .mobile-nav-toggle { width: auto; min-height: 44px; gap: 10px; font-size: 14px; }
+  .ux-content .player-library { position: static; max-height: 36svh; }
+  .ux-content .page-sidebar { max-height: none; position: static; }
+}
+@media (max-width:800px) {
+  .ux-campaign { display: block; }
+  .ux-content .graph-filters { max-height: 24svh; }
+  .ux-content .graph-canvas { max-height: none; }
+  .ux-content .app-shell:not(.family-tree-app) { padding-bottom: 30px; }
+  .ux-content .family-echo-shell { height: calc(100svh - var(--ux-bar-height) - 64px - env(safe-area-inset-bottom)); }
+  .ux-content .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .ux-content .tabs .tab { padding: 0 8px; min-height: 44px; }
+  .dashboard-shell .campaign-card-reorder { opacity: 1; }
+  .ux-content .side-nav.nav-open { top: var(--ux-bar-height); max-height: calc(100svh - var(--ux-bar-height) - 64px); }
+}
+@media (max-width:640px) {
+  .ux-bar .brand-word, .ux-bar .ux-preferences svg { display: none; }
+  .ux-bar .ux-preferences { gap: 4px; }
+  .ux-bar .ux-preferences select { font-size: 13px; padding-left: 6px; padding-right: 0; }
+  .ux-bar .ux-preferences label:last-child { width: 42px; }
+  .ux-bar .ux-preferences label:last-child svg { display: block; left: 12px; color: var(--text-primary); }
+  .ux-bar .ux-preferences label:last-child select { appearance: none; color: transparent; padding: 0; width: 42px; }
+  .ux-bar .ux-preferences option { color: var(--text-primary); background: var(--bg-surface); }
+  .topbar { padding: 0; }
+  .auth-shell { padding: 12px; }
+  .auth-panel { padding: 18px; }
+  .auth-panel .ux-preferences select { font-size: 13px; }
+  .ux-bar { gap: 3px; padding: 0 8px; }
+  .ux-bar :is(.ux-find,.notif-bell-btn,.ux-settings summary) { width: 42px; height: 44px; }
+  .ux-bar select { min-height: 44px; }
+  .ux-content .player-library .nav-link { min-height: 44px; }
+  .dashboard-shell .dashboard-toggle-panel > summary { flex-wrap: wrap; }
+}
+@media print {
+  .ux-bar, .ux-rail, .ux-tabs, .ux-preferences { display: none !important; }
+  .ux-campaign { display: block; }
+}
+
+.maintenance-banner {
+  background: var(--wash-gold);
+  color: var(--gold-bright);
+  padding: 10px var(--ux-gutter);
+  text-align: center;
+  font-weight: 600;
+}

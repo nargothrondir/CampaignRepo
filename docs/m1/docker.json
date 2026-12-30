@@ -1,0 +1,30 @@
+{
+  "backup_ms": 202,
+  "encrypted_bytes": 223675,
+  "source_KiB": [
+    564,
+    60
+  ],
+  "copies": [
+    {
+      "verify-backup_ms": 183,
+      "restore_ms": 158,
+      "restored_KiB": [
+        236,
+        60
+      ],
+      "boot_ready_ms": 2610,
+      "restart_ready_ms": 2264
+    },
+    {
+      "verify-backup_ms": 139,
+      "restore_ms": 136,
+      "restored_KiB": [
+        236,
+        60
+      ],
+      "boot_ready_ms": 2230,
+      "restart_ready_ms": 2247
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
@@ -14,15 +15,15 @@ export default async function CalendarPage({ params }: { params: Promise<{ id: s
   if (campaign.role !== "owner" && campaign.role !== "gm") redirect(`/campaigns/${campaign.id}`);
 
   return (
-    <main className="app-shell">
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>World calendar</h1>
-          <p className="muted">Define months, weekdays and the era, and track the current in-world date.</p>
+          <h1><UiText en="World calendar" ru="Календарь мира" /></h1>
+          <p className="muted"><UiText en="Define months, weekdays and the era, and track the current in-world date." ru="Настройте месяцы, дни недели, эпоху и текущую дату игрового мира." /></p>
         </div>
       </header>
       <CalendarClient campaign={campaign} />
-    </main>
+    </CampaignFrame>
   );
 }

@@ -1,0 +1,35 @@
+{
+  "name": "campaignrepo-m3-reader",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && node static-csp.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --fail-on-warnings",
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@fontsource-variable/inter": "6.0.1",
+    "@fontsource-variable/literata": "6.0.1",
+    "@lucide/svelte": "1.96.0",
+    "@skeletonlabs/skeleton": "5.0.7",
+    "@skeletonlabs/skeleton-svelte": "5.0.7",
+    "@sveltejs/adapter-static": "4.0.2",
+    "@sveltejs/kit": "3.7.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.5",
+    "@typescript-eslint/eslint-plugin": "8.76.0",
+    "@typescript-eslint/parser": "8.76.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-svelte": "3.24.1",
+    "globals": "17.15.1",
+    "split-grid": "1.0.11",
+    "svelte": "5.62.0",
+    "svelte-check": "4.8.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
+  }
+}

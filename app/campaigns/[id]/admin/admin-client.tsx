@@ -20,8 +20,8 @@ type ReviewItem = {
 
 type MemberWithGroups = CampaignMembership & { groups?: string[] };
 
-export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlug, incomingProposals: initialProposals }: { campaign: Campaign; isGlobalAdmin?: boolean; publicSlug?: string | null; incomingProposals?: ForkProposal[] }) {
-  const canTransferOwnership = campaign.role === "owner" || isGlobalAdmin;
+export default function AdminClient({ campaign, githubEnabled = false, publicSlug, incomingProposals: initialProposals }: { campaign: Campaign; githubEnabled?: boolean; publicSlug?: string | null; incomingProposals?: ForkProposal[] }) {
+  const canTransferOwnership = campaign.role === "owner";
   const [members, setMembers] = useState<MemberWithGroups[]>([]);
   const [invites, setInvites] = useState<CampaignInvite[]>([]);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -29,7 +29,6 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
   const [proposalMsg, setProposalMsg] = useState("");
   const [message, setMessage] = useState("");
   const [origin, setOrigin] = useState("");
-  const [temporaryPassword, setTemporaryPassword] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [campaignGroups, setCampaignGroups] = useState<string[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
@@ -85,10 +84,23 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
     if (!migrateRepo.trim()) return;
     setMigrateBusy(true);
     setMigrateResult(null);
-    const res = await fetch(`/api/campaigns/${campaign.id}/migrate-to-github`, {
+    const send = async (digest?: string) => fetch(`/api/campaigns/${campaign.id}/migrate-to-github`, {
       method: "POST",
-      body: JSON.stringify({ mode: migrateMode, repo: migrateRepo.trim(), owner: migrateOwner.trim() || undefined, branch: "main" })
+      body: JSON.stringify({ mode: migrateMode, repo: migrateRepo.trim(), owner: migrateOwner.trim() || undefined,
+        branch: "main", private: true, digest, confirm: Boolean(digest) })
     });
+    const preview = await send();
+    const plan = await preview.json();
+    if (!preview.ok || !plan.digest || !Array.isArray(plan.inventory)) {
+      setMigrateResult({ error: plan.error || "Preview failed." });
+      setMigrateBusy(false);
+      return;
+    }
+    if (!window.confirm(`Copy ${plan.inventory.length} files including GM secrets to ${plan.destination}? All collaborators will have access.\n${plan.inventory.join("\n")}`)) {
+      setMigrateBusy(false);
+      return;
+    }
+    const res = await send(plan.digest);
     const data = await res.json();
     setMigrateBusy(false);
     if (res.ok) {
@@ -101,7 +113,7 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
-    setTemporaryPassword("");
+
     const form = new FormData(event.currentTarget);
     const res = await fetch(`/api/campaigns/${campaign.id}/admin/members`, {
       method: "POST",
@@ -116,31 +128,6 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
       setMessage(data.error === "No CampaignRepo account exists for that email."
         ? "That email has not registered yet. Create an invite link and send it to them instead."
         : data.error || "Could not add member.");
-    }
-  }
-
-  async function createAccount(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage("");
-    setTemporaryPassword("");
-    const form = new FormData(event.currentTarget);
-    const res = await fetch(`/api/campaigns/${campaign.id}/admin/members`, {
-      method: "POST",
-      body: JSON.stringify({
-        createAccount: true,
-        name: form.get("name"),
-        email: form.get("email"),
-        role: form.get("role")
-      })
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setMembers(data.members);
-      setTemporaryPassword(data.temporaryPassword || "");
-      event.currentTarget.reset();
-      setMessage("Account created and added to campaign. Copy the temporary password now.");
-    } else {
-      setMessage(data.error || "Could not create account.");
     }
   }
 
@@ -179,11 +166,6 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
   async function copyInvite(token: string) {
     await navigator.clipboard.writeText(inviteUrl(token));
     setMessage("Invite link copied.");
-  }
-
-  async function copyTemporaryPassword() {
-    await navigator.clipboard.writeText(temporaryPassword);
-    setMessage("Temporary password copied.");
   }
 
   async function setRole(userId: number, role: "gm" | "player") {
@@ -339,29 +321,11 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
   return (
     <section className="admin-grid">
       <div className="panel">
-        <h2>Create account</h2>
-        <p className="muted">Create a CampaignRepo login, add it to this campaign, and choose GM or player access.</p>
-        <form onSubmit={createAccount} className="stack">
-          <label>Name<input name="name" required placeholder="Player name" /></label>
-          <label>Email<input name="email" type="email" required placeholder="player@example.com" /></label>
-          <label>Rights<select name="role"><option value="player">Player</option><option value="gm">GM</option></select></label>
-          <button>Create and add</button>
-        </form>
-        {temporaryPassword && (
-          <div className="admin-secret compact-secret">
-            <span>Temporary password</span>
-            <code>{temporaryPassword}</code>
-            <button type="button" className="secondary" onClick={copyTemporaryPassword}>Copy</button>
-          </div>
-        )}
-      </div>
-
-      <div className="panel">
         <h2>Add existing account</h2>
-        <p className="muted">Use this only after the person already has a CampaignRepo login. For a new test account, create an invite link instead.</p>
+        <p className="muted">Use this only after the person already has a CampaignRepo login. Ask the instance operator to provision new accounts.</p>
         <form onSubmit={addMember} className="stack">
           <label>Email<input name="email" type="email" required placeholder="player@example.com" /></label>
-          <label>Role<select name="role"><option value="player">Player</option><option value="gm">GM</option></select></label>
+          <label>Role<select name="role"><option value="player">Player</option>{campaign.role === "owner" && <option value="gm">GM</option>}</select></label>
           <button>Add existing account</button>
         </form>
       </div>
@@ -370,7 +334,7 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
         <h2>Invite links</h2>
         <p className="muted">Create a link for a GM or player. New users can register from the link; existing users can sign in and accept it.</p>
         <form onSubmit={createInvite} className="inline-form">
-          <select name="role"><option value="player">Player</option><option value="gm">GM</option></select>
+          <select name="role"><option value="player">Player</option>{campaign.role === "owner" && <option value="gm">GM</option>}</select>
           <button>Create invite</button>
         </form>
         <div className="member-list invite-list">
@@ -408,16 +372,16 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
               </div>
               <div className="member-actions">
                 <span className="role-badge">{member.role}</span>
-                {member.role !== "owner" && (
+                {member.role !== "owner" && (member.role === "player" || campaign.role === "owner") && (
                   <>
                     {canTransferOwnership && (
                       <button type="button" className="secondary" onClick={() => makeOwner(member.userId, member.name)}>
                         Make Owner
                       </button>
                     )}
-                    <button type="button" className="secondary" onClick={() => setRole(member.userId, member.role === "gm" ? "player" : "gm")}>
+                    {campaign.role === "owner" && <button type="button" className="secondary" onClick={() => setRole(member.userId, member.role === "gm" ? "player" : "gm")}>
                       Make {member.role === "gm" ? "Player" : "GM"}
-                    </button>
+                    </button>}
                     <button type="button" className="secondary danger" onClick={() => removeMember(member.userId)}>
                       Remove
                     </button>
@@ -652,10 +616,10 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
         </div>
       )}
 
-      {campaign.storageBackend === "local" && (campaign.role === "owner" || isGlobalAdmin) && (
+      {githubEnabled && campaign.storageBackend === "local" && campaign.role === "owner" && (
         <div className="panel admin-wide">
           <h2>Back up to GitHub</h2>
-          <p className="muted">Push all wiki pages, maps, sessions, quests, and other campaign files to a GitHub repository. Media files under 90 MB are included. After migration, CampaignRepo will use the GitHub repo as the source of truth.</p>
+          <p className="muted">Push all wiki pages, maps, sessions, quests, and other campaign files to a GitHub repository. All GitHub collaborators will be able to read private GM material and history. After migration, CampaignRepo will use the GitHub repo as the source of truth.</p>
           {migrateResult?.error && <p className="error">{migrateResult.error}</p>}
           {migrateResult?.pushed != null && !migrateResult.error && (
             <div className="setup-callout" style={{ background: "rgba(74,144,217,0.08)", borderColor: "rgba(74,144,217,0.25)" }}>
@@ -674,7 +638,7 @@ export default function AdminClient({ campaign, isGlobalAdmin = false, publicSlu
                 <label>Owner (optional)<input value={migrateOwner} onChange={(e) => setMigrateOwner(e.target.value)} placeholder="your-github-username" /></label>
               )}
               <label>{migrateMode === "create" ? "New repo name" : "Repo name or URL"}<input required value={migrateRepo} onChange={(e) => setMigrateRepo(e.target.value)} placeholder={migrateMode === "create" ? "my-campaign" : "username/my-campaign"} /></label>
-              <button disabled={migrateBusy || !migrateRepo.trim()}>{migrateBusy ? "Migrating…" : migrateMode === "create" ? "Create repo and migrate" : "Push to repo"}</button>
+              <button disabled={migrateBusy || !migrateRepo.trim()}>{migrateBusy ? "Migrating…" : migrateMode === "create" ? "Preview new repository" : "Preview migration"}</button>
             </form>
           )}
         </div>

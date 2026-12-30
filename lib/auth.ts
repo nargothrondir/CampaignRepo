@@ -21,31 +21,11 @@ export async function requireUser(options: { allowPasswordChange?: boolean } = {
   return user;
 }
 
-/**
- * Authenticate an API/MCP request. Accepts a personal access token via an
- * `Authorization: Bearer <token>` header OR a `?token=`/`?access_token=` query
- * param (so MCP connectors that only take a URL, like the claude.ai custom
- * connector, can authenticate). Falls back to the in-app session cookie.
- * Throws "Unauthorized" when none is valid.
- */
 export async function requireApiUser(req: Request) {
-  const header = req.headers.get("authorization") || "";
-  const match = /^bearer\s+(.+)$/i.exec(header.trim());
-  let token = match?.[1]?.trim();
-  if (!token) {
-    try {
-      const params = new URL(req.url).searchParams;
-      token = params.get("token") || params.get("access_token") || undefined;
-    } catch {
-      /* ignore malformed URL */
-    }
-  }
-  if (token) {
-    const user = getUserByApiToken(token.trim());
-    if (!user) throw new Error("Unauthorized");
-    return user;
-  }
-  return requireUser();
+  const match = /^Bearer +([^\s]+)$/i.exec(req.headers.get("authorization") || "");
+  const user = match && getUserByApiToken(match[1]);
+  if (!user) throw new Error("Unauthorized");
+  return user;
 }
 
 export async function createSession(userId: number) {
@@ -56,9 +36,7 @@ export async function createSession(userId: number) {
   (await cookies()).set(cookieName, token, {
     httpOnly: true,
     sameSite: "lax",
-    // Opt-in so the app works over plain HTTP locally / in Docker; enable
-    // SECURE_COOKIES=true when serving behind HTTPS in production.
-    secure: process.env.SECURE_COOKIES === "true",
+    secure: process.env.APP_URL?.startsWith("https://") || process.env.SECURE_COOKIES === "true",
     path: "/",
     maxAge: 60 * 60 * 24 * 30
   });

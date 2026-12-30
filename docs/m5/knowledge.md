@@ -1,0 +1,45 @@
+# M5.2 · Local portal and wiki rehearsal
+
+The local candidate extends 4c918bb on branch `codex/m52-parity`. The [M5 boundaries and repeat instructions](README.md) apply. The [U04–U06 comparison](matrix.md) remains open. The release and rollback application is still 253e3e465148e5fdc6500ef1ce312f216674a36b. No schema or production routing change.
+
+## Scope
+
+- The [portal](../../m3/web/Wiki.svelte) at `/campaigns/{id}` and `/campaigns/{id}/pages` lists pages, filters categories, searches names, tags, aliases, summaries and text in the current audience's snapshot, and links to the investigation board. Managers can use a blank or templated Markdown draft. A stale save keeps the draft in memory. Closing or losing the session can discard it. No private drafts enter browser storage.
+- [Rust routes](../../m3/server/src/wiki.rs) verify the active session and live local membership before reading files. Players and manager preview receive the public projection. A player cannot get templates, source text, private links, revision hashes or the canonical address of a masked entity. Player writes return 403. Removed members get 404. A manager must explicitly confirm publication in the UI. Native UI creation starts private.
+- `GET /api/campaigns/{id}/wiki` is a rehearsal endpoint with `pages` and `templates`. A manager receives slug, body, frontmatter and SHA. A template also has a path. A player receives slug, projected frontmatter and body. The list and detail endpoints under `/pages` use `content`. Their management response lacks some legacy metadata.
+- `POST /pages` accepts the legacy name/category shape with optional template path or the portal slug/frontmatter/body shape. The editor passes template path and revision together. Rust resolves the template against the campaign catalog, checks its revision and copies fields server-side. `PUT /pages/{slug}` takes frontmatter, a required SHA and body or content. A stale revision, duplicate or omitted existing alias yields 409. Do not replay an uncertain create. Reload the latest snapshot and reconcile first.
+- The [writer](../../m3/server/src/wiki_write.rs) merges edits under the expected file hash, preserves entity and public IDs, stamps the actor and verifies the supported YAML representation. It tests the prospective player projection before journaling. Unsupported projections return 422. A private v2 intent precedes file sync, rename, directory sync, cache invalidation and rebuild scheduling. The acknowledged edit is authoritative on disk. Rust does not run a background rebuild worker.
+
+- The [article view](../../m3/web/Article.svelte) uses the shared Markdown renderer and sanitizes its output. Includes and backlinks resolve against the projected snapshot only. The manager view supports previews, watches and confirmed deletion. The player reader filters nested group blocks using live membership. The GM graph is private even between two visible pages. Hiding a portrait also blocks the media grant and its inline reference. Revoke the grant before removing the restriction through a page deletion.
+- [Settings](../../m3/web/Settings.svelte) share a revision for categories, property definitions, muted tags, theme and widget order. Send the returned SHA with each write, including explicit null for a missing file. A player can read muted tags and the sanitized widget order without the file revision. These are display preferences, never an access policy. Manager templates have individual revisions and a separate 8 MiB catalog budget.
+- Portal shortcuts use Ctrl/Cmd+K, arrows, Enter and Escape. Exact names rank above substrings. Navigation uses only the current view. Locale and appearance switches write the legacy cookies on M5.
+
+## Try a local fixture
+
+Use the locked builds from the [recipe](README.md) with the versions in [mise.toml](../../mise.toml). Run `node scripts/m52-preview.mjs` at the repository root on Linux. The command prints a loopback URL and the path to a private credentials file. Open separate browser profiles for gm and player. Compare Альбрехт with Сущность во Тьме and confirm Совет хранителей is absent for players. Each run creates a fresh directory under /tmp. Treat the whole directory as sensitive. Stop with Ctrl+C. Never enter real data or expose the listener.
+
+## Verification
+
+Linux amd64, Node 24.24.0, Rust 1.100.1. The combined recovery and browser drill passed. Twenty Rust tests, 431 legacy tests, 66 M3 HTTP comparisons, three M4 local interruptions and eight M4 mocked Git scenarios passed. Formatting, Clippy, Vite and TypeScript checking passed. The rollback drill uses a separate standalone build of the pinned revision. All test data are disposable.
+
+Use the debug build from the [M5 recipe](README.md). The combined [harness](../../scripts/m5-compare.mjs) invokes [API comparisons](../../scripts/m52-check.mjs) and [Chromium](../../scripts/m52-browser.mjs). M5 remains fenced to synthetic local fixtures. The wiki request limit is 512 KiB, each document is limited to 256 KiB and page projection retains the M3 limits of 256 entries and 8 MiB including granted media. Other M5 mutations retain 64 KiB. The writer rejects a configured free-space reserve because it cannot enforce that reserve yet.
+
+1. Create private NPCs through both template forms, edit under SHA, deny duplicate and stale writes, reject unsupported public markup and verify unknown nested metadata. Check a GM after promotion and deny the same session after removal.
+2. Exercise an English/light desktop editor and Russian/dark touch player. Check publication under an alias, hidden portrait setting, withdrawal, search and retention of a losing draft while a concurrent edit persists. Check masked links and private sections through HTTP.
+3. Restore the newest stopped snapshot into M0. Read native files and the masked identity, edit via M0 and restore the updated snapshot to Rust. Compare SHAs, bodies, metadata and unchanged files. The changed page and derived search index are excluded from the unchanged-file comparison. Content of the changed page is checked separately.
+4. Interrupt a debug process after page rename and before manifest replacement. Assert the intent remains pending, the index lacks the entry and native reads and writes fail closed. Start only M0 on this latest fixture to finish the pending operation **before** M2 backup. Require zero pending operations, exactly one manifest entry, successful restore and duplicate refusal. This is process interruption on a local disk, not a power-loss test. Never restore an old seed over the latest writer.
+
+5. Exercise [settings](../../scripts/m52-settings.mjs) on the same campaign. Deny unauthorized changes, reject missing and stale revisions, noncanonical category IDs and oversized templates. Reopen settings and templates in M0 and again in Rust. Test a stopped deletion through M0 recovery, including removal of the watch.
+6. Use Chromium to create a template, navigate between similarly named pages by keyboard, preview Markdown, toggle a watch and check the player palette. Rust tests separately cover notifications for active managers and a hidden inline portrait with a matching media grant.
+
+Independent review led to hard-link rejection, canonical repository UUID validation, reserved temporary file filtering, public link rewriting after reveal, rejection of ambiguous paths and preflight against reader limits. The strict rust-anything TypeScript self-test passed. The settings scan covered seven TypeScript files and classified three of four units as caution. This is tool calibration and scoping. Application evidence comes from the tests above. No unit gate or whole-application parity certification was obtained.
+
+## Remaining differences
+
+The active game catalog, manager controls and shared article renderer cover a subset of U04–U06. The rehearsal does not establish parity for other game catalogs, every Markdown extension, sheet and dice interaction, full custom field editing, visual application of campaign branding and widget layouts, muted feeds, account navigation or notification delivery across interruptions. Drafts are memory-only. Remote editing and Git history are outside this local fixture. The legacy local history route is unavailable with GitHub disabled. Unsupported input can make the bounded reader unavailable. YAML formatting and comments do not round-trip byte-for-byte. Keep the pinned writer, tested recovery procedures and the production fence until the remaining [matrix](matrix.md) passes.
+
+## Read-only audit · 2026-12-26
+
+Global maintenance, a read-only viewer, missing permission, a blocked operation and a revision conflict have different scopes. A revision conflict (HTTP 409) keeps the draft in memory with no guarantee of recovery after a crash. Do not retry automatically or lock the whole application for a local condition.
+
+**Open recommendation.** Explain why the affected action is unavailable without revealing restricted content. No new architecture was approved.

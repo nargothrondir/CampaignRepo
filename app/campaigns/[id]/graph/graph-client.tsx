@@ -1,5 +1,7 @@
 "use client";
 
+import { categoryLabel } from "@/lib/ui-category";
+import { usePreferences } from "@/app/components/ui-preferences";
 import { useRepoRefresh } from "@/app/components/use-repo-refresh";
 
 import Link from "next/link";
@@ -194,7 +196,8 @@ function catColor(cat: string): string {
 type GraphMode = "relationship" | "family";
 
 // === Component ===
-export default function GraphClient({ campaignId, mode = "relationship" }: { campaignId: number; mode?: GraphMode }) {
+export default function GraphClient({ campaignId, mode = "relationship", canManage = false }: { campaignId: number; mode?: GraphMode; canManage?: boolean }) {
+  const { t, locale } = usePreferences();
   const isFamilyMode = mode === "family";
   const relationshipTypes = isFamilyMode ? RELATIONSHIP_TYPES.filter((rt) => rt.category === "family") : RELATIONSHIP_TYPES;
   const svgRef = useRef<SVGSVGElement>(null);
@@ -348,12 +351,34 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
     );
   }, [layout, visibleNodes, hierarchyEdges, spouseEdges, selectedFamilyTree]);
 
+  // Physics uses coordinates around (0, 0). Fit the first and settled frames,
+  // but never undo a user's pan, zoom or search jump during the simulation.
+  const manualView = useRef(false);
+  const fitGraph = useCallback((points: Map<string, Pos>) => {
+    const svg = svgRef.current;
+    if (!svg || !points.size || manualView.current) return;
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const { x, y } of points.values()) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    const { width, height } = svg.getBoundingClientRect();
+    if (!width || !height) return;
+    const zoom = Math.max(0.05, Math.min(1, width / (right - left + 144), height / (bottom - top + 100)));
+    setScale(zoom);
+    setPan({ x: (width - (left + right) * zoom) / 2, y: (height - (top + bottom) * zoom) / 2 });
+  }, []);
+
   // Force simulation
   useEffect(() => {
+    manualView.current = false;
     if (layout === "tree") { setSimDone(true); return; }
     if (visibleNodes.length === 0) return;
     setSimDone(false);
     let pos = initPositions(visibleNodes.map((n) => n.slug));
+    fitGraph(pos);
     let ticks = 0;
     let rafId: number;
 
@@ -367,16 +392,18 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
       if (ticks < 400) {
         rafId = requestAnimationFrame(tick);
       } else {
+        fitGraph(pos);
         setSimDone(true);
       }
     }
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [visibleNodes, visibleEdges, layout]);
+  }, [visibleNodes, visibleEdges, layout, fitGraph]);
 
   const onWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
+    manualView.current = true;
     const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -395,6 +422,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
     (e: React.PointerEvent<SVGSVGElement>) => {
       if (e.button !== 0 || (e.target as Element).closest(".graph-node")) return;
       (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+      manualView.current = true;
       setPanStart({ mx: e.clientX, my: e.clientY, ox: pan.x, oy: pan.y });
     },
     [pan]
@@ -430,6 +458,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
   const onNodePointerDown = useCallback((e: React.PointerEvent, slug: string) => {
     e.stopPropagation();
     (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+    manualView.current = true;
     setDragNode(slug);
     setSelected(slug);
   }, []);
@@ -479,16 +508,11 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
 
   useEffect(() => {
     if (!treePositions || visibleNodes.length === 0) return;
-    const svg = svgRef.current;
-    if (!svg) return;
-    const pts = visibleNodes.map((node) => treePositions.get(node.slug)).filter(Boolean) as Pos[];
-    if (!pts.length) return;
-    const minX = Math.min(...pts.map((p) => p.x));
-    const maxX = Math.max(...pts.map((p) => p.x));
-    const minY = Math.min(...pts.map((p) => p.y));
-    const maxY = Math.max(...pts.map((p) => p.y));
-    const rect = svg.getBoundingClientRect();
     if (selectedFamilyTree) {
+      const pts = Array.from(treePositions.values());
+      if (!pts.length) return;
+      const minX = Math.min(...pts.map((p) => p.x));
+      const minY = Math.min(...pts.map((p) => p.y));
       const readableScale = 0.78;
       setScale(readableScale);
       setPan({
@@ -497,14 +521,8 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
       });
       return;
     }
-    const pad = selectedFamilyTree ? 180 : 120;
-    const nextScale = Math.max(0.05, Math.min(1, rect.width / Math.max(maxX - minX + pad, 1), rect.height / Math.max(maxY - minY + pad, 1)));
-    setScale(nextScale);
-    setPan({
-      x: rect.width / 2 - ((minX + maxX) / 2) * nextScale,
-      y: rect.height / 2 - ((minY + maxY) / 2) * nextScale
-    });
-  }, [treePositions, visibleNodes, selectedFamilyTree]);
+    fitGraph(treePositions);
+  }, [treePositions, visibleNodes, selectedFamilyTree, fitGraph]);
 
   // === Cluster mode ===
   const clusterMeta = useMemo(() => {
@@ -568,6 +586,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
     const pos = activePositions.get(slug);
     const svg = svgRef.current;
     if (!pos || !svg) return;
+    manualView.current = true;
     const { width, height } = svg.getBoundingClientRect();
     setPan({ x: width / 2 - pos.x * scale, y: height / 2 - pos.y * scale });
   }
@@ -887,16 +906,16 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
     return (
       <div className="family-echo-shell">
         <aside className="family-echo-sidebar panel">
-          <Link href={`/campaigns/${campaignId}`} className="quiet-link">Campaign</Link>
-          <h2>Family Tree</h2>
-          <p className="muted">Create a family tree here, then add people, parents, spouses, siblings, and children.</p>
+          <Link href={`/campaigns/${campaignId}`} className="quiet-link">{t("Campaign", "Кампания")}</Link>
+          <h2>{t("Family Tree", "Родословная")}</h2>
+          <p className="muted">{t("Create a family tree here, then add people, parents, spouses, siblings, and children.", "Создайте семейное древо, добавьте людей и укажите родственные связи.")}</p>
         </aside>
-        <section className="family-echo-board family-echo-empty-board" aria-label="Create family tree">
+        <section className="family-echo-board family-echo-empty-board" aria-label={t("Create family tree", "Создать родословную")}>
           <div className="family-echo-create panel">
-            <h3>Create Family Tree</h3>
-            <input value={newTreeName} onChange={(event) => setNewTreeName(event.target.value)} placeholder="Noble Lineage" />
+            <h3>{t("Create Family Tree", "Создать родословную")}</h3>
+            <input value={newTreeName} onChange={(event) => setNewTreeName(event.target.value)} aria-label={t("Tree name", "Название древа")} placeholder={t("Noble Lineage", "Дворянский род")} />
             <button type="button" className="button" disabled={familySaveBusy} onClick={createFamilyTree}>
-              {familySaveBusy ? "Creating..." : "Create Tree"}
+              {familySaveBusy ? t("Creating...", "Создание…") : t("Create Tree", "Создать древо")}
             </button>
             {familySaveMsg && <p className="muted">{familySaveMsg}</p>}
           </div>
@@ -909,10 +928,10 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
     return (
       <div className="family-echo-shell">
         <aside className="family-echo-sidebar panel">
-          <Link href={`/campaigns/${campaignId}`} className="quiet-link">Campaign</Link>
-          <h2>Family Tree</h2>
+          <Link href={`/campaigns/${campaignId}`} className="quiet-link">{t("Campaign", "Кампания")}</Link>
+          <h2>{t("Family Tree", "Родословная")}</h2>
           <label>
-            <span>Tree</span>
+            <span>{t("Tree", "Семейное древо")}</span>
             <select value={selectedTreeId || selectedFamilyTree.id} onChange={(event) => { setSelectedTreeId(event.target.value); setSelected(null); }}>
               {familyTrees.map((tree) => <option key={tree.id} value={tree.id}>{tree.name}</option>)}
             </select>
@@ -920,11 +939,11 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
           <p className="muted">{selectedFamilyTree.nodes.length} people · {selectedFamilyTree.edges.length} family links</p>
           <div className="family-echo-editor-actions">
             <button type="button" className={familyEditMode ? "button" : "button secondary"} onClick={() => setFamilyEditMode((value) => !value)}>
-              {familyEditMode ? "Viewing" : "Edit Tree"}
+              {familyEditMode ? t("View tree", "Просмотр") : t("Edit Tree", "Изменить")}
             </button>
             {familyEditMode && (
               <button type="button" className="button" disabled={familySaveBusy || !familyDirty} onClick={saveFamilyTree}>
-                {familySaveBusy ? "Saving..." : "Save"}
+                {familySaveBusy ? t("Saving...", "Сохранение…") : t("Save", "Сохранить")}
               </button>
             )}
           </div>
@@ -1097,20 +1116,24 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
             <hr />
           </>
         )}
-        <div className="graph-search-wrap">
+        <div className="graph-search-wrap" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
+        }} onKeyDown={event => {
+          if (event.key === "Escape") setSearchOpen(false);
+        }}>
           <input
             className="graph-search-input"
-            placeholder={isFamilyMode ? "Search family members..." : "Search nodes..."}
+            aria-label={t("Search nodes", "Поиск по графу")}
+            placeholder={isFamilyMode ? t("Search family members...", "Поиск по семье…") : t("Search nodes...", "Поиск по графу…")}
             value={searchQuery}
             onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)}
-            onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
           />
           {searchOpen && searchResults.length > 0 && (
             <ul className="graph-search-results">
               {searchResults.map((n) => (
                 <li key={n.slug}>
-                  <button type="button" onMouseDown={() => jumpToNode(n.slug)}>
+                  <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => jumpToNode(n.slug)}>
                     <span className="cat-dot" style={{ background: catColor(n.category) }} />
                     {n.name}
                   </button>
@@ -1121,23 +1144,23 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
         </div>
         {!selectedFamilyTree && (
         <>
-        <h4>{isFamilyMode ? "People and houses" : "Categories"}</h4>
+        <h4>{isFamilyMode ? t("People and houses", "Люди и дома") : t("Categories", "Категории")}</h4>
         {usedCats.length > 1 && (
           <div className="graph-filter-actions">
-            <button type="button" className="linklike" onClick={() => setCollapsedCats(new Set(usedCats))}>Collapse all</button>
-            <button type="button" className="linklike" onClick={() => setCollapsedCats(new Set())}>Expand all</button>
+            <button type="button" className="linklike" onClick={() => setCollapsedCats(new Set(usedCats))}>{t("Collapse all", "Свернуть всё")}</button>
+            <button type="button" className="linklike" onClick={() => setCollapsedCats(new Set())}>{t("Expand all", "Развернуть всё")}</button>
           </div>
         )}
         {usedCats.map((cat) => (
           <label key={cat} className="graph-filter-item">
             <input type="checkbox" checked={filterCats.has(cat)} onChange={() => toggleCat(cat)} />
             <span className="cat-dot" style={{ background: catColor(cat) }} />
-            <span className="graph-filter-label">{cat}</span>
+            <span className="graph-filter-label">{categoryLabel(cat, locale)}</span>
             {filterCats.has(cat) && (
               <button
                 type="button"
                 className={`graph-cluster-btn${collapsedCats.has(cat) ? " active" : ""}`}
-                title={collapsedCats.has(cat) ? "Expand cluster" : "Collapse to cluster"}
+                title={collapsedCats.has(cat) ? t("Expand cluster", "Развернуть группу") : t("Collapse to cluster", "Свернуть в группу")}
                 onClick={(e) => { e.preventDefault(); toggleCollapsed(cat); }}
               >⬡</button>
             )}
@@ -1148,7 +1171,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
         {!selectedFamilyTree && usedRelCats.length > 0 && (
           <>
             <hr />
-            <h4>Relationship types</h4>
+            <h4>{t("Relationship types", "Типы связей")}</h4>
             {isFamilyMode ? (
               <p className="muted graph-count">Showing parent, child, spouse, sibling, and guardian links.</p>
             ) : (
@@ -1167,28 +1190,28 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
             <hr />
             <label className="graph-filter-item">
               <input type="checkbox" checked={showRelOnly} onChange={(e) => setShowRelOnly(e.target.checked)} />
-              <span>Typed relationships only</span>
+              <span>{t("Typed relationships only", "Только связи с типом")}</span>
             </label>
           </>
         )}
         {!selectedFamilyTree && hasHierarchyEdges && (
           <>
             <hr />
-            <h4>Layout</h4>
+            <h4>{t("Layout", "Расположение")}</h4>
             <label className="graph-filter-item">
               <input type="radio" name="layout" checked={layout === "force"} onChange={() => setLayout("force")} />
-              <span>Force-directed</span>
+              <span>{t("Force-directed", "По силам притяжения")}</span>
             </label>
             <label className="graph-filter-item">
               <input type="radio" name="layout" checked={layout === "tree"} onChange={() => setLayout("tree")} />
-              <span>{isFamilyMode ? "Family tree" : "Family / hierarchy tree"}</span>
+              <span>{isFamilyMode ? t("Family tree", "Родословная") : t("Family / hierarchy tree", "Дерево связей")}</span>
             </label>
           </>
         )}
         <p className="muted graph-count">
-          {visibleNodes.length} nodes · {visibleEdges.length} edges
-          {!simDone && !loading && <span> · settling…</span>}
-          {loading && <span> · loading…</span>}
+          {t(`${visibleNodes.length} nodes · ${visibleEdges.length} edges`, `Объектов — ${visibleNodes.length} · связей — ${visibleEdges.length}`)}
+          {!simDone && !loading && <span>{t(" · settling…", " · распределение…")}</span>}
+          {loading && <span>{t(" · loading…", " · загрузка…")}</span>}
         </p>
       </aside>
 
@@ -1263,9 +1286,9 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                 style={{ cursor: "pointer" }}
                 onClick={() => toggleCollapsed(cat)}
               >
-                <circle r={38} fill={color} fillOpacity={0.92} stroke="var(--surface-2)" strokeWidth={3} />
+                <circle r={38} style={{ fill: color }} stroke="var(--bg-surface)" strokeWidth={3} />
                 <text textAnchor="middle" className="graph-node-initials" dy={-8}>{cat}</text>
-                <text textAnchor="middle" className="graph-cluster-count" dy={12}>{meta.count} nodes</text>
+                <text textAnchor="middle" className="graph-cluster-count" dy={12}>{t(`${meta.count} nodes`, `Всего ${meta.count}`)}</text>
               </g>
             );
           })}
@@ -1277,7 +1300,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
             const isDim = dimmed(node.slug);
             const initials = node.name.slice(0, 2).toUpperCase();
             const color = catColor(node.category);
-            const showImage = isFamilyMode && Boolean(node.image);
+            const showImage = Boolean(node.image);
             if (selectedFamilyTree) {
               return (
                 <g
@@ -1326,10 +1349,13 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                 onPointerDown={(e) => onNodePointerDown(e, node.slug)}
                 style={{ cursor: "pointer" }}
               >
-                <circle r={22} fill={color} fillOpacity={isSel ? 1 : isDim ? 0.25 : 0.72}
+                <circle r={22} style={{ fill: color }} fillOpacity={isDim && !isSel ? 0.25 : 1}
                   stroke={isSel ? color : (searchMatchSlugs?.has(node.slug) && !isSel) ? "#fff" : "transparent"}
                   strokeWidth={isSel ? 3 : 2} />
-                {showImage ? (
+                <text textAnchor="middle" dominantBaseline="central" className="graph-node-initials" fillOpacity={isDim ? 0.4 : 1}>
+                  {initials}
+                </text>
+                {showImage && (
                   <image
                     href={node.image}
                     x={-22}
@@ -1340,10 +1366,6 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                     preserveAspectRatio="xMidYMid slice"
                     opacity={isDim ? 0.35 : 1}
                   />
-                ) : (
-                  <text textAnchor="middle" dominantBaseline="central" className="graph-node-initials" fillOpacity={isDim ? 0.4 : 1}>
-                    {initials}
-                  </text>
                 )}
                 <text textAnchor="middle" y={36} className="graph-node-label" fillOpacity={isDim ? 0.3 : 1}>
                   {node.name.length > 16 ? node.name.slice(0, 14) + "…" : node.name}
@@ -1368,8 +1390,8 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
         <aside className="graph-detail panel">
           <div className="graph-detail-header">
             <span className="cat-dot" style={{ background: catColor(selectedNode.category) }} />
-            <span className="muted">{selectedNode.category}</span>
-            <button type="button" className="linklike graph-detail-close" onClick={() => setSelected(null)}>
+            <span className="muted">{categoryLabel(selectedNode.category, locale)}</span>
+            <button type="button" className="linklike graph-detail-close" aria-label={t("Close", "Закрыть")} onClick={() => setSelected(null)}>
               ✕
             </button>
           </div>
@@ -1387,7 +1409,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
 
           {selectedOutgoing.length > 0 && (
             <div className="graph-detail-section">
-              <h4>Links to</h4>
+              <h4>{t("Links to", "Исходящие связи")}</h4>
               {selectedOutgoing.map((e, i) => {
                 const target = nodeMap.get(e.target);
                 const rtDef = e.relType ? REL_TYPE_MAP.get(e.relType) : null;
@@ -1398,12 +1420,12 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                       {rtDef && <span className="rel-type">{rtDef.label}</span>}
                       {target?.name ?? e.target}
                     </button>
-                    {e.relEditable && e.relType && (
+                    {canManage && e.relEditable && e.relType && (
                       <button
                         type="button"
                         className="graph-rel-delete"
                         disabled={deleteRelBusy === deleteKey}
-                        title="Remove relationship"
+                        title={t("Remove relationship", "Удалить связь")}
                         onClick={() => deleteRelationship(e)}
                       >
                         {deleteRelBusy === deleteKey ? "..." : "x"}
@@ -1417,7 +1439,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
 
           {selectedIncoming.length > 0 && (
             <div className="graph-detail-section">
-              <h4>Linked from</h4>
+              <h4>{t("Linked from", "Входящие связи")}</h4>
               {selectedIncoming.map((e, i) => {
                 const source = nodeMap.get(e.source);
                 const rtDef = e.relType ? REL_TYPE_MAP.get(e.relType) : null;
@@ -1431,7 +1453,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
             </div>
           )}
 
-          {!selectedFamilyTree && (
+          {canManage && !selectedFamilyTree && (
           <div className="graph-detail-section">
             {!addRelOpen ? (
               <button
@@ -1440,7 +1462,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                 style={{ width: "100%", marginTop: 4 }}
                 onClick={() => { setAddRelOpen(true); setAddRelTarget(""); setAddRelMsg(""); }}
               >
-                + Add relationship
+                {t("+ Add relationship", "+ Добавить связь")}
               </button>
             ) : (
               <div className="graph-add-rel stack" style={{ gap: 6 }}>
@@ -1451,7 +1473,7 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                   list="graph-rel-targets"
                   value={addRelTarget}
                   onChange={(e) => setAddRelTarget(e.target.value)}
-                  placeholder="Target page slug or name"
+                  placeholder={t("Target page slug or name", "Название или адрес страницы")}
                 />
                 <datalist id="graph-rel-targets">
                   {(isFamilyMode ? baseNodes : nodes).filter((n) => n.slug !== selectedNode.slug).map((n) => <option key={n.slug} value={n.slug}>{n.name}</option>)}
@@ -1463,9 +1485,9 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
                     disabled={addRelBusy || !addRelTarget.trim()}
                     onClick={() => addRelationship(selectedNode.slug)}
                   >
-                    {addRelBusy ? "Saving…" : "Save"}
+                    {addRelBusy ? t("Saving…", "Сохранение…") : t("Save", "Сохранить")}
                   </button>
-                  <button type="button" className="secondary" onClick={() => setAddRelOpen(false)}>Cancel</button>
+                  <button type="button" className="secondary" onClick={() => setAddRelOpen(false)}>{t("Cancel", "Отмена")}</button>
                 </div>
               </div>
             )}
@@ -1473,13 +1495,13 @@ export default function GraphClient({ campaignId, mode = "relationship" }: { cam
           </div>
           )}
 
-          {selectedNode.missingPage ? (
+          {selectedNode.missingPage ? canManage && (
             <button type="button" className="button secondary graph-open-btn" disabled={createPageBusy} onClick={() => createPageForNode(selectedNode)}>
               {createPageBusy ? "Creating..." : "Create wiki page"}
             </button>
           ) : (
             <a href={`/campaigns/${campaignId}/pages/${selectedNode.pageSlug || selectedNode.slug}`} className="button secondary graph-open-btn">
-              Open page
+              {t("Open page", "Открыть страницу")}
             </a>
           )}
           {addRelMsg && selectedFamilyTree && <p className="muted graph-rel-message">{addRelMsg}</p>}

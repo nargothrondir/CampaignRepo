@@ -1,0 +1,68 @@
+name: UI Foundation
+on:
+  push:
+    branches: [migration/kit-static]
+    paths: ['m3/**', 'bench/foundation/**', 'bench/ui/package.json', 'scripts/**', 'package*.json', '.github/workflows/foundation.yml', '.github/workflows/kit-static.yml', '!**/*.md']
+  pull_request:
+    branches: [migration/kit-static]
+    paths: ['m3/**', 'bench/foundation/**', 'bench/ui/package.json', 'scripts/**', 'package*.json', '.github/workflows/foundation.yml', '.github/workflows/kit-static.yml', '!**/*.md']
+permissions:
+  contents: read
+jobs:
+  # PRs already run Kit directly. Publish also calls Kit on marked owner pushes.
+  candidate:
+    if: >-
+      github.repository == 'nargothrondir/CampaignRepo' && github.event_name == 'push' &&
+      !(github.actor == github.repository_owner &&
+        (startsWith(github.event.head_commit.message, '[publish-images] ') ||
+         startsWith(github.event.head_commit.message, '[publish-preview] ')))
+    uses: ./.github/workflows/kit-static.yml
+
+  paired:
+    if: >-
+      github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Prepare the candidate before checking out the reference
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm --prefix m3/web ci --ignore-scripts --no-audit
+          npm --prefix m3/web run lint
+          npm --prefix m3/web run typecheck
+          npm --prefix m3/web test
+          npm --prefix m3/web run build
+          npx --no-install playwright install --with-deps chromium
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 1a7c822cb9fb263e0bbad2e2ffa1a5c332826cac
+          path: .edition-source
+          persist-credentials: false
+          sparse-checkout: |
+            bench/patterns
+            m3/web
+      - name: Assemble the approved SvelteKit prototype with its locked toolchain
+        run: bash bench/foundation/prepare-pair.sh
+      - name: Compare identical synthetic content without a server or network access
+        run: |
+          sudo unshare --net sh -ec '
+            ip link set lo up
+            exec runuser -u "$1" -- env PATH="$2" node bench/foundation/pair.mjs
+          ' sh "$(id -un)" "$PATH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: edition-pairs
+          retention-days: 7
+          path: bench/foundation/pairs/

@@ -1,0 +1,74 @@
+name: Screen study
+on:
+  push:
+    branches: [migration/kit-static]
+    paths: ['bench/screens/**', '.github/workflows/screens.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        ui: [native, shadcn, skeleton]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      LAB: bench/screens
+      UI: ${{ matrix.ui }}
+      IMAGE: ghcr.io/nargothrondir/campaignrepo-preview@sha256:17942933feb969746f76e2343ecc3efa754f36d0ab992f4d1cd35ede6187862f
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Prepare only this disposable checkout
+        run: |
+          docker pull "$IMAGE"
+          npm ci --ignore-scripts --no-audit
+          npm --prefix m3/web ci --ignore-scripts --no-audit
+          npm install --prefix bench/ui --save-exact --ignore-scripts --no-audit axe-core@4.14.1
+          bash "$LAB/setup.sh"
+      - name: Check types, lint and build with the original CSP gate
+        run: |
+          node "$LAB/count.mjs" "$UI"
+          (cd m3/web && npx --no-install eslint src/routes --max-warnings 0)
+          npm --prefix m3/web run typecheck
+          npm --prefix m3/web test
+          npm --prefix m3/web run build
+      - name: Compare real Preview in a network namespace
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          chmod -R a+rX m3/web/dist
+          id=$(docker run -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m -v "$PWD/m3/web/dist:/app/dist:ro" "$IMAGE")
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$id" /app/preview credentials >/dev/null 2>&1; then break; fi
+            sleep .3
+          done
+          pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node "$LAB/check.mjs" "$UI"
+      - name: Inspect selected screen with official Svelte MCP CLI
+        run: |
+          cd m3/web
+          npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer src/routes/favorites/+page.svelte
+      - name: Dependency audit
+        if: always()
+        run: npm --prefix m3/web audit --audit-level=high
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: screens-${{ matrix.ui }}
+          retention-days: 7
+          path: |
+            m3/web/package-lock.json
+            bench/ui/package-lock.json
+            bench/ui/result.json
+            bench/ui/*.png
+            bench/ui/metrics.json
+            m3/web/components.json

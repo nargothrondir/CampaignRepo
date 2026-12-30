@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/maintenance";
 import type { Campaign } from "@/lib/types";
 import { getCampaignRepositoryToken } from "@/lib/db";
 
@@ -25,19 +26,27 @@ export interface StorageCommit {
   date: string;
 }
 
+export interface StorageChange {
+  path: string;
+  content?: string;
+  encoding?: "utf-8" | "base64";
+  delete?: boolean;
+  expectedSha?: string | null;
+}
+
 export interface StorageAdapter {
   readonly isLocal: boolean;
 
   getContent(filePath: string): Promise<{ content: string; sha: string; type: string }>;
   getTextFile(filePath: string): Promise<{ sha: string; text: string }>;
-  getRawFile(filePath: string): Promise<{ bytes: ArrayBuffer; contentType?: string }>;
-  listDirectory(dir: string): Promise<StorageDirEntry[]>;
+  getRawFile(filePath: string, maxBytes?: number): Promise<{ bytes: ArrayBuffer; contentType?: string }>;
+  listDirectory(dir: string, includeHashes?: boolean): Promise<StorageDirEntry[]>;
   listDirectoryTextFiles(dir: string, extension?: string): Promise<StorageTextEntry[]>;
 
-  putFile(filePath: string, content: string, message: string, sha?: string): Promise<{ sha: string }>;
-  putBase64File(filePath: string, base64Content: string, message: string, sha?: string): Promise<{ sha: string }>;
-  deleteFile(filePath: string, message: string, sha: string): Promise<void>;
-  commitFiles(files: { path: string; content?: string; encoding?: "utf-8" | "base64"; delete?: boolean }[], message: string): Promise<{ commit: string; files: number } | null>;
+  putFile(filePath: string, content: string, message: string, sha?: string, operationId?: string): Promise<{ sha: string }>;
+  putBase64File(filePath: string, base64Content: string, message: string, sha?: string, operationId?: string): Promise<{ sha: string }>;
+  deleteFile(filePath: string, message: string, sha: string, operationId?: string): Promise<void>;
+  commitFiles(files: StorageChange[], message: string, operationId?: string): Promise<{ commit: string; files: number } | null>;
   ensureFile(filePath: string, content: string, message: string): Promise<void>;
 
   listFileCommits(filePath: string, perPage?: number): Promise<StorageCommit[]>;
@@ -71,11 +80,12 @@ export function isConflictError(e: unknown): boolean {
 
 export function getStorageAdapter(campaign: Campaign, userToken?: string | null): StorageAdapter | null {
   if (campaign.storageBackend === "local") {
-    if (!campaign.localPath) return null;
+    const { campaignDirectory } = require("./local-path") as typeof import("./local-path");
     // Lazy require to avoid pulling node:fs into client bundles.
     const { LocalFolderAdapter } = require("./storage-local") as typeof import("./storage-local");
-    return new LocalFolderAdapter(campaign.localPath);
+    return new LocalFolderAdapter(campaignDirectory(campaign.repo), campaign.id);
   }
+  if (isReadOnly() || process.env.CAMPAIGNREPO_GITHUB !== "1") return null;
   const token = userToken ?? getCampaignRepositoryToken(campaign.id);
   if (!token) return null;
   const { GitHubAdapter } = require("./storage-github") as typeof import("./storage-github");

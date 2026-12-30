@@ -7,10 +7,12 @@ const contentTypes: Record<string, string> = {
 
 export function mediaResponseHeaders(fileName: string, upstreamType: string | undefined, cacheControl: string) {
   const extension = fileName.split(".").pop()?.toLowerCase() || "";
-  const type = contentTypes[extension] || upstreamType || "application/octet-stream";
+  const type = Object.hasOwn(contentTypes, extension) && extension !== "svg" ? contentTypes[extension] : "application/octet-stream";
   return {
     "Content-Type": type,
     "Cache-Control": cacheControl,
-    ...(type.startsWith("image/") ? { "Content-Disposition": "inline" } : {})
+    "Content-Disposition": type.startsWith("image/") ? "inline" : "attachment",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff"
   };
 }

@@ -1,5 +1,26 @@
 # CampaignRepo Roadmap
 
+**Historical scope.** [ADR 0002](docs/adr/0002-rust-svelte-vite-sqlite.md) supersedes the runtime and UI choices in ADR 0001. Later decisions refined the client with [SvelteKit Static](docs/m5/kit-static.md) and [Skeleton](docs/adr/0003-skeleton.md). The [M0–M8 plan](docs/migration-plan.md) requires a separate 24-hour soak in M6. The [P0 register](docs/acceptance/private-group.md) has no record of a completed 24-hour soak.
+
+## Fork priorities at discovery · 2026-12-17
+
+**Architecture approved.** Follow [ADR 0001](docs/adr/0001-modular-monolith.md) and the [P0 register](docs/acceptance/private-group.md). The upstream roadmap below remains a historical inventory and source of ideas. Its sequencing and release labels refer to upstream. Start with the [audit](docs/audit.md) and [architecture comparison](docs/architecture.md).
+
+| Order | Outcome | Evidence needed to proceed |
+| --- | --- | --- |
+| P0 · protect data | Persist both stores, verify backups and ZIP, guard disconnect, import and migration, prevent concurrent overwrites and recover jobs. Retain upstream conflict review and working-copy consistency. | [Restore](docs/migration.md) verified on copied data, including pending edits, failed writes and remote deletion. |
+| P0 · protect audiences | Close [access and secret handling gaps](docs/security.md), secure provisioning, update vulnerable packages and runtime, establish test and release checks. Keep unsafe optional paths disabled. | No hidden content or existence signals across roles and campaigns. Verified non-root build, rollback and restart. |
+| P0 · establish limits | Repeat [measurements](docs/performance.md) on target storage. Verify Cyrillic names, typed graph fidelity and mobile accessibility. | Representative browser, concurrency, media, soak and import tests. No arbitrary resource limits. |
+| P1 · play a chronicle | Strengthen existing multi-campaign wiki, PCs, NPCs, factions, places, sessions, timeline, quests and typed graph. Add author-private and shared notes, clues, rumors, hypotheses, verified facts, arcs and plans. Pilot the investigation flow and [optional Foundry exchange](docs/integrations/foundry.md). | A GM and an independent player can both use a Vampire chronicle without privileged Foundry access. Verify another game system too. |
+| P2 · support operators | Guided setup and upgrades, portable author exports, scheduled backups, responsive UI, system adapters, scoped MCP, operator and contributor guides, versioned images. | Rehearsed upgrades, supported architecture matrix, measured idle cost and release checks. |
+| P3 · conditional | Evaluate managed hosting, organizations, quotas, billing and scaling only if demand appears. | Separate review of tenant isolation, operations and costs before hosted use. |
+
+## Interface work in parallel
+
+[UX01–UX06](docs/ux.md) covers RU/EN, themes, role-aware navigation, portrait dossiers, masked identities and a shared investigation board with saved positions and audience-scoped entries. The preview runs separately from P0 acceptance.
+
+## Preserved upstream roadmap
+
 Last reconciled with the code: **2026-10-14**. "Shipped" below means implemented
 in the repository, not independently verified on every hosted deployment.
 

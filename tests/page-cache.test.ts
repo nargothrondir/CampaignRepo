@@ -101,3 +101,18 @@ describe("refresh sweep guard", () => {
     expect(readPageCache(CAMPAIGN_ID).pages.length).toBe(20);
   });
 });
+
+it("retains a concurrent save during a stale repository refresh", async () => {
+  const { refreshPageCache } = await import("@/lib/page-cache");
+  const { getCampaignRowById } = await import("@/lib/db");
+  const campaign = getCampaignRowById(CAMPAIGN_ID)!;
+  upsertPageInCache(CAMPAIGN_ID,parsePage("Concurrent","old","one"));
+  const storage = {listDirectoryTextFiles:async () => {
+    upsertPageInCache(CAMPAIGN_ID, parsePage("Concurrent","local","two"));
+    return readPageCache(CAMPAIGN_ID).pages.map(({slug}) => ({
+      name:slug+".md",path:"wiki/pages/"+slug+".md",text:"old",sha:"one"
+    }));
+  }} as unknown as StorageAdapter;
+  await refreshPageCache(storage,campaign);
+  expect(readPageCache(CAMPAIGN_ID,"Concurrent").pages[0].sha).toBe("two");
+});

@@ -1,48 +1,40 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { campaignIdFromPath, refreshRepository } from "@/lib/repo-refresh";
-
-const HIDDEN_PREFIXES = ["/login", "/register", "/change-password"];
+import { usePreferences } from "./ui-preferences";
 
 export default function RepoRefreshButton() {
-  const pathname = usePathname() || "";
+  const { t } = usePreferences();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [failed, setFailed] = useState(false);
-  const campaignId = useMemo(() => campaignIdFromPath(pathname), [pathname]);
-
-  if (HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return null;
+  const [status, setStatus] = useState<"idle" | "busy" | "failed" | "done">("idle");
+  const campaignId = campaignIdFromPath(usePathname() || "");
   if (!campaignId) return null;
 
   async function refresh() {
-    if (!campaignId || busy) return;
-    setBusy(true);
-    setMessage("Refreshing repo and indexes...");
-    setFailed(false);
+    if (!campaignId || status === "busy") return;
+    setStatus("busy");
     try {
       await refreshRepository(campaignId);
       router.refresh();
-      setMessage("Repo refreshed.");
-      window.setTimeout(() => setMessage(""), 3000);
-    } catch (error) {
-      setFailed(true);
-      setMessage(error instanceof Error ? error.message : "Refresh failed.");
-    } finally {
-      setBusy(false);
+      setStatus("done");
+    } catch {
+      setStatus("failed");
     }
   }
 
   return (
-    <div className="repo-refresh-fab">
-      {message && <span className={failed ? "repo-refresh-status error" : "repo-refresh-status"}>{message}</span>}
-      <button type="button" className="repo-refresh-btn" onClick={refresh} disabled={busy} title="Reload repo content, rebuild indexes, and update the current view" aria-busy={busy}>
-        <RefreshCw size={16} aria-hidden="true" />
-        {busy ? "Refreshing..." : "Refresh repo"}
+    <div>
+      <button type="button" className="repo-refresh-btn" onClick={refresh} disabled={status === "busy"} aria-busy={status === "busy"}>
+        <RefreshCw size={16} aria-hidden />
+        {status === "busy" ? t("Refreshing…", "Обновление…") : t("Refresh repo", "Обновить данные")}
       </button>
+      <span role="status" className={status === "failed" ? "error" : "muted"}>
+        {status === "failed" && t("Refresh failed.", "Не удалось обновить данные.")}
+        {status === "done" && t("Content and indexes refreshed.", "Данные и индексы обновлены.")}
+      </span>
     </div>
   );
 }

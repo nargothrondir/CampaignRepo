@@ -1,206 +1,108 @@
-import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
+import { Readable } from "node:stream";
+import { ZipFile } from "yazl";
 import { requireUser } from "@/lib/auth";
-import { canManageCampaign, getCampaign } from "@/lib/db";
+import { getCampaign, getCampaignRole, getDb } from "@/lib/db";
 import { getStorageAdapter, isNotFoundError, type StorageAdapter } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
-// ---------------------------------------------------------------------------
-// Minimal ZIP builder (STORED mode, no compression dependencies)
-// ---------------------------------------------------------------------------
-
-const CRC32_TABLE: Uint32Array = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c;
-  }
-  return t;
-})();
-
-function crc32(buf: Uint8Array): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
+function revision(id: number) {
+  const db = getDb();
+  if (db.prepare(`SELECT 1 FROM campaign_page_cache WHERE campaignId=? AND dirty=1
+      UNION ALL SELECT 1 FROM page_conflicts WHERE campaignId=?
+      UNION ALL SELECT 1 FROM write_operations WHERE campaignId=? AND state <> 'applied' LIMIT 1`).get(id,id,id)) return null;
+  return (db.prepare("SELECT coalesce(max(rowid),0) AS n FROM write_operations WHERE campaignId=?").get(id) as {n:number}).n;
 }
 
-function u16(n: number): Uint8Array { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, n, true); return b; }
-function u32(n: number): Uint8Array { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return b; }
-function concat(...parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((s, p) => s + p.length, 0);
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const p of parts) { out.set(p, off); off += p.length; }
-  return out;
-}
+const maxBytes = 64 * 1024 * 1024;
 
-function buildZip(files: { name: string; data: Uint8Array }[]): Uint8Array {
-  const enc = new TextEncoder();
-  const localEntries: Uint8Array[] = [];
-  const centralDirs: Uint8Array[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const nameBytes = enc.encode(file.name);
-    const crc = crc32(file.data);
-    const local = concat(
-      new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
-      u16(20), u16(0), u16(0),
-      u16(0), u16(0),
-      u32(crc), u32(file.data.length), u32(file.data.length),
-      u16(nameBytes.length), u16(0),
-      nameBytes,
-      file.data
-    );
-    const cd = concat(
-      new Uint8Array([0x50, 0x4b, 0x01, 0x02]),
-      u16(20), u16(20),
-      u16(0), u16(0), u16(0),
-      u16(0), u16(0),
-      u32(crc), u32(file.data.length), u32(file.data.length),
-      u16(nameBytes.length), u16(0), u16(0),
-      u16(0), u16(0),
-      u32(0), u32(offset),
-      nameBytes
-    );
-    localEntries.push(local);
-    centralDirs.push(cd);
-    offset += local.length;
-  }
-
-  const cdData = concat(...centralDirs);
-  const eocd = concat(
-    new Uint8Array([0x50, 0x4b, 0x05, 0x06]),
-    u16(0), u16(0),
-    u16(files.length), u16(files.length),
-    u32(cdData.length), u32(offset),
-    u16(0)
-  );
-
-  return concat(...localEntries, cdData, eocd);
-}
-
-type ExportFile = {
-  path: string;
-  data: Uint8Array;
-  size: number;
-  contentType?: string;
-};
-
-const textFilePattern = /\.(css|csv|html|js|json|jsx|md|mjs|scss|svg|ts|tsx|txt|yaml|yml)$/i;
-const ignoredPathParts = new Set([".git", "node_modules"]);
-
-async function collectFiles(storage: StorageAdapter, dir: string): Promise<ExportFile[]> {
-  const entries = await storage.listDirectory(dir);
-  const files: ExportFile[] = [];
-  for (const entry of entries) {
-    if (ignoredPathParts.has(entry.name)) continue;
-    if (entry.type === "dir") {
-      files.push(...await collectFiles(storage, entry.path));
-      continue;
-    }
-    if (entry.type !== "file") continue;
-    try {
-      const raw = await storage.getRawFile(entry.path);
-      const data = new Uint8Array(raw.bytes);
-      files.push({ path: entry.path, data, size: data.byteLength, contentType: raw.contentType });
-    } catch {
-      // Keep the export resilient if one file disappears during the read.
+async function inventory(storage: StorageAdapter) {
+  let size = 0;
+  const paths: string[] = [];
+  async function walk(dir: string) {
+    if (dir.split("/").length > 64) throw new Error("Directory too deep");
+    for (const entry of await storage.listDirectory(dir, false)) {
+      if (!entry.name || /[/\\\x00-\x1f]/.test(entry.name) || entry.name === "." || entry.name === ".." ||
+          entry.path !== dir + "/" + entry.name) throw new Error("Invalid entry");
+      if ([".git", "node_modules", ".ai-config.json"].includes(entry.name)) continue;
+      if (entry.type === "dir") await walk(entry.path);
+      else if (entry.type === "file") {
+        size += entry.size ?? 0;
+        if (size > maxBytes) throw new RangeError();
+        paths.push(entry.path);
+      }
+      else throw new Error("Unsupported entry");
+      if (paths.length > 10000) throw new RangeError();
     }
   }
-  return files;
+  await walk("wiki");
+  if (!paths.length) throw new Error("No wiki files");
+  return paths.sort();
 }
 
-async function optionalRawFile(storage: StorageAdapter, path: string): Promise<ExportFile | null> {
-  try {
-    const raw = await storage.getRawFile(path);
-    const data = new Uint8Array(raw.bytes);
-    return { path, data, size: data.byteLength, contentType: raw.contentType };
-  } catch (error) {
-    if (isNotFoundError(error) || (error as any)?.status === 404) return null;
-    throw error;
-  }
-}
-
-function decodeExportFile(file: ExportFile) {
-  if (textFilePattern.test(file.path)) {
-    return { path: file.path, encoding: "utf-8", contentType: file.contentType, content: new TextDecoder().decode(file.data) };
-  }
-  return { path: file.path, encoding: "base64", contentType: file.contentType, content: Buffer.from(file.data).toString("base64") };
-}
-
-function safeFileSlug(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "campaign";
-}
-
+// Collect and verify the entire bounded snapshot before emitting a successful status.
+let busy = false;
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   const campaign = getCampaign(user.id, Number(id));
-  if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (!canManageCampaign(user.id, campaign.id)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const fail = (status: number, error: string) => Response.json({error}, {status});
+  if (!campaign) return fail(404, "Not found");
+  if (campaign.role !== "owner") return fail(403, "Forbidden");
   const storage = getStorageAdapter(campaign, user.githubToken);
-  if (!storage) return NextResponse.json({ error: "No storage configured" }, { status: 400 });
-
-  const url = new URL(req.url);
-  const format = url.searchParams.get("format") || "zip";
-  const enc = new TextEncoder();
-  const [wikiFiles, readme] = await Promise.all([
-    collectFiles(storage, "wiki"),
-    optionalRawFile(storage, "README.md")
-  ]);
-  const exportFiles = [
-    ...(readme ? [readme] : []),
-    ...wikiFiles.sort((a, b) => a.path.localeCompare(b.path))
-  ];
-
-  if (format === "json") {
-    const bundle = {
-      format: "campaignrepo.backup.v2",
-      campaignId: campaign.id,
-      campaignName: campaign.name,
-      owner: campaign.owner,
-      repo: campaign.repo,
-      branch: campaign.branch,
-      gameType: campaign.gameType,
-      exportedAt: new Date().toISOString(),
-      fileCount: exportFiles.length,
-      files: exportFiles.map(decodeExportFile)
-    };
-    return new Response(JSON.stringify(bundle, null, 2), {
-      headers: {
-        "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="${safeFileSlug(campaign.name)}-backup.json"`
+  if (!storage) return fail(503, "Storage unavailable");
+  const format = new URL(req.url).searchParams.get("format") || "zip";
+  if (!["zip","json"].includes(format)) return fail(400, "Unsupported format");
+  const start = revision(campaign.id);
+  if (start === null) return fail(409, "Resolve pending writes before exporting.");
+  if (busy) return fail(429, "Another export is in progress.");
+  busy = true;
+  try {
+    const files = [];
+    let total = 0;
+    for (const path of ["README.md", ...await inventory(storage)]) {
+      let raw;
+      try { raw = await storage.getRawFile(path, maxBytes - total); }
+      catch (error) {
+        if (path === "README.md" && isNotFoundError(error)) continue;
+        throw error;
       }
-    });
-  }
-
-  const manifest = {
-    format: "campaignrepo.backup.v2",
-    campaignId: campaign.id,
-    campaignName: campaign.name,
-    owner: campaign.owner,
-    repo: campaign.repo,
-    branch: campaign.branch,
-    gameType: campaign.gameType,
-    exportedAt: new Date().toISOString(),
-    fileCount: exportFiles.length,
-    files: exportFiles.map((file) => ({ path: file.path, size: file.size, contentType: file.contentType || null }))
-  };
-  const files = [
-    { name: "campaignrepo-export-manifest.json", data: enc.encode(JSON.stringify(manifest, null, 2)) },
-    ...exportFiles.map((file) => ({ name: file.path, data: file.data }))
-  ];
-
-  if (files.length <= 1) return NextResponse.json({ error: "No campaign files to export" }, { status: 404 });
-
-  const zip = buildZip(files);
-  return new Response(Buffer.from(zip), {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${safeFileSlug(campaign.name)}-backup.zip"`,
-      "Content-Length": String(zip.length)
+      const data = Buffer.from(raw.bytes);
+      total += data.length;
+      if (total > maxBytes) throw new RangeError();
+      files.push({path, data, size:data.length, contentType:raw.contentType, sha256:createHash("sha256").update(data).digest("hex")});
     }
-  });
+    if (getCampaignRole(user.id, campaign.id) !== "owner") return fail(403, "Forbidden");
+    if (revision(campaign.id) !== start) return fail(409, "Campaign changed. Retry export.");
+    const manifest = {
+      format:"campaignrepo.backup.v2", campaignId:campaign.id, campaignName:campaign.name,
+      owner:campaign.owner, repo:campaign.repo, branch:campaign.branch, gameType:campaign.gameType,
+      exportedAt:new Date().toISOString(), fileCount:files.length,
+      files:files.map(({data, ...meta}) => {
+        if (format !== "json") return meta;
+        const text = /\.(md|json|ya?ml|txt|csv|css|html|js|svg)$/i.test(meta.path) && data.toString("utf8");
+        return text !== false && Buffer.from(text).equals(data)
+          ? {...meta,encoding:"utf-8",content:text} : {...meta,encoding:"base64",content:data.toString("base64")};
+      })
+    };
+    const headers = {
+      "Content-Disposition": `attachment; filename="campaign-${campaign.id}-backup.${format}"`,
+      "Cache-Control":"private, no-store"
+    };
+    if (format === "json") return Response.json(manifest, {headers});
+    const archive = new ZipFile();
+    const stream = archive.outputStream as Readable;
+    archive.on("error", error => stream.destroy(error));
+    archive.addBuffer(Buffer.from(JSON.stringify(manifest)), "campaignrepo-export-manifest.json");
+    for (const file of files) archive.addBuffer(file.data, file.path, {compress:false});
+    archive.end();
+    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+      headers: {...headers, "Content-Type":"application/zip"}
+    });
+  } catch (err) {
+    return err instanceof RangeError ? fail(413, "Use an offline backup for large campaigns.") : fail(503, "Export incomplete. Retry later.");
+  } finally {
+    busy = false;
+  }
 }

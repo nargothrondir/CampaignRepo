@@ -10,12 +10,14 @@
  * site and unusable input can be detected with a plain falsy check.
  */
 export function slugify(value: string, fallback = "") {
-  return value
+  const normalized = value.normalize("NFC")
     .trim()
     .replace(/['"]/g, "")
-    .replace(/[^a-zA-Z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 90) || fallback;
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  const chars = Array.from(normalized).slice(0, 90);
+  while (new TextEncoder().encode(chars.join("")).length > 210) chars.pop();
+  return chars.join("").replace(/-+$/, "") || fallback;
 }
 
 export function titleFromSlug(slug: string) {

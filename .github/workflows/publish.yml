@@ -1,0 +1,82 @@
+name: Publish verified images
+
+on:
+  push:
+    branches: [migration/kit-static]
+
+permissions:
+  contents: read
+
+jobs:
+  legacy:
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && (startsWith(github.event.head_commit.message, '[publish-images] ') || startsWith(github.event.head_commit.message, '[publish-preview] '))
+    uses: ./.github/workflows/docker-image.yml
+  reader:
+    if: github.repository == 'nargothrondir/CampaignRepo' && github.actor == github.repository_owner && (startsWith(github.event.head_commit.message, '[publish-images] ') || startsWith(github.event.head_commit.message, '[publish-preview] '))
+    uses: ./.github/workflows/kit-static.yml
+
+  publish:
+    needs: [legacy, reader]
+    env:
+      KINDS: ${{ startsWith(github.event.head_commit.message, '[publish-preview] ') && 'preview' || 'legacy reader' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      packages: write
+    steps:
+      # No checkout, project scripts or container execution in the privileged job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-linux-*-${{ github.sha }}'
+          path: images
+      - name: Verify selected archives before logging in
+        run: |
+          for kind in $KINDS; do
+            for arch in amd64 arm64; do
+              name="$kind-linux-$arch"
+              (
+                cd "images/$name-$GITHUB_SHA"
+                sha256sum --strict -c "$name.tar.sha256"
+                docker load --platform "linux/$arch" -i "$name.tar"
+                ref="campaignrepo-$kind:$GITHUB_SHA"
+                test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$ref")" = "linux/$arch"
+                test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref")" = "$GITHUB_SHA"
+                docker tag "$ref" "campaignrepo-$kind:$arch"
+                docker image rm "$ref"
+              )
+            done
+          done
+      - name: Publish digest-pinned indexes and verify their platform manifests
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          trap 'docker logout ghcr.io' EXIT
+          for kind in $KINDS; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$kind"
+            refs=()
+            for arch in amd64 arm64; do
+              tag="$repo:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
+              docker tag "campaignrepo-$kind:$arch" "$tag"
+              docker push --platform "linux/$arch" "$tag" | tee push.log
+              digest=$(awk '/digest: sha256:/ {print $3}' push.log)
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+              refs+=("$repo@$digest")
+            done
+            index="$repo:sha-$GITHUB_SHA"
+            docker buildx imagetools create -t "$index" "${refs[@]}"
+            docker buildx imagetools inspect "$index" --raw > index.json
+            jq -e --arg amd "${refs[0]#*@}" --arg arm "${refs[1]#*@}" '
+              (.manifests | length) == 2 and
+              any(.manifests[]; .platform.os == "linux" and .platform.architecture == "amd64" and .digest == $amd) and
+              any(.manifests[]; .platform.os == "linux" and .platform.architecture == "arm64" and .digest == $arm)
+            ' index.json
+            docker buildx imagetools inspect "$index" | tee result.txt
+            digest=$(awk '$1 == "Digest:" {print $2; exit}' result.txt)
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            docker buildx imagetools inspect "$repo@$digest" --raw | cmp - index.json
+            echo "- \`$repo@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          done

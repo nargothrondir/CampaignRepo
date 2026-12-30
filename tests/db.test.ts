@@ -16,7 +16,6 @@ import {
   removeCampaignMember,
   revokeCampaignInvite,
   rotatePublicSlug,
-  setUserCampaignMembership,
   searchDocs,
   unpublishCampaign,
   updateUserIdentity,
@@ -127,31 +126,13 @@ describe("global admin user identity", () => {
     expect(getCampaignRepositoryToken(campaignId)).toBe("owner-token");
   });
 
-  it("falls back to a GM GitHub token for shared reads", () => {
+  it("never borrows a GM GitHub token for shared reads", () => {
     const db = getDb();
     const gmHelperId = Number(db.prepare("INSERT INTO users (email, name, passwordHash, githubToken) VALUES (?, ?, ?, ?)").run("token-gm@test", "Token GM", "x", "gm-token").lastInsertRowid);
     db.prepare("UPDATE users SET githubToken = NULL WHERE id = ?").run(gmId);
     db.prepare("INSERT INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(campaignId, gmHelperId, "gm");
 
-    expect(getCampaignRepositoryToken(campaignId)).toBe("gm-token");
-  });
-
-  it("lets global admin edit a user's campaign memberships", () => {
-    const db = getDb();
-    const id = Number(db.prepare("INSERT INTO users (email, name, passwordHash) VALUES (?, ?, ?)").run("member-edit@test", "Member Edit", "x").lastInsertRowid);
-
-    expect(listAllCampaignsForAdmin()).toEqual([
-      expect.objectContaining({ id: campaignId, name: "Test" })
-    ]);
-
-    setUserCampaignMembership(id, campaignId, "player");
-    expect(getCampaignRole(id, campaignId)).toBe("player");
-
-    setUserCampaignMembership(id, campaignId, "gm");
-    expect(getCampaignRole(id, campaignId)).toBe("gm");
-
-    setUserCampaignMembership(id, campaignId, null);
-    expect(getCampaignRole(id, campaignId)).toBeNull();
+    expect(getCampaignRepositoryToken(campaignId)).toBeNull();
   });
 
   it("updates a user's login email and display name", () => {
@@ -246,15 +227,13 @@ describe("searchDocs visibility", () => {
     expect(searchDocs(gmId, "", campaignId, "gm")).toHaveLength(2);
   });
 
-  it("hides gm-only and unapproved docs from players", () => {
+  it("never falls back to stale persisted FTS for players", () => {
     const playerView = searchDocs(playerId, "", campaignId, "gm");
-    expect(playerView).toHaveLength(1);
-    expect(playerView[0].slug).toBe("public-npc");
+    expect(playerView).toEqual([]);
   });
 
-  it("hides gm-only and unapproved docs in explicit player mode", () => {
+  it("never uses GM FTS in explicit player mode", () => {
     const safe = searchDocs(gmId, "", campaignId, "player");
-    expect(safe).toHaveLength(1);
-    expect(safe[0].slug).toBe("public-npc");
+    expect(safe).toEqual([]);
   });
 });

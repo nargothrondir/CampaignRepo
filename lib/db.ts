@@ -1,3 +1,6 @@
+import { isReadOnly } from "@/lib/maintenance";
+import { mayManageMember } from "@/lib/permissions";
+import { migrate, schemaVersion } from "@/lib/migrations";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
@@ -10,341 +13,40 @@ const dataDir = path.join(process.cwd(), "data");
 // CAMPAIGNREPO_DB lets tests point at an in-memory (":memory:") database.
 const dbPath = process.env.CAMPAIGNREPO_DB || path.join(dataDir, "campaignrepo.sqlite");
 
-if (dbPath !== ":memory:" && !fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+const reader = isReadOnly();
+if (reader && dbPath === ":memory:") throw new Error("Maintenance requires an existing database.");
+if (!reader && dbPath !== ":memory:" && fs.lstatSync(dbPath + ".maintenance", { throwIfNoEntry: false })) {
+  throw new Error("Writer fenced for maintenance.");
+}
+if (!reader && dbPath !== ":memory:" && !process.env.CAMPAIGNREPO_DB) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
-const db = new Database(dbPath, { timeout: 10000 });
-db.pragma("journal_mode = WAL");
+// Opening a WAL database even with SQLITE_OPEN_READONLY can create sidecars.
+if (reader) {
+  const fd = fs.openSync(dbPath, "r");
+  try {
+    const modes = Buffer.alloc(2);
+    if (fs.readSync(fd, modes, 0, 2, 18) !== 2 || modes[0] !== 1 || modes[1] !== 1 ||
+        ["-wal", "-shm", "-journal"].some(suffix => fs.lstatSync(dbPath + suffix, { throwIfNoEntry: false }))) {
+      throw new Error("Use a clean rollback-journal maintenance snapshot.");
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+const db = new Database(dbPath, { timeout: 10000, readonly: reader, fileMustExist: reader });
 db.pragma("busy_timeout = 10000");
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  passwordHash TEXT NOT NULL,
-  githubToken TEXT,
-  googleId TEXT,
-  githubId TEXT,
-  avatarUrl TEXT,
-  authProvider TEXT NOT NULL DEFAULT 'local',
-  mustChangePassword INTEGER NOT NULL DEFAULT 0,
-  isAdmin INTEGER NOT NULL DEFAULT 0,
-  disabled INTEGER NOT NULL DEFAULT 0,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  userId INTEGER NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  expiresAt TEXT NOT NULL,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaigns (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  name TEXT NOT NULL,
-  owner TEXT NOT NULL,
-  repo TEXT NOT NULL,
-  branch TEXT NOT NULL DEFAULT 'main',
-  gameType TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(userId, owner, repo),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_memberships (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  userId INTEGER NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('owner', 'gm', 'player')),
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(campaignId, userId),
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_invites (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  token TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL CHECK(role IN ('gm', 'player')),
-  createdBy INTEGER NOT NULL,
-  revokedAt TEXT,
-  acceptedAt TEXT,
-  acceptedBy INTEGER,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id),
-  FOREIGN KEY (acceptedBy) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS imports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  source TEXT NOT NULL,
-  sourceId TEXT NOT NULL,
-  pageSlug TEXT NOT NULL,
-  sourcePath TEXT,
-  sourceHash TEXT,
-  updatedAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS api_tokens (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  name TEXT NOT NULL,
-  tokenHash TEXT NOT NULL UNIQUE,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  lastUsedAt TEXT,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS user_ai_settings (
-  userId INTEGER PRIMARY KEY,
-  endpoint TEXT,
-  model TEXT,
-  apiKey TEXT,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-CREATE TABLE IF NOT EXISTS app_settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS public_sites (
-  campaignId INTEGER PRIMARY KEY,
-  slug TEXT NOT NULL UNIQUE,
-  enabled INTEGER NOT NULL DEFAULT 1,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
-  id UNINDEXED,
-  campaignId UNINDEXED,
-  campaignName,
-  slug UNINDEXED,
-  title,
-  category,
-  summary,
-  tags,
-  aliases,
-  visibility UNINDEXED,
-  approvalStatus UNINDEXED,
-  text,
-  playerText,
-  links,
-  backlinks,
-  keyLinks,
-  tokenize='porter'
-);
-CREATE TABLE IF NOT EXISTS campaign_page_cache (
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  sha TEXT NOT NULL,
-  pageJson TEXT NOT NULL,
-  updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (campaignId, slug),
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-CREATE TABLE IF NOT EXISTS campaign_page_cache_state (
-  campaignId INTEGER PRIMARY KEY,
-  refreshedAt TEXT,
-  refreshError TEXT,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id)
-);
-`);
-
-const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
-if (!userColumns.some((column) => column.name === "mustChangePassword")) {
-  db.exec("ALTER TABLE users ADD COLUMN mustChangePassword INTEGER NOT NULL DEFAULT 0");
+db.pragma("foreign_keys = ON");
+if (reader) {
+  db.pragma("query_only = ON");
+  if (db.pragma("user_version", { simple: true }) !== schemaVersion) {
+    throw new Error("Maintenance snapshot requires the current schema.");
+  }
+} else {
+  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = FULL");
+  migrate(db);
 }
-if (!userColumns.some((column) => column.name === "isAdmin")) {
-  db.exec("ALTER TABLE users ADD COLUMN isAdmin INTEGER NOT NULL DEFAULT 0");
-}
-if (!userColumns.some((column) => column.name === "disabled")) {
-  db.exec("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0");
-}
-if (!userColumns.some((column) => column.name === "googleId")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN googleId TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "githubId")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN githubId TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "avatarUrl")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN avatarUrl TEXT"); } catch { /* already migrated */ }
-}
-if (!userColumns.some((column) => column.name === "authProvider")) {
-  try { db.exec("ALTER TABLE users ADD COLUMN authProvider TEXT NOT NULL DEFAULT 'local'"); } catch { /* already migrated */ }
-}
-
-db.exec(`
-CREATE UNIQUE INDEX IF NOT EXISTS users_google_id_idx ON users(googleId) WHERE googleId IS NOT NULL AND googleId != '';
-CREATE UNIQUE INDEX IF NOT EXISTS users_github_id_idx ON users(githubId) WHERE githubId IS NOT NULL AND githubId != '';
-`);
-
-const cacheColumns = db.prepare("PRAGMA table_info(campaign_page_cache)").all() as Array<{ name: string }>;
-if (!cacheColumns.some((c) => c.name === "dirty")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0"); } catch { /* already migrated */ }
-}
-if (!cacheColumns.some((c) => c.name === "lastSyncedSha")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN lastSyncedSha TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheColumns.some((c) => c.name === "lastSyncError")) {
-  try { db.exec("ALTER TABLE campaign_page_cache ADD COLUMN lastSyncError TEXT"); } catch { /* already migrated */ }
-}
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS pending_jobs (
-  campaignId INTEGER NOT NULL,
-  kind TEXT NOT NULL CHECK(kind IN ('rebuild', 'sync')),
-  dueAt INTEGER NOT NULL,
-  revision INTEGER NOT NULL DEFAULT 0,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  lastError TEXT,
-  PRIMARY KEY (campaignId, kind)
-);
-CREATE TABLE IF NOT EXISTS page_conflicts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  baseSha TEXT,
-  localRaw TEXT NOT NULL,
-  remoteText TEXT NOT NULL,
-  remoteSha TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(campaignId, slug)
-);
-`);
-
-const cacheStateColumns = db.prepare("PRAGMA table_info(campaign_page_cache_state)").all() as Array<{ name: string }>;
-const jobColumns = db.prepare("PRAGMA table_info(pending_jobs)").all() as Array<{ name: string }>;
-for (const [name, definition] of [["revision", "INTEGER NOT NULL DEFAULT 0"], ["attempts", "INTEGER NOT NULL DEFAULT 0"], ["lastError", "TEXT"]]) {
-  if (!jobColumns.some(column => column.name === name)) db.exec(`ALTER TABLE pending_jobs ADD COLUMN ${name} ${definition}`);
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteCheckedAt")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteCheckedAt TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteHeadSha")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteHeadSha TEXT"); } catch { /* already migrated */ }
-}
-if (!cacheStateColumns.some((c) => c.name === "remoteManifestPages")) {
-  try { db.exec("ALTER TABLE campaign_page_cache_state ADD COLUMN remoteManifestPages INTEGER"); } catch { /* already migrated */ }
-}
-
-const campaignColumns = db.prepare("PRAGMA table_info(campaigns)").all() as Array<{ name: string }>;
-if (!campaignColumns.some((c) => c.name === "storageBackend")) {
-  db.exec("ALTER TABLE campaigns ADD COLUMN storageBackend TEXT NOT NULL DEFAULT 'github'");
-}
-if (!campaignColumns.some((c) => c.name === "localPath")) {
-  db.exec("ALTER TABLE campaigns ADD COLUMN localPath TEXT");
-}
-
-const publicSiteColumns = db.prepare("PRAGMA table_info(public_sites)").all() as Array<{ name: string }>;
-if (!publicSiteColumns.some((column) => column.name === "clones")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN clones INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "description")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN description TEXT");
-}
-if (!publicSiteColumns.some((column) => column.name === "tags")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
-}
-if (!publicSiteColumns.some((column) => column.name === "updatedAt")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN updatedAt TEXT");
-  db.exec("UPDATE public_sites SET updatedAt = COALESCE(createdAt, CURRENT_TIMESTAMP) WHERE updatedAt IS NULL OR updatedAt = ''");
-}
-if (!publicSiteColumns.some((column) => column.name === "ratingTotal")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN ratingTotal INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "ratingCount")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN ratingCount INTEGER NOT NULL DEFAULT 0");
-}
-if (!publicSiteColumns.some((column) => column.name === "communityKind")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN communityKind TEXT NOT NULL DEFAULT 'campaign'");
-}
-if (!publicSiteColumns.some((column) => column.name === "contributionGuidelines")) {
-  db.exec("ALTER TABLE public_sites ADD COLUMN contributionGuidelines TEXT");
-}
-
-const adminHash = bcrypt.hashSync("admin", 12);
-db.prepare(
-  `INSERT OR IGNORE INTO users (email, name, passwordHash, mustChangePassword, isAdmin, disabled)
-   VALUES ('admin@example.local', 'admin', ?, 1, 1, 0)`
-).run(adminHash);
-db.prepare("UPDATE users SET isAdmin = 1, disabled = 0 WHERE email = 'admin@example.local'").run();
-
-db.exec(`
-INSERT OR IGNORE INTO campaign_memberships (campaignId, userId, role)
-SELECT id, userId, 'owner' FROM campaigns;
-`);
-
-// Notifications table
-db.exec(`
-CREATE TABLE IF NOT EXISTS notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  campaignId INTEGER,
-  type TEXT NOT NULL,
-  title TEXT NOT NULL,
-  body TEXT,
-  link TEXT,
-  readAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-`);
-
-// Page watches table
-db.exec(`
-CREATE TABLE IF NOT EXISTS page_watches (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  userId INTEGER NOT NULL,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(userId, campaignId, slug),
-  FOREIGN KEY (userId) REFERENCES users(id)
-);
-`);
-
-// Fork proposals table
-db.exec(`
-CREATE TABLE IF NOT EXISTS fork_proposals (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  fromCampaignId INTEGER NOT NULL,
-  toPublicSlug TEXT NOT NULL,
-  title TEXT NOT NULL,
-  description TEXT,
-  pages TEXT NOT NULL DEFAULT '[]',
-  status TEXT NOT NULL DEFAULT 'pending',
-  createdBy INTEGER NOT NULL,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  respondedAt TEXT,
-  FOREIGN KEY (fromCampaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id)
-);
-`);
-
-// Page share links table
-db.exec(`
-CREATE TABLE IF NOT EXISTS page_shares (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  token TEXT NOT NULL UNIQUE,
-  campaignId INTEGER NOT NULL,
-  slug TEXT NOT NULL,
-  createdBy INTEGER NOT NULL,
-  expiresAt TEXT,
-  createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (campaignId) REFERENCES campaigns(id),
-  FOREIGN KEY (createdBy) REFERENCES users(id)
-);
-`);
-
-// Migrations — safe to run on every start (errors mean column already exists)
-try { db.exec("ALTER TABLE campaign_memberships ADD COLUMN groups TEXT NOT NULL DEFAULT '[]'"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE page_shares ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE campaigns ADD COLUMN forkOf TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN sourcePath TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN sourceHash TEXT"); } catch { /* already migrated */ }
-try { db.exec("ALTER TABLE imports ADD COLUMN updatedAt TEXT"); } catch { /* already migrated */ }
-try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_imports_source ON imports(campaignId, source, sourceId)"); } catch { /* already migrated */ }
 
 export function getDb() {
   return db;
@@ -398,27 +100,34 @@ function hashApiToken(token: string) {
 }
 
 /** Mint a personal access token for MCP/API use. Returns the plaintext once. */
-export function createApiToken(userId: number, name: string): { id: number; name: string; token: string } {
+export function createApiToken(userId: number, name: string, campaignId: number, scope: "read" | "write" = "read"): { id: number; name: string; token: string } {
+  const role = getCampaignRole(userId, campaignId);
+  if (!role || (scope === "write" && role === "player")) throw new Error("Forbidden");
   const label = name.trim() || "MCP token";
   const token = `crepo_${crypto.randomBytes(24).toString("hex")}`;
-  const info = db.prepare("INSERT INTO api_tokens (userId, name, tokenHash) VALUES (?, ?, ?)").run(userId, label, hashApiToken(token));
+  const info = db.prepare("INSERT INTO api_tokens (userId,name,tokenHash,campaignId,scope,expiresAt) VALUES (?,?,?,?,?,datetime('now','+30 days'))").run(userId,label,hashApiToken(token),campaignId,scope);
   return { id: Number(info.lastInsertRowid), name: label, token };
 }
 
 export function listApiTokens(userId: number): ApiToken[] {
-  return db.prepare("SELECT id, name, createdAt, lastUsedAt FROM api_tokens WHERE userId = ? ORDER BY createdAt DESC").all(userId) as ApiToken[];
+  return db.prepare("SELECT id, name, createdAt, lastUsedAt, campaignId, scope, expiresAt FROM api_tokens WHERE userId = ? ORDER BY createdAt DESC").all(userId) as ApiToken[];
 }
 
 export function revokeApiToken(userId: number, id: number) {
   db.prepare("DELETE FROM api_tokens WHERE id = ? AND userId = ?").run(id, userId);
 }
 
-export function getUserByApiToken(token: string): User | null {
+export function getUserByApiToken(token: string) {
   const hash = hashApiToken(token);
-  const row = db.prepare("SELECT users.* FROM api_tokens JOIN users ON users.id = api_tokens.userId WHERE api_tokens.tokenHash = ? AND users.disabled = 0").get(hash);
+  const row = db.prepare(`SELECT u.*, t.campaignId, t.scope FROM api_tokens t
+    JOIN users u ON u.id=t.userId
+    JOIN campaign_memberships m ON m.userId=u.id AND m.campaignId=t.campaignId
+    WHERE t.tokenHash=? AND u.disabled=0 AND u.mustChangePassword=0 AND t.expiresAt>CURRENT_TIMESTAMP
+      AND (t.scope='read' OR (t.scope='write' AND m.role IN ('gm','owner')))`).get(hash) as
+    (User & { campaignId: number; scope: "read" | "write" }) | undefined;
   if (!row) return null;
-  db.prepare("UPDATE api_tokens SET lastUsedAt = CURRENT_TIMESTAMP WHERE tokenHash = ?").run(hash);
-  return publicUser(row);
+  if (!reader) db.prepare("UPDATE api_tokens SET lastUsedAt=CURRENT_TIMESTAMP WHERE tokenHash=?").run(hash);
+  return { ...publicUser(row)!, campaignId: row.campaignId, scope: row.scope };
 }
 
 export function getUserAiSettings(userId: number): AiConfig {
@@ -690,20 +399,17 @@ export function listAllCampaignsForAdmin() {
     .all() as Array<Pick<Campaign, "id" | "name" | "owner" | "repo" | "gameType" | "createdAt">>;
 }
 
-export function setUserCampaignMembership(userId: number, campaignId: number, role: Exclude<CampaignRole, "owner"> | null) {
-  const existing = getCampaignRole(userId, campaignId);
-  if (existing === "owner") throw new Error("Campaign owners cannot be changed from global user editing.");
-  if (!role) {
-    db.prepare("DELETE FROM campaign_memberships WHERE userId = ? AND campaignId = ?").run(userId, campaignId);
-    return;
-  }
-  db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(campaignId, userId, role);
-}
-
 export function setUserDisabled(adminUserId: number, userId: number, disabled: boolean) {
   if (adminUserId === userId && disabled) throw new Error("You cannot disable your own account.");
-  db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
-  if (disabled) db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
+  db.transaction(() => {
+    db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
+    if (disabled) revokeCredentials(userId);
+  }).immediate();
+}
+
+function revokeCredentials(userId: number) {
+  db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
+  db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
 }
 
 export function setUserAdmin(adminUserId: number, userId: number, isAdmin: boolean) {
@@ -778,16 +484,18 @@ export function upsertOAuthUser(input: {
 }
 
 export function resetUserPassword(userId: number, passwordHash: string) {
-  db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?").run(passwordHash, userId);
-  db.prepare("DELETE FROM sessions WHERE userId = ?").run(userId);
-  db.prepare("DELETE FROM api_tokens WHERE userId = ?").run(userId);
+  db.transaction(() => {
+    db.prepare("UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?").run(passwordHash, userId);
+    revokeCredentials(userId);
+  }).immediate();
 }
 
 export function getCampaign(userId: number, campaignId: number): Campaign | null {
   return (
     db
       .prepare(
-        `SELECT campaigns.*, campaign_memberships.role
+        `SELECT campaigns.id, campaigns.userId, campaigns.name, campaigns.owner, campaigns.repo, campaigns.branch,
+                campaigns.gameType, campaigns.storageBackend, campaigns.forkOf, campaigns.createdAt, campaign_memberships.role
          FROM campaigns
          JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
          WHERE campaign_memberships.userId = ? AND campaigns.id = ?`
@@ -809,12 +517,9 @@ export function getCampaignRepositoryToken(campaignId: number) {
        JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
        JOIN users ON users.id = campaign_memberships.userId
        WHERE campaigns.id = ?
-         AND users.githubToken IS NOT NULL
-         AND users.githubToken != ''
-         AND campaign_memberships.role IN ('owner', 'gm')
-       ORDER BY CASE WHEN users.id = campaigns.userId THEN 0 ELSE 1 END,
-         CASE campaign_memberships.role WHEN 'owner' THEN 0 ELSE 1 END,
-         users.id
+         AND users.disabled = 0 AND users.mustChangePassword = 0
+         AND users.githubToken IS NOT NULL AND users.githubToken != ''
+         AND campaign_memberships.role = 'owner'
        LIMIT 1`
     )
     .get(campaignId) as { githubToken?: string | null } | undefined;
@@ -824,7 +529,8 @@ export function getCampaignRepositoryToken(campaignId: number) {
 export function listCampaigns(userId: number): Campaign[] {
   return db
     .prepare(
-      `SELECT campaigns.*, campaign_memberships.role
+      `SELECT campaigns.id, campaigns.userId, campaigns.name, campaigns.owner, campaigns.repo, campaigns.branch,
+                campaigns.gameType, campaigns.storageBackend, campaigns.forkOf, campaigns.createdAt, campaign_memberships.role
        FROM campaigns
        JOIN campaign_memberships ON campaign_memberships.campaignId = campaigns.id
        WHERE campaign_memberships.userId = ?
@@ -847,6 +553,17 @@ export function canManageCampaign(userId: number, campaignId: number) {
 export function removeCampaign(userId: number, campaignId: number) {
   if (getCampaignRole(userId, campaignId) !== "owner") throw new Error("Only the campaign owner can remove it.");
   const tx = db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM campaign_page_cache WHERE campaignId=? AND dirty=1").get(campaignId)
+        || db.prepare("SELECT 1 FROM page_conflicts WHERE campaignId=?").get(campaignId)
+        || db.prepare("SELECT 1 FROM write_operations WHERE campaignId=? AND state <> 'applied'").get(campaignId)) {
+      throw new Error("Resolve pending edits and conflicts before disconnecting.");
+    }
+    db.prepare("DELETE FROM write_operations WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM pending_jobs WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM api_tokens WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM page_shares WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM page_watches WHERE campaignId=?").run(campaignId);
+    db.prepare("DELETE FROM notifications WHERE campaignId=?").run(campaignId);
     db.prepare("DELETE FROM campaign_page_cache WHERE campaignId = ?").run(campaignId);
     db.prepare("DELETE FROM campaign_page_cache_state WHERE campaignId = ?").run(campaignId);
     db.prepare("DELETE FROM search_index WHERE campaignId = ?").run(campaignId);
@@ -872,25 +589,34 @@ export function listCampaignMembers(userId: number, campaignId: number): Campaig
     .all(campaignId) as CampaignMembership[];
 }
 
-export function addCampaignMember(adminUserId: number, campaignId: number, email: string, role: CampaignRole) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const user = db.prepare("SELECT id FROM users WHERE lower(email) = lower(?)").get(email) as { id: number } | undefined;
-  if (!user) throw new Error("No CampaignRepo account exists for that email.");
-  db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(campaignId, user.id, role);
+function requireMemberPermission(actorId: number, campaignId: number, targetId: number, next?: CampaignRole) {
+  if (!mayManageMember(getCampaignRole(actorId, campaignId), getCampaignRole(targetId, campaignId), next)) {
+    throw new Error("Forbidden");
+  }
 }
 
-export function updateCampaignMember(adminUserId: number, campaignId: number, memberUserId: number, role: CampaignRole) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const existing = getCampaignRole(memberUserId, campaignId);
-  if (existing === "owner" && role !== "owner") throw new Error("Owners cannot be demoted in the MVP.");
-  db.prepare("UPDATE campaign_memberships SET role = ? WHERE campaignId = ? AND userId = ?").run(role, campaignId, memberUserId);
+export function addCampaignMember(actorId: number, campaignId: number, email: string, role: CampaignRole) {
+  if (!canManageCampaign(actorId, campaignId)) throw new Error("Forbidden");
+  const user = db.prepare("SELECT id FROM users WHERE lower(email)=lower(?) AND disabled=0").get(email) as { id: number } | undefined;
+  if (!user) throw new Error("No active account exists for that email.");
+  requireMemberPermission(actorId, campaignId, user.id, role);
+  if (getCampaignRole(user.id, campaignId)) throw new Error("Already a member");
+  db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,?)").run(campaignId,user.id,role);
 }
 
-export function removeCampaignMember(adminUserId: number, campaignId: number, memberUserId: number) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  const existing = getCampaignRole(memberUserId, campaignId);
-  if (existing === "owner") throw new Error("Owners cannot be removed in the MVP.");
-  db.prepare("DELETE FROM campaign_memberships WHERE campaignId = ? AND userId = ?").run(campaignId, memberUserId);
+export function updateCampaignMember(actorId: number, campaignId: number, targetId: number, role: CampaignRole) {
+  requireMemberPermission(actorId, campaignId, targetId, role);
+  db.prepare("UPDATE campaign_memberships SET role=? WHERE campaignId=? AND userId=?").run(role,campaignId,targetId);
+}
+
+export function removeCampaignMember(actorId: number, campaignId: number, targetId: number) {
+  requireMemberPermission(actorId, campaignId, targetId);
+  db.transaction(() => {
+    for (const table of ["api_tokens", "notifications", "page_watches", "campaign_memberships"]) {
+      db.prepare(`DELETE FROM ${table} WHERE campaignId=? AND userId=?`).run(campaignId,targetId);
+    }
+    db.prepare("UPDATE campaign_invites SET revokedAt=CURRENT_TIMESTAMP WHERE campaignId=? AND createdBy=?").run(campaignId,targetId);
+  })();
 }
 
 export function getMemberGroups(campaignId: number, userId: number): string[] {
@@ -899,13 +625,13 @@ export function getMemberGroups(campaignId: number, userId: number): string[] {
 }
 
 export function setMemberGroups(adminUserId: number, campaignId: number, memberUserId: number, groups: string[]) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
+  requireMemberPermission(adminUserId, campaignId, memberUserId);
   db.prepare("UPDATE campaign_memberships SET groups = ? WHERE campaignId = ? AND userId = ?").run(JSON.stringify(groups), campaignId, memberUserId);
 }
 
 /**
  * Single-owner transfer: make `newOwnerUserId` the campaign owner and demote any
- * current owner to GM. Authorization (current owner OR global admin) is enforced
+ * current owner to GM. Authorization (current owner) is enforced
  * by the caller — never expose this to a plain GM. The new owner must already be
  * a member of the campaign.
  */
@@ -922,7 +648,7 @@ export function transferCampaignOwnership(campaignId: number, newOwnerUserId: nu
 }
 
 export function createCampaignInvite(adminUserId: number, campaignId: number, role: Exclude<CampaignRole, "owner">) {
-  if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
+  if (!mayManageMember(getCampaignRole(adminUserId,campaignId), null, role)) throw new Error("Forbidden");
   const token = `invite_${crypto.randomBytes(24).toString("hex")}`;
   const info = db
     .prepare("INSERT INTO campaign_invites (campaignId, token, role, createdBy) VALUES (?, ?, ?, ?)")
@@ -937,15 +663,15 @@ export function listCampaignInvites(adminUserId: number, campaignId: number): Ca
       `SELECT campaign_invites.*, users.name AS createdByName
        FROM campaign_invites
        JOIN users ON users.id = campaign_invites.createdBy
-       WHERE campaign_invites.campaignId = ?
+       WHERE campaign_invites.campaignId = ? AND (campaign_invites.role='player' OR ?='owner')
        ORDER BY campaign_invites.createdAt DESC`
     )
-    .all(campaignId) as CampaignInvite[];
+    .all(campaignId, getCampaignRole(adminUserId, campaignId)) as CampaignInvite[];
 }
 
 export function revokeCampaignInvite(adminUserId: number, campaignId: number, inviteId: number) {
   if (!canManageCampaign(adminUserId, campaignId)) throw new Error("Forbidden");
-  db.prepare("UPDATE campaign_invites SET revokedAt = CURRENT_TIMESTAMP WHERE id = ? AND campaignId = ? AND acceptedAt IS NULL").run(inviteId, campaignId);
+  db.prepare("UPDATE campaign_invites SET revokedAt = CURRENT_TIMESTAMP WHERE id = ? AND campaignId = ? AND acceptedAt IS NULL AND (role='player' OR ?='owner')").run(inviteId, campaignId, getCampaignRole(adminUserId, campaignId));
 }
 
 export function getCampaignInvite(token: string) {
@@ -967,7 +693,10 @@ export function acceptCampaignInvite(userId: number, token: string) {
   const invite = getCampaignInvite(token);
   if (!invite || invite.revokedAt || invite.acceptedAt) throw new Error("Invite is no longer active.");
   const tx = db.transaction(() => {
-    db.prepare("INSERT OR REPLACE INTO campaign_memberships (campaignId, userId, role) VALUES (?, ?, ?)").run(invite.campaignId, userId, invite.role);
+    if (!db.prepare("SELECT 1 FROM users WHERE id=? AND disabled=0 AND mustChangePassword=0").get(invite.createdBy)) throw new Error("Invite is no longer active.");
+    requireMemberPermission(invite.createdBy, invite.campaignId, userId, invite.role);
+    if (getCampaignRole(userId, invite.campaignId)) throw new Error("Already a member");
+    db.prepare("INSERT INTO campaign_memberships (campaignId,userId,role) VALUES (?,?,?)").run(invite.campaignId,userId,invite.role);
     db.prepare("UPDATE campaign_invites SET acceptedAt = CURRENT_TIMESTAMP, acceptedBy = ? WHERE id = ?").run(userId, invite.id);
   });
   tx();
@@ -1033,11 +762,11 @@ export function createNotifications(userIds: number[], campaignId: number | null
 }
 
 export function listNotifications(userId: number, limit = 30): Notification[] {
-  return db.prepare("SELECT * FROM notifications WHERE userId = ? ORDER BY createdAt DESC LIMIT ?").all(userId, limit) as Notification[];
+  return db.prepare("SELECT * FROM notifications WHERE userId = ? AND EXISTS (SELECT 1 FROM campaign_memberships m WHERE m.userId=notifications.userId AND m.campaignId=notifications.campaignId AND m.role IN ('owner','gm')) ORDER BY createdAt DESC LIMIT ?").all(userId, limit) as Notification[];
 }
 
 export function countUnreadNotifications(userId: number): number {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND readAt IS NULL").get(userId) as { n: number };
+  const row = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE userId = ? AND readAt IS NULL AND EXISTS (SELECT 1 FROM campaign_memberships m WHERE m.userId=notifications.userId AND m.campaignId=notifications.campaignId AND m.role IN ('owner','gm'))").get(userId) as { n: number };
   return row.n;
 }
 
@@ -1133,19 +862,30 @@ export function updateForkProposalStatus(id: number, status: "accepted" | "rejec
   db.prepare("UPDATE fork_proposals SET status = ?, respondedAt = CURRENT_TIMESTAMP WHERE id = ?").run(status, id);
 }
 
-export function searchDocs(userId: number, query: string, campaignId?: number, mode: "gm" | "player" = "gm") {
-  const campaigns = listCampaigns(userId);
-  const ids = campaignId ? campaigns.filter((c) => c.id === campaignId).map((c) => c.id) : campaigns.map((c) => c.id);
+export type SearchHit = {
+  id: string; campaignId: number; campaignName: string; slug: string; title: string;
+  category: string; summary: string; tags: string; aliases: string; visibility: string; approvalStatus: string;
+};
+
+// Search plain terms only. Never accept user-provided FTS column selectors or expressions.
+export function searchTerms(input: string) {
+  return input.slice(0, 512).trim().split(/\s+/).filter(Boolean).slice(0, 32)
+    .map(term => '"' + term.replace(/"/g, '""') + '"').join(" ");
+}
+
+/** The persisted FTS corpus includes GM material. Only managers may query it. */
+export function searchDocs(userId: number, query: string, campaignId?: number, mode: "gm" | "player" = "gm"): SearchHit[] {
+  if (mode === "player") return [];
+  const ids = listCampaigns(userId)
+    .filter(c => (campaignId === undefined || c.id === campaignId) && (c.role === "owner" || c.role === "gm"))
+    .map(c => c.id);
   if (!ids.length) return [];
-  const table = query.trim() ? "search_index(?)" : "search_index";
-  const params: unknown[] = query.trim() ? [query.trim()] : [];
-  const roles = new Map(campaigns.map((campaign) => [campaign.id, campaign.role]));
-  const rows = db.prepare(`SELECT * FROM ${table} WHERE campaignId IN (${ids.map(() => "?").join(",")}) ORDER BY rank LIMIT 50`).all(...params, ...ids) as any[];
-  return rows.filter((row) => {
-    const role = roles.get(Number(row.campaignId));
-    const playerSafe = row.visibility === "players" && row.approvalStatus === "approved";
-    return mode === "player" || role === "player" ? playerSafe : true;
-  });
+  const terms = searchTerms(query);
+  const table = terms ? "search_index(?)" : "search_index";
+  // FTS5 rank depends on the entire corpus, including other campaigns.
+  return db.prepare(`SELECT id, campaignId, campaignName, slug, title, category, summary, tags, aliases, visibility, approvalStatus
+    FROM ${table} WHERE campaignId IN (${ids.map(() => "?").join(",")})
+    ORDER BY title, campaignId, slug LIMIT 50`).all(...(terms ? [terms] : []), ...ids) as SearchHit[];
 }
 
 // === Page share links ===

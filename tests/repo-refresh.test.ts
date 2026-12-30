@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { campaignIdFromPath, notifyRepoRefreshed, refreshRepository, subscribeToRepoRefresh } from "@/lib/repo-refresh";
 import { useRepoRefresh } from "@/app/components/use-repo-refresh";
+import { UiProvider } from "@/app/components/ui-preferences";
 import RepoRefreshButton from "@/app/components/repo-refresh-button";
 import CampaignClient from "@/app/campaigns/[id]/workspace-client";
 import SessionsClient from "@/app/campaigns/[id]/sessions/sessions-client";
@@ -13,6 +14,7 @@ import type { Campaign } from "@/lib/types";
 
 const navigation = vi.hoisted(() => ({ pathname: "/campaigns/91", refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => navigation.pathname,
   useRouter: () => ({ refresh: navigation.refresh })
 }));
@@ -137,10 +139,10 @@ describe("repository refresh", () => {
       if (url.includes("/pages")) return json({ pages: rebuilt ? [page("Session One"), page("Session Two")] : [page("Session One")] });
       return json({});
     }));
-    await act(async () => root.render(createElement("div", null,
+    await act(async () => root.render(createElement(UiProvider, { locale: "en", appearance: "system", children: createElement("div", null,
       createElement(CampaignClient, { campaign, categories: [{ id: "game", label: "Games" }] }),
       createElement(RepoRefreshButton)
-    )));
+    ) })));
     expect(container.textContent).toContain("Session One");
     expect(container.textContent).not.toContain("Session Two");
     const button = container.querySelector<HTMLButtonElement>(".repo-refresh-btn")!;

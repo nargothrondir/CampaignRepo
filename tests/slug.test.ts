@@ -24,6 +24,12 @@ describe("slugify fallback contract", () => {
     expect(sessionSlug("Session One")).toBe("Session-One");
   });
 
+  it("preserves Unicode, normalizes equivalent names and bounds filename bytes", () => {
+    expect(slugify("Граф Орлов")).toBe("Граф-Орлов");
+    expect(slugify("И\u0306")).toBe("Й");
+    expect(Buffer.byteLength(slugify("城".repeat(100)))).toBeLessThanOrEqual(210);
+  });
+
   it("still preserves case and strips quotes", () => {
     expect(slugify("Avery's Stone")).toBe("Averys-Stone");
     expect(slugify("The Lantern File!")).toBe("The-Lantern-File");

@@ -1,0 +1,200 @@
+@import "tailwindcss" source(none);
+@import "@skeletonlabs/skeleton";
+@import "@skeletonlabs/skeleton-svelte";
+@import "@skeletonlabs/skeleton/themes/cerberus";
+
+@source "./*.svelte";
+@source "./src";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Keep document appearance independent of Skeleton's named preset on #app.
+   Apply the same overrides to the document canvas and the preset scope. */
+:root, #app[data-theme="cerberus"] {
+  --color-primary-50: #effaf3;
+  --color-primary-100: #dfede4;
+  --color-primary-200: #a3e1c1;
+  --color-primary-300: #85cfab;
+  --color-primary-400: #58ad88;
+  --color-primary-500: #29805f;
+  --color-primary-600: #155d47;
+  --color-primary-700: #144936;
+  --color-primary-800: #163c30;
+  --color-primary-900: #27453b;
+  --color-primary-950: #10291f;
+  --color-surface-50: #fffef9;
+  --color-surface-100: #f5f2e9;
+  --color-surface-200: #d5dbd4;
+  --color-surface-300: #bdc8c0;
+  --color-surface-400: #aab6ad;
+  --color-surface-500: #77887d;
+  --color-surface-600: #59655e;
+  --color-surface-700: #424f47;
+  --color-surface-800: #29332e;
+  --color-surface-900: #1b221f;
+  --color-surface-950: #151b18;
+  --color-root-bg-light: var(--color-surface-100);
+  --color-root-bg-dark: var(--color-surface-950);
+  --typo-heading--font-family: var(--ui);
+  --typo-heading--font-weight: 650;
+  --ui: Inter, system-ui, sans-serif;
+  --doc-font: 400 var(--reading-size,1rem)/1.62 Literata, Georgia, serif;
+  --typo-anchor--color-light: var(--color-primary-600);
+  --typo-anchor--color-dark: var(--color-primary-200);
+
+  /* Existing article, editor and dialog styles consume these aliases. */
+  --paper: light-dark(var(--color-root-bg-light), var(--color-root-bg-dark));
+  --card: light-dark(var(--color-surface-50), var(--color-surface-900));
+  --ink: light-dark(var(--color-surface-950), var(--color-surface-50));
+  --muted: light-dark(var(--color-surface-600), var(--color-surface-300));
+  --line: light-dark(var(--color-surface-200), var(--color-surface-700));
+  --accent: light-dark(var(--typo-anchor--color-light), var(--typo-anchor--color-dark));
+  --wash: light-dark(var(--color-primary-100), var(--color-primary-900));
+}
+:root {color-scheme:light; font:100%/1.5 var(--ui); color:var(--ink); background:var(--paper)}
+:root[data-theme=dark] {color-scheme:dark}
+body {overflow-wrap:anywhere; color:inherit; font:inherit}
+
+/* Preserve native dialog layout and document semantics after Preflight. */
+dialog {margin:auto; padding:1rem}
+p, .prose :is(ul,ol,pre) {margin-block:1em}
+.prose :is(ul,ol) {list-style:revert; padding-inline-start:1.5rem}
+.prose :is(h4,h5,h6) {font-weight:bold; margin-block:1em}
+.prose hr {margin-block:1rem}
+a {color:var(--accent); text-decoration:underline; text-underline-offset:.22em}
+
+.masthead {
+  padding:0;
+  background:var(--card);
+  color:var(--ink);
+  border-bottom:1px solid var(--line);
+}
+.shell-bar, main {width:calc(100% - clamp(1.5rem,5vw,6rem)); margin-inline:auto}
+.shell-bar, nav, form, .tools, .trail {display:flex; align-items:center; gap:.6rem}
+.shell-bar, .tools {justify-content:space-between; flex-wrap:wrap; padding:.6rem 0}
+.shell-bar {padding-block:.3rem}
+.shell-bar nav {flex-wrap:wrap}
+.masthead .btn {color:inherit; background:transparent; border:1px solid transparent}
+.masthead .btn:hover {background:var(--wash); color:var(--accent); filter:none}
+.masthead :focus-visible {outline-color:var(--accent)}
+main {padding-bottom:4rem}
+button, input {min-height:44px}
+button {cursor:pointer; min-width:44px}
+button:where(:not(.btn)), input:where(:not(.input)) {
+  padding:.65rem .9rem; border:1px solid var(--line);
+  border-radius:var(--radius-base); background:var(--card); color:inherit; font:inherit;
+}
+label:has(> input[type=checkbox]) {display:flex; align-items:center; min-height:44px; cursor:pointer}
+input[type=checkbox] {appearance:auto; accent-color:var(--accent); flex:none; min-height:0; width:1.5rem; height:1.5rem; padding:0}
+input, form, .tools>*, .pin>*, .dossier>* {min-width:0}
+input {flex:1}
+form button:not([type=button]) {background:var(--accent); color:var(--paper); border:0; font-weight:600}
+button:hover, .cards a:hover {border-color:var(--accent)}
+:focus-visible {outline:3px solid var(--accent); outline-offset:3px}
+h1,h2,h3,h4,h5,h6,.brand,.tools strong {font-family:var(--typo-heading--font-family); font-weight:var(--typo-heading--font-weight); line-height:1.15; margin:0}
+.brand {display:inline-flex; align-items:center; gap:.5rem; min-height:44px; text-decoration:none; color:inherit; font-size:clamp(1rem,3vw,1.25rem)}
+.brand svg {color:var(--color-warning-300)}
+h1 {font-size:clamp(1.45rem,2.4vw,2rem); letter-spacing:-.02em; margin:.45em 0}
+h2 {font-size:1.3rem; margin:1em 0 .5em}
+h3 {font-size:1.1rem; margin:.2em 0}
+.tools strong {font-size:1.2rem}
+small {font-size:.72rem; text-transform:uppercase; letter-spacing:.11em; color:var(--muted); font-weight:650}
+html {scroll-padding-block-start:5rem}
+html:has(#wiki-editor) {scroll-padding-block-start:8rem}
+.trail {position:sticky; top:0; z-index:2; background:var(--paper); border-bottom:1px solid var(--line); margin-bottom:.5rem; flex-wrap:wrap; gap:.15rem}
+main:has(#wiki-editor) .trail {position:static}
+.trail :is(a,span) {display:flex; align-items:center; min-height:44px; padding:.35rem .8rem; border-bottom:3px solid transparent; text-decoration:none; color:inherit; font-size:.95rem}
+.trail a:hover {background:var(--card)}
+.trail [aria-current] {border-color:var(--accent); color:var(--accent); background:var(--wash); font-weight:650}
+@media(max-width:640px) {
+  .trail :is(a,span) {font-size:.875rem; padding-inline:.35rem}
+  html {scroll-padding-block-start:7rem}
+  html:has(#wiki-editor) {scroll-padding-block-start:11rem}
+}
+@media(max-height:420px) {
+  .trail {position:static}
+}
+.cards > * {min-width:0}
+.cards {display:grid; gap:.6rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.campaign,.pin,.entry,.results {
+  display:block; background:var(--card); border:1px solid var(--line);
+  border-radius:var(--radius-container); padding:.8rem; text-decoration:none; color:inherit;
+}
+.campaign {border-top:3px solid var(--accent); box-shadow:var(--shadow-sm)}
+.campaign h2 {color:var(--accent); margin-block:.6em}
+.pin {display:grid; align-items:start; gap:.75rem; grid-template-columns:2.75rem minmax(0,1fr)}
+.dossier .identity {display:grid;grid-template-columns:minmax(0,1fr) clamp(3rem,8vw,5rem);gap:1rem;margin-block:1rem;align-items:start}
+.portrait {display:grid; place-items:center; aspect-ratio:4/5; width:100%; background:var(--wash); color:var(--accent); border-radius:4px; overflow:hidden; font:2rem var(--typo-heading--font-family)}
+.portrait img {width:100%; height:100%; object-fit:cover}
+.dossier .portrait {font-size:2rem}
+.dossier .plain {max-width:var(--measure);margin-inline:auto}
+.tags {display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.35rem}
+.tags span:not(.badge) {background:var(--wash); border-radius:4px; font-size:.8rem; padding:.15rem .45rem}
+.badge {max-width:100%; white-space:normal; font-size:.825rem}
+.tags .badge {color:var(--accent); background:var(--wash)}
+.entry {border-left:4px solid var(--line)}
+.entry[data-color=blue] {border-left-color:#487caa}
+.entry[data-color=red] {border-left-color:#c74e5a}
+.entry[data-color=amber] {border-left-color:#cb9234}
+.entry[data-color=green] {border-left-color:#488462}
+.entry[data-color=violet] {border-left-color:#9362bf}
+.text {white-space:pre-wrap}
+footer {font-size:.85rem; margin-top:1.1rem; color:var(--muted)}
+.results h2 {margin-top:0}
+.results a {display:block; padding:.65rem 0; border-top:1px solid var(--line)}
+@media(max-width:640px){
+  form {width:100%}
+}
+
+.access {max-width:30rem;margin:5vh auto}
+.access form,.setup,.member {padding:1.25rem;border:1px solid var(--line);border-radius:var(--radius-container);background:var(--card)}
+.access form,label {display:grid;gap:.5rem;min-width:0}
+.access form {gap:1rem}
+.access p {margin:0}
+label {font-size:.9rem;font-weight:600}
+label input:not([type=checkbox]),select {font:400 1rem var(--ui);min-height:44px;width:100%;min-width:0;padding:.65rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-base)}
+.setup,.member {display:flex;gap:.9rem;flex-wrap:wrap;align-items:end;margin-bottom:.6rem}
+.setup label {flex:1 1 15rem}
+.member {align-items:center}
+.member>div {flex:1 1 12rem}
+.member footer {margin-top:.3rem}
+.manage {display:inline-block;padding:.8rem}
+[role=alert] {color:var(--accent);font-weight:600}
+button:disabled {opacity:.65;cursor:wait}
+@media(max-width:480px){
+  .shell-bar {width:calc(100% - 1.5rem); gap:.4rem; padding-block:.5rem}
+  .shell-bar nav {gap:.35rem}
+  .shell-bar .btn {padding-inline:.45rem}
+  .brand svg {width:1.25rem}
+  .brand {gap:.25rem}
+  .setup button {width:100%}
+}
+.member details {width:100%}
+.member summary {cursor:pointer;padding:.5rem 0}
+.member form {flex-wrap:wrap;align-items:end;margin-top:.5rem}
+.account-actions {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}
+
+/* Keep Kit's live region available to screen readers under the Rust CSP. */
+#svelte-announcer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+  width: 1px;
+  height: 1px;
+}
+
+:root {--measure:41rem}
+:root[data-scale="18"] {--reading-size:1.125rem;--measure:43.5rem}
+:root[data-scale="20"] {--reading-size:1.25rem;--measure:46rem}
+.edition-tip {background:var(--ink);color:var(--paper);padding:.4rem .6rem;border-radius:.375rem;max-width:18rem;font:500 .84rem/1.4 var(--ui)}
+.edition-split:has(> .divider) {display:grid;grid-template-columns:240px 10px 1fr;min-width:0}
+.divider {position:relative;cursor:col-resize;touch-action:none;min-height:44px}
+.divider::after {content:"";position:absolute;inset:0 4px;background:var(--line)}
+.divider:is(:hover,:focus-visible)::after {background:var(--accent)}
+.prose {font:var(--doc-font)}
+.prose :is(h1,h2,h3,h4,h5,h6) {font-family:var(--ui);font-weight:650;line-height:1.25;margin-block:1.25em .5em}
+.prose h2 {font-size:1.3em}
+.prose h3 {font-size:1.15em}

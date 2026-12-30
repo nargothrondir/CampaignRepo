@@ -1,4 +1,3 @@
-import matter from "gray-matter";
 import yaml from "yaml";
 import { marked } from "marked";
 import DOMPurify from "isomorphic-dompurify";
@@ -6,7 +5,6 @@ import type { ApprovalStatus, Category, SwordChronicleAbility, SwordChronicleShe
 import { defaultFrontmatter } from "@/lib/templates";
 
 const wikiLinkPattern = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
-const gmBlockPattern = /:::gm[\s\S]*?:::/g;
 
 export function parseWikiLinks(content: string): WikiLink[] {
   const links: WikiLink[] = [];
@@ -18,12 +16,28 @@ export function parseWikiLinks(content: string): WikiLink[] {
 }
 
 export function stripGmBlocks(content: string, visibleGroups?: Set<string>) {
-  let out = content.replace(gmBlockPattern, "");
-  out = out.replace(secretBlockPattern, (_match, group, inner) => {
-    if (visibleGroups?.has(group)) return inner;
-    return "";
-  });
-  return out;
+  // Track nesting so an inner block cannot end an outer secret. Unclosed blocks
+  // never disclose their tail, even if a group marker is malformed.
+  const markers = /:::(gm|secret(?:[ \t]+group="([^"\r\n]+)")?|gallery|include)?/gi;
+  const stack: { allowed: boolean; body: string[] }[] = [{ allowed: true, body: [] }];
+  let start = 0;
+  for (const match of content.matchAll(markers)) {
+    const current = stack[stack.length - 1];
+    if (current.allowed) current.body.push(content.slice(start, match.index));
+    start = match.index + match[0].length;
+    const kind = match[1]?.toLowerCase();
+    if (kind?.startsWith("secret") || kind === "gm" || (kind && stack.length > 1)) {
+      const allowed = current.allowed && Boolean(match[2] && visibleGroups?.has(match[2]));
+      stack.push({ allowed, body: [] });
+    } else if (!kind && stack.length > 1) {
+      stack.pop();
+      if (current.allowed) stack[stack.length - 1].body.push(current.body.join(""));
+    } else if (current.allowed) {
+      current.body.push(match[0]);
+    }
+  }
+  if (stack.length === 1) stack[0].body.push(content.slice(start));
+  return stack[0].body.join("");
 }
 
 export function normalizeFrontmatter(raw: Record<string, unknown>, fallbackName: string): WikiPageFrontmatter {
@@ -50,11 +64,26 @@ export function normalizeFrontmatter(raw: Record<string, unknown>, fallbackName:
   };
 }
 
-export function parsePage(slug: string, raw: string, sha?: string): WikiPage {
-  const parsed = matter(raw);
+export function parsePage(slug: string, raw: string, sha?: string, requireApproval = false): WikiPage {
+  // Only the campaign YAML format is supported. Never dispatch untrusted
+  // frontmatter to an executable language or a global parse cache.
+  const source = raw.replace(/^\uFEFF/, "");
+  const opening = /^---(?:ya?ml)?[ \t]*\r?\n/i.exec(source);
+  let data: Record<string, unknown> = {};
+  let body = source;
+  if (opening) {
+    const rest = source.slice(opening[0].length);
+    const close = /^---[ \t]*\r?$/m.exec(rest);
+    if (!close) throw new Error("Unterminated page frontmatter");
+    const fields = yaml.parse(rest.slice(0, close.index), { maxAliasCount: 0 });
+    if (fields != null && (typeof fields !== "object" || Array.isArray(fields))) throw new Error("Invalid page frontmatter");
+    data = fields ?? {};
+    body = rest.slice(close.index + close[0].length);
+  }
   const fallbackName = slug.replace(/-/g, " ");
-  const frontmatter = normalizeFrontmatter(parsed.data, fallbackName);
-  const content = parsed.content.trimStart();
+  const frontmatter = normalizeFrontmatter(data, fallbackName);
+  if (requireApproval && data.approvalStatus !== "approved") frontmatter.approvalStatus = "unapproved";
+  const content = body.trimStart();
   return {
     slug,
     sha,

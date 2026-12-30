@@ -1,3 +1,5 @@
+import FocusSurface from "@/app/components/focus-surface";
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +21,15 @@ export default async function BoardsPage({ params }: { params: Promise<{ id: str
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Boards</h1>
-          <p className="muted">Freeform canvas for conspiracy boards, plot flows, and campaign brainstorming.</p>
+          <h1><UiText en="Boards" ru="Доски" /></h1>
+          <p className="muted"><UiText en="Freeform canvas for conspiracy boards, plot flows, and campaign brainstorming." ru="Связывайте улики, наброски сюжетов и идеи на общем холсте." /></p>
         </div>
       </header>
-      <BoardsClient campaignId={campaign.id} />
-    </main>
+      <FocusSurface><BoardsClient campaignId={campaign.id} /></FocusSurface>
+    </CampaignFrame>
   );
 }

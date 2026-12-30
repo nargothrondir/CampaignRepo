@@ -6,11 +6,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(_: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  await requireUser();
   const invite = getCampaignInvite(token);
   if (!invite || invite.revokedAt || invite.acceptedAt) {
     return NextResponse.json({ error: "Invite is no longer active." }, { status: 404 });
   }
-  return NextResponse.json({ invite });
+  return NextResponse.json({ invite: {campaignName:invite.campaignName,role:invite.role} });
 }
 
 export async function POST(_: Request, { params }: { params: Promise<{ token: string }> }) {

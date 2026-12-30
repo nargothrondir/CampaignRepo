@@ -1,8 +1,8 @@
-﻿import crypto from "node:crypto";
+﻿
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { hashPassword, requireUser } from "@/lib/auth";
-import { addCampaignMember, createManualUser, getCampaign, listCampaignMembers, removeCampaignMember, setMemberGroups, transferCampaignOwnership, updateCampaignMember } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { addCampaignMember, getCampaign, listCampaignMembers, removeCampaignMember, setMemberGroups, transferCampaignOwnership, updateCampaignMember } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +26,6 @@ const deleteSchema = z.object({
   userId: z.number()
 });
 
-function temporaryPassword() {
-  return `cr-${crypto.randomBytes(9).toString("base64url")}`;
-}
-
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
@@ -50,14 +46,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (campaign.role !== "owner" && campaign.role !== "gm") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const input = addSchema.parse(await req.json());
   try {
-    let temporaryPasswordValue: string | undefined;
-    if (input.createAccount) {
-      if (!input.name) throw new Error("Name is required to create an account.");
-      temporaryPasswordValue = temporaryPassword();
-      createManualUser(input.email, input.name, await hashPassword(temporaryPasswordValue));
-    }
+    if (input.createAccount) return NextResponse.json({error:"Operator admission required"}, {status:403});
     addCampaignMember(user.id, campaign.id, input.email, input.role);
-    return NextResponse.json({ ok: true, members: listCampaignMembers(user.id, campaign.id), temporaryPassword: temporaryPasswordValue });
+    return NextResponse.json({ ok: true, members: listCampaignMembers(user.id, campaign.id) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not add member." }, { status: 400 });
   }
@@ -69,14 +60,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const campaign = getCampaign(user.id, Number(id));
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const input = updateSchema.parse(await req.json());
+  if (input.role && input.groups) return NextResponse.json({error:"Update groups separately."}, {status:400});
   try {
     if (input.groups !== undefined) {
       setMemberGroups(user.id, campaign.id, input.userId, input.groups);
     }
     if (input.role !== undefined) {
       if (input.role === "owner") {
-        if (!user.isAdmin && campaign.role !== "owner") {
-          return NextResponse.json({ error: "Only the current owner or a global admin can transfer ownership." }, { status: 403 });
+        if (getCampaign(user.id, campaign.id)?.role !== "owner") {
+          return NextResponse.json({ error: "Only the current owner can transfer ownership." }, { status: 403 });
         }
         transferCampaignOwnership(campaign.id, input.userId);
       } else {

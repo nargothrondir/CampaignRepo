@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, requireUser } from "@/lib/auth";
-import { createManualUser, listAllCampaignsForAdmin, listUsers, resetUserPassword, setUserAdmin, setUserCampaignMembership, setUserDisabled, updateUserIdentity } from "@/lib/db";
+import { createManualUser, listUsers, resetUserPassword, setUserAdmin, setUserDisabled, updateUserIdentity } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +41,10 @@ const createSchema = z.object({
   isAdmin: z.boolean().optional()
 });
 
+function accounts() {
+  return listUsers().map(({id,name,email,isAdmin,disabled,createdAt,mustChangePassword}) => ({id,name,email,isAdmin,disabled,createdAt,mustChangePassword}));
+}
+
 function temporaryPassword() {
   return `cr-${crypto.randomBytes(9).toString("base64url")}`;
 }
@@ -48,7 +52,7 @@ function temporaryPassword() {
 export async function GET() {
   const user = await requireUser();
   if (!user.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin() });
+  return NextResponse.json({ users: accounts() });
 }
 
 export async function POST(req: Request) {
@@ -59,7 +63,7 @@ export async function POST(req: Request) {
 
   try {
     createManualUser(input.email, input.name, await hashPassword(password), Boolean(input.isAdmin));
-    return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin(), temporaryPassword: password });
+    return NextResponse.json({ users: accounts(), temporaryPassword: password });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "User creation failed." }, { status: 400 });
   }
@@ -74,26 +78,25 @@ export async function PATCH(req: Request) {
     if (input.action === "reset-password") {
       const password = temporaryPassword();
       resetUserPassword(input.userId, await hashPassword(password));
-      return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin(), temporaryPassword: password });
+      return NextResponse.json({ users: accounts(), temporaryPassword: password });
     }
 
     if (input.action === "set-disabled") {
       setUserDisabled(user.id, input.userId, input.disabled);
-      return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin() });
+      return NextResponse.json({ users: accounts() });
     }
 
     if (input.action === "update-identity") {
       updateUserIdentity(input.userId, input.email, input.name);
-      return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin() });
+      return NextResponse.json({ users: accounts() });
     }
 
     if (input.action === "set-campaign-membership") {
-      setUserCampaignMembership(input.userId, input.campaignId, input.role);
-      return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin() });
+      return NextResponse.json({error:"Manage membership within a campaign."}, {status:403});
     }
 
     setUserAdmin(user.id, input.userId, input.isAdmin);
-    return NextResponse.json({ users: listUsers(), campaigns: listAllCampaignsForAdmin() });
+    return NextResponse.json({ users: accounts() });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "User update failed." }, { status: 400 });
   }

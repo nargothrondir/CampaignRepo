@@ -3,21 +3,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { User } from "@/lib/types";
 
-type AdminUser = User & {
-  campaignCount: number;
-  campaigns: Array<{ id: number; name: string; owner: string; repo: string; role: string }>;
-};
-
-type AdminCampaign = {
-  id: number;
-  name: string;
-  owner: string;
-  repo: string;
-};
+type AdminUser = User;
 
 export default function AdminUsersClient({ currentUserId }: { currentUserId: number }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [campaigns, setCampaigns] = useState<AdminCampaign[]>([]);
   const [message, setMessage] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
@@ -29,7 +18,6 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
     const data = await res.json();
     if (res.ok) {
       setUsers(data.users || []);
-      setCampaigns(data.campaigns || []);
     }
     else setMessage(data.error || "Could not load users.");
   }
@@ -44,7 +32,6 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
     const data = await res.json();
     if (res.ok) {
       setUsers(data.users || []);
-      setCampaigns(data.campaigns || []);
       if (data.temporaryPassword) {
         setTemporaryPassword(data.temporaryPassword);
         setMessage("Temporary password created. Copy it now.");
@@ -69,7 +56,6 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
     const data = await res.json();
     if (res.ok) {
       setUsers(data.users || []);
-      setCampaigns(data.campaigns || []);
       setTemporaryPassword(data.temporaryPassword || "");
       setCreateDraft({ name: "", email: "", isAdmin: false });
       setMessage("Account created. Copy the temporary password now.");
@@ -93,19 +79,6 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
       email: identityDraft.email
     });
     if (saved) setEditingUserId(null);
-  }
-
-  function userCampaignRole(user: AdminUser, campaignId: number) {
-    return user.campaigns.find((campaign) => campaign.id === campaignId)?.role || "";
-  }
-
-  async function setCampaignMembership(userId: number, campaignId: number, role: "gm" | "player" | null) {
-    await updateUser({
-      action: "set-campaign-membership",
-      userId,
-      campaignId,
-      role
-    });
   }
 
   async function copyTemporaryPassword() {
@@ -156,7 +129,7 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
         <div className="section-heading">
           <div>
             <h2>User accounts</h2>
-            <p className="muted">Edit login emails, reset passwords, disable accounts, assign global admin access, and see campaign memberships.</p>
+            <p className="muted">Edit login emails, reset passwords, disable accounts and assign global admin access.</p>
           </div>
         </div>
 
@@ -193,47 +166,11 @@ export default function AdminUsersClient({ currentUserId }: { currentUserId: num
                         />
                       </label>
                     </div>
-                    <div className="campaign-editor">
-                      <span>Campaign access</span>
-                      {campaigns.map((campaign) => {
-                        const role = userCampaignRole(user, campaign.id);
-                        const isOwner = role === "owner";
-                        return (
-                          <div key={campaign.id} className="campaign-editor-row">
-                            <label className="checkbox-row">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(role)}
-                                disabled={isOwner}
-                                onChange={(event) => setCampaignMembership(user.id, campaign.id, event.target.checked ? "player" : null)}
-                              />
-                              <span>{campaign.name}</span>
-                            </label>
-                            <select
-                              value={role === "gm" ? "gm" : "player"}
-                              disabled={!role || isOwner}
-                              onChange={(event) => setCampaignMembership(user.id, campaign.id, event.target.value as "gm" | "player")}
-                            >
-                              <option value="player">Player</option>
-                              <option value="gm">GM</option>
-                            </select>
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
                 ) : (
                   <>
                     <strong>{user.name}</strong>
                     <span>{user.email}</span>
-                    <small>{user.campaignCount} campaign{user.campaignCount === 1 ? "" : "s"} - joined {user.createdAt}</small>
-                    <div className="campaign-memberships">
-                      {user.campaigns.length ? user.campaigns.map((campaign) => (
-                        <a key={campaign.id} href={`/campaigns/${campaign.id}/admin`}>
-                          {campaign.name} <span>{campaign.role}</span>
-                        </a>
-                      )) : <span>No campaigns yet</span>}
-                    </div>
                   </>
                 )}
               </div>

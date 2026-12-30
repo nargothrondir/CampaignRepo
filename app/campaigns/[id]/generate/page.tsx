@@ -1,3 +1,4 @@
+import { CampaignFrame, UiText } from "@/app/components/app-bar";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -19,15 +20,15 @@ export default async function GeneratePage({ params }: { params: Promise<{ id: s
   const themeVars = themeToCssVars(theme) as CSSProperties;
 
   return (
-    <main className="app-shell" data-theme={theme.preset || undefined} style={themeVars}>
+    <CampaignFrame id={campaign.id} name={campaign.name} role={campaign.role} preset={theme.preset} themeVars={themeVars}>
       <header className="topbar">
         <div>
           <Link href={`/campaigns/${campaign.id}`} className="quiet-link">{campaign.name}</Link>
-          <h1>Generators</h1>
-          <p className="muted">Random-table generators with optional AI expansion. Generated pages are created as unapproved drafts.</p>
+          <h1><UiText en="Generators" ru="Генераторы" /></h1>
+          <p className="muted"><UiText en="Generated pages are created as unapproved drafts." ru="Созданные страницы сохраняются как черновики и требуют проверки." /></p>
         </div>
       </header>
       <GenerateClient campaign={campaign} />
-    </main>
+    </CampaignFrame>
   );
 }

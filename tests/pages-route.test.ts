@@ -203,7 +203,8 @@ describe("page creation", () => {
   });
 
   it("creates a page when the generated slug is unused", async () => {
-    mocks.getTextFile.mockRejectedValueOnce(new mocks.GitHubError("Not Found", 404));
+    mocks.getTextFile.mockRejectedValueOnce(new mocks.GitHubError("Not Found", 404))
+      .mockRejectedValueOnce(new mocks.GitHubError("No manifest", 404));
     mocks.commitFiles.mockResolvedValueOnce({ commit: "commit", files: 2 });
 
     const response = await createPage("New Contact");
@@ -212,7 +213,7 @@ describe("page creation", () => {
     await expect(response.json()).resolves.toEqual({ slug: "New-Contact" });
     expect(mocks.commitFiles).toHaveBeenCalledWith(
       expect.arrayContaining([
-        expect.objectContaining({ path: "wiki/pages/New-Contact.md", content: expect.any(String) }),
+        expect.objectContaining({ path: "wiki/pages/New-Contact.md", expectedSha: null, content: expect.any(String) }),
         expect.objectContaining({ path: ".campaignrepo/index.json", content: expect.any(String) })
       ]),
       "CampaignRepo: create New Contact"
@@ -233,7 +234,8 @@ describe("page creation", () => {
   });
 
   it("translates a concurrent GitHub create collision into the same conflict", async () => {
-    mocks.getTextFile.mockRejectedValueOnce(new mocks.GitHubError("Not Found", 404));
+    mocks.getTextFile.mockRejectedValueOnce(new mocks.GitHubError("Not Found", 404))
+      .mockRejectedValueOnce(new mocks.GitHubError("No manifest", 404));
     mocks.commitFiles.mockRejectedValueOnce(new mocks.GitHubError("Invalid request. 'sha' wasn't supplied.", 422));
 
     const response = await createPage("Racing Contact");

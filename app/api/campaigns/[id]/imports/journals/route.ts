@@ -11,7 +11,7 @@ import { scheduleSearchIndexRebuild } from "@/lib/search";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  json: z.union([z.record(z.any()), z.array(z.any())]),
+  json: z.union([z.record(z.string(), z.any()), z.array(z.any())]),
   visibility: z.enum(["gm", "players"]).default("gm"),
   approvalStatus: z.enum(["approved", "unapproved", "rejected"]).default("unapproved"),
   category: z.string().default("lore")
