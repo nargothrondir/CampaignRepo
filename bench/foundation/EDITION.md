@@ -1,6 +1,16 @@
 # Edition on the existing M5.2 screens
 
-E0 references the synthetic workspace on 5079f0f (Kit run 52170565976). Its web tree matches 6bca18c (Foundation run 52169283699). The approved design reference is bench/ux-patterns at 1a7c822, Foundation experiment run 52469924815. Use the same synthetic Rust image pinned in foundation.yml. Compare matched viewport, locale, theme and actor only. No shared writer or real volume.
+## Approved implementation reference
+
+Reuse the [workspace sources](https://github.com/nargothrondir/CampaignRepo/tree/1a7c822cb9fb263e0bbad2e2ffa1a5c332826cac/bench/patterns/workspace) from `bench/ux-patterns` at `1a7c822cb9fb263e0bbad2e2ffa1a5c332826cac` ([experiment](https://github.com/nargothrondir/CampaignRepo/actions/runs/52469924815)). Keep this reference independent of the candidate. Changing the approved reference requires owner acceptance.
+
+Preserve the layout, controls, Inter headings, Literata body text, system-default appearance, adjustable panes and audience-specific views. Replace synthetic state with authorized application data. Compare identical fixtures, roles, viewports, locales, themes and interaction states. Review visual fidelity separately from functional behavior.
+
+Use [UI Foundation](../../.github/workflows/foundation.yml) to reproduce the [paired comparison](pair.mjs) and [Rust rehearsal](check.mjs). The [run for `2c78736`](https://github.com/nargothrondir/CampaignRepo/actions/runs/52571227005) records verification, not owner acceptance.
+
+## Rollout and safeguards
+
+E0 references the synthetic workspace on 5079f0f (Kit run 52170565976). Its web tree matches 6bca18c (Foundation run 52169283699). Use the synthetic Rust image pinned in the workflow. No shared writer or real volume.
 
 The Edition palette and Inter headings supersede the original visual choices of ADR 0003. Skeleton remains the token and component foundation. E1 bundles Latin and Cyrillic Inter and Literata from locked packages in a local chunk since Rust only serves script and stylesheet assets. The build includes their notices. Only appearance, language, text size and bounded pane widths belong in browser preferences.
 

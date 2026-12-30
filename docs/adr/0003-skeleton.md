@@ -1,6 +1,6 @@
 # ADR 0003 — Skeleton as the primary SvelteKit design system
 
-Accepted by the owner. This decision covers the static client during the migration.
+Accepted by the owner. Skeleton remains the component stack for the static client. The approved [Edition workspace](../../bench/foundation/EDITION.md) supersedes the original palette and typography below.
 
 ## Context
 
@@ -10,7 +10,7 @@ CampaignRepo needs consistent controls, readable dossiers and usable mobile navi
 
 Prioritize a maintained set of components and theme conventions for future screens. Adopt [Skeleton](https://www.skeleton.dev/docs/svelte/get-started/installation/sveltekit) with its Svelte package and Tailwind Vite plugin. Build static assets only. Rust remains the only application server and controls all data projection, permissions and writes.
 
-Use Skeleton AppBar, cards, badges, form styles, presets and [theme tokens](https://www.skeleton.dev/docs/svelte/design/themes). Carry forward paper surfaces, burgundy emphasis, the archive mark and serif headings from the native trial. Preserve the existing light/dark preference and RU/EN contracts independently of the Skeleton theme name. Reuse native semantics and Kit navigation. Keep working specialized controls while their screens await migration. Do not build a parallel primitive library. For a demonstrated gap, evaluate Bits UI or a specialist package against the same CSP, accessibility, maintenance and license requirements.
+Use Skeleton AppBar, cards, badges, form styles, presets and [theme tokens](https://www.skeleton.dev/docs/svelte/design/themes). The original native trial contributed paper surfaces, burgundy emphasis, the archive mark and serif headings. Preserve the existing light/dark preference and RU/EN contracts independently of the Skeleton theme name. Reuse native semantics and Kit navigation. Keep working specialized controls while their screens await migration. Do not build a parallel primitive library. For a demonstrated gap, evaluate Bits UI or a specialist package against the same CSP, accessibility, maintenance and license requirements.
 
 ## Consequences and checks
 
