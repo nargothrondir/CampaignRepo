@@ -1,7 +1,7 @@
 // A fresh local demonstration only. No database, directory or target URL arguments.
 import assert from "node:assert/strict";
 import {spawn,execFileSync} from "node:child_process";
-import {randomBytes,randomUUID} from "node:crypto";
+import {createHash,randomBytes,randomUUID} from "node:crypto";
 import {once} from "node:events";
 import {mkdirSync,mkdtempSync,writeFileSync,cpSync} from "node:fs";
 import {registerHooks} from "node:module";
@@ -64,8 +64,9 @@ try{
     "## Зацепки\n\n- На двери свежий мел.\n- На перилах клочок красной ткани.\n\nПоследней здесь была [[Ирина Волкова]].\n\n:::gm\nЗа складом находится второй вход.\n:::");
   await page("wolf","Ирина Волкова","character","Хронистка. Ищет пропавшего брата.",
     "В полночь у воды погасли фонари. **Кто-то ждал на причале.**\n\nСм. [[Северная пристань]].");
+  const cover="wiki/media/u08.png";
   await page("albrecht","Альбрехт","npc","Посредник, который скрывает своё имя.",
-    "Ищет старый реестр. Знает, куда пропал брат Ирины.",{playerName:"Сущность во Тьме",playerDescription:"В темноте прозвучал голос. Он предложил сделку.",hidePortraitFromPlayers:true});
+    "Ищет старый реестр. Знает, куда пропал брат Ирины.",{...(exportSeed?{cover}:{}),playerName:"Сущность во Тьме",playerDescription:"В темноте прозвучал голос. Он предложил сделку.",hidePortraitFromPlayers:true});
   await page("ledger","Реестр долгов","item","Книга с вырванными страницами.",
     "На полях указан адрес [[Северная пристань]].\n\n## Следующая встреча\n\nСпросить о владельце книги.");
   await page("council","Совет хранителей","organization","Только для мастера.",
@@ -81,6 +82,11 @@ try{
     try{
       source.exec("PRAGMA secure_delete=ON; DELETE FROM sessions; UPDATE users SET passwordHash='!'");
       const row=source.prepare("SELECT repo FROM campaigns").get();
+      // Install the same synthetic pixel used by M4 only in the stopped Preview seed.
+      const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+      const publishedSha=createHash("sha1").update(png).digest("hex");
+      writeFileSync(join(root,row.repo,cover),png,{flag:"wx"});
+      writeFileSync(join(root,row.repo,"wiki/media/media.json"),JSON.stringify({[cover]:{playerVisible:true,publishedSha}}));
       assert.equal(source.prepare("UPDATE campaigns SET localPath=?").run("/tmp/campaignrepo-m5-preview/campaigns/"+row.repo).changes,1);
       assert.equal(source.prepare("SELECT count(*) AS n FROM write_operations WHERE state!='applied'").get().n,0);
       source.prepare("VACUUM INTO ?").run(join(seed,"clone.sqlite"));
