@@ -108,3 +108,27 @@ socat TCP4-LISTEN:3703,bind=127.0.0.4,fork,reuseaddr,range=127.0.0.0/8 "EXEC:doc
 ```
 
 Open http://127.0.0.4:3703/login. Stop the relay with Ctrl+C. A container stop or restart discards every edit on tmpfs. Restarting generates new credentials. Do not mount existing volumes or expose the relay. This reset tests isolation, not crash recovery. Separate [rollback exercises](m5/knowledge.md) cover the latest durable test copy.
+
+### Optional Android access over NetBird
+
+For a **separate disposable Preview only**, use a verified local Preview image from the matching Kit run or an approved digest. Keep the existing Preview and its port untouched. Choose an unused TCP port already restricted to the test phone by the overlay policy and host firewall. Verify both peer IPs in NetBird and confirm traffic can arrive only through that interface. Stop if these conditions are unavailable. Shared address space alone does not authenticate a peer.
+
+Set `M5_PREVIEW_ORIGIN` to one canonical `http://IPv4:port` using the server's [shared IPv4 address](https://www.rfc-editor.org/rfc/rfc6598.html) in `100.64.0.0/10` and port 1024–65535. Omit the trailing slash. The setting replaces the accepted browser origin. The listener stays on container loopback. Invalid values abort startup. Without it, the existing loopback instructions apply. Never rewrite Host or Origin or inject forwarding headers.
+
+Example on the server, with illustrative peer addresses. Use a dedicated browser profile and a trusted server with no unrelated web services on that address. Cookies can cross ports. HTTP here relies on the private tunnel and must never carry production credentials or data.
+
+```sh
+server_ip=100.64.0.1
+phone_ip=100.64.0.2
+port=13704
+origin="http://$server_ip:$port"
+id=$(docker run -d --pull never --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m \
+  -e M5_PREVIEW_ORIGIN="$origin" "${PREVIEW_IMAGE:?Set the verified local Preview image ID}")
+# Once ready, read credentials only in a private terminal.
+docker exec "$id" /app/preview credentials
+socat "TCP4-LISTEN:$port,bind=$server_ip,fork,reuseaddr,range=$phone_ip/32" "EXEC:docker exec -i $id /app/preview connect"
+```
+
+Open `http://100.64.0.1:13704/login` with the chosen server address and port directly in the phone browser. No phone relay is needed. Stop the server relay with Ctrl+C and stop only the disposable test container. Clear its browser site data. Recreate without the variable to return to loopback.
