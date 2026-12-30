@@ -21,12 +21,15 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
+      # Internal migration PRs verify the actual branch tip. Keep other PRs on the merge ref.
+      CANDIDATE_SHA: ${{ github.repository == 'nargothrondir/CampaignRepo' && github.event_name == 'pull_request' && github.base_ref == 'migration/kit-static' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ env.CANDIDATE_SHA }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -60,7 +63,52 @@ jobs:
           RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target "$(rustc -vV | sed -n 's/^host: //p')" --bin campaignrepo-reader
       - name: Verify the local image without publishing
         id: reader
-        run: scripts/kit-container.sh --preview
+        run: GITHUB_SHA="$CANDIDATE_SHA" scripts/kit-container.sh --preview
+      - name: Select Foundation for migration pushes and same-repository PRs
+        id: foundation
+        if: >-
+          matrix.arch == 'amd64' && github.repository == 'nargothrondir/CampaignRepo' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/migration/kit-static') ||
+           (github.event_name == 'pull_request' && github.base_ref == 'migration/kit-static' &&
+            github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE" ]]; then
+            git diff --quiet "$BASE...HEAD" -- m3 bench/foundation bench/ui/package.json scripts 'package*.json' .github/workflows/{foundation,kit-static}.yml ':(exclude)*.md' && exit 0
+            test "$?" = 1
+          fi
+          echo 'run=true' >> "$GITHUB_OUTPUT"
+      - name: Compare real Preview in a network namespace
+        if: steps.foundation.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="campaignrepo-preview:$CANDIDATE_SHA"
+          test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")" = "$(git rev-parse HEAD)"
+          npm install --prefix bench/ui --ignore-scripts --no-audit
+          npx --no-install playwright install --with-deps chromium
+          id=$(docker run --pull=never -d --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m "$IMAGE")
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$id" /app/preview credentials >/dev/null 2>&1; then break; fi
+            sleep .3
+          done
+          pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+          docker exec "$id" /app/preview credentials | sudo nsenter -t "$pid" -n runuser -u "$(id -un)" -- env PATH="$PATH" node bench/foundation/check.mjs
+      - name: Inspect Edition components with official Svelte MCP CLI
+        if: steps.foundation.outputs.run == 'true'
+        run: |
+          cd m3/web
+          for file in *.svelte src/routes/+layout.svelte; do
+            npm_config_ignore_scripts=true npx --yes @sveltejs/mcp@0.1.31 svelte-autofixer "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.foundation.outputs.run == 'true'
+        with:
+          name: foundation-preview
+          retention-days: 7
+          path: bench/foundation/*.png
       - name: Build both isolated comparison servers
         run: |
           npx --no-install playwright install --with-deps chromium
@@ -96,7 +144,7 @@ jobs:
           CHECKS
       - name: Scan and archive the verified synthetic writer
         run: |
-          image="campaignrepo-preview:$GITHUB_SHA"
+          image="campaignrepo-preview:$CANDIDATE_SHA"
           test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = "linux/${{ matrix.arch }}"
           cd "$RUNNER_TEMP"
           archive=preview-linux-${{ matrix.arch }}.tar
@@ -108,7 +156,7 @@ jobs:
           sha256sum "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-linux-${{ matrix.arch }}-${{ github.sha }}
+          name: preview-linux-${{ matrix.arch }}-${{ env.CANDIDATE_SHA }}
           path: |
             ${{ runner.temp }}/preview-linux-${{ matrix.arch }}.tar
             ${{ runner.temp }}/preview-linux-${{ matrix.arch }}.tar.sha256
@@ -118,8 +166,8 @@ jobs:
         env:
           READER_ID: ${{ steps.reader.outputs.image }}
         run: |
-          docker tag "$READER_ID" "campaignrepo-reader:$GITHUB_SHA"
-          docker image save "campaignrepo-reader:$GITHUB_SHA" -o "$RUNNER_TEMP/image.tar"
+          docker tag "$READER_ID" "campaignrepo-reader:$CANDIDATE_SHA"
+          docker image save "campaignrepo-reader:$CANDIDATE_SHA" -o "$RUNNER_TEMP/image.tar"
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt=no-new-privileges \
             -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
@@ -127,12 +175,12 @@ jobs:
       - name: Archive tested reader image
         run: |
           cd "$RUNNER_TEMP"
-          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "campaignrepo-reader:$GITHUB_SHA")" = "linux/${{ matrix.arch }}"
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "campaignrepo-reader:$CANDIDATE_SHA")" = "linux/${{ matrix.arch }}"
           mv image.tar reader-linux-${{ matrix.arch }}.tar
           sha256sum reader-linux-${{ matrix.arch }}.tar > reader-linux-${{ matrix.arch }}.tar.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reader-linux-${{ matrix.arch }}-${{ github.sha }}
+          name: reader-linux-${{ matrix.arch }}-${{ env.CANDIDATE_SHA }}
           path: |
             ${{ runner.temp }}/reader-linux-${{ matrix.arch }}.tar
             ${{ runner.temp }}/reader-linux-${{ matrix.arch }}.tar.sha256

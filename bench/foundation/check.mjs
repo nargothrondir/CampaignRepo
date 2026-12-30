@@ -1,4 +1,4 @@
-// Only for the pinned synthetic Rust Preview inside its private network namespace.
+// Only for the candidate synthetic Rust Preview inside its private network namespace.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';

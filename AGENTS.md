@@ -6,7 +6,7 @@ Build for small self-hosted instances first. Prioritize data integrity, privacy,
 
 - Check the target worktree's branch, remotes, changes and applicable instructions first. For nontrivial work locate relevant code, prior experiments, approved artifacts and decisions. Use [Graphify](#graphify) where required.
 - Research may challenge assumptions and compare alternatives. During implementation preserve the agreed scope, behavior and presentation. Reopen settled decisions only for changed requirements or new evidence.
-- Reuse suitable implementations. Treat an approved working prototype as both reference and source. Adapt its integration to authorized data and existing contracts. Before rewriting, identify the concrete constraint, affected scope and cost of adaptation. Get owner approval before materially changing the agreed result.
+- Reuse suitable implementations. Treat an approved working prototype as both reference and source. Adapt its integration to authorized data and existing contracts. Before rewriting, identify the concrete constraint, affected scope and cost of adaptation. Get owner approval before materially changing the agreed result or substantially rewriting suitable approved source, even if the promised result is unchanged.
 - Record approved paths, revisions, exceptions and acceptance evidence in the relevant existing project document.
 
 ## Architecture and UI
