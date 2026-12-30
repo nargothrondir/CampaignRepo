@@ -446,6 +446,7 @@
     {@render account()}
   {/if}
 </div>
+<span role="status" class="sr-only" data-loading-status>{status === 'loading' || !active ? t('Loading…','Загрузка…') : ''}</span>
 <main aria-busy={status === 'loading' || !active} class={{'edition-main':edition}}>
   {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
   {#if !edition && (id || screen === 'dashboard' || status === 'accounts')}
@@ -476,7 +477,7 @@
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button class="btn preset-outlined" onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading' || !active}
-    <div role="status" class="flex justify-center py-8" aria-label={t('Loading…','Загрузка…')}>
+    <div data-loading class="flex justify-center py-8">
       <LoaderCircle aria-hidden="true" class="motion-safe:animate-spin" size={24}/>
     </div>
   {:else if status === 'portal' && Wiki && campaign && wiki}

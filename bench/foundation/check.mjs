@@ -134,8 +134,8 @@ async function exercise(role, touch, lang, mode) {
     await page.emulateMedia({reducedMotion:'reduce'});
     try {
       await activate(pin);
-      const status=page.locator('main[aria-busy="true"] [role="status"]');
-      await expect(status).toHaveAccessibleName(lang==='ru'?'Загрузка…':'Loading…');
+      const status=page.locator('main[aria-busy="true"] [data-loading]');
+      await expect(page.locator('[data-loading-status][role="status"]')).toHaveText(lang==='ru'?'Загрузка…':'Loading…');
       await expect(status).toHaveText('');
       await expect(status.locator('svg')).toBeVisible();
       await expect(status.locator('svg')).toHaveCSS('animation-name','none');

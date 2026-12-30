@@ -8,10 +8,9 @@
 </script>
 <Tooltip openDelay={250} closeDelay={70}>
  {#if href}
-   {@const path=href}
    <Tooltip.Trigger {...rest} aria-label={label}>
      {#snippet element(attributes)}
-       <a {...attributes as Record<string,unknown>} href={resolve(path)}>{@render children()}</a>
+       <a {...attributes as Record<string,unknown>} href={resolve(href as DossierPath)}>{@render children()}</a>
      {/snippet}
    </Tooltip.Trigger>
  {:else}

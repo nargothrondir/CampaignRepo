@@ -693,6 +693,7 @@
       flex:1 0 44px;padding:.25rem
     }
   }
+  .tools.workspace :global(.btn-icon) {min-width:44px}
   .tools.workspace > div {margin-right:auto}
   @media(max-width:640px){.tools.workspace > div {flex-basis:100%}}
   .tools.workspace h1, .filters h2 {margin:0}
