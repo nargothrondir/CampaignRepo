@@ -17,6 +17,53 @@ function verifyShadow(page){
   assert.equal(page.frontmatter.category,"npc");
   assert.deepEqual(page.frontmatter.m52Extension,extension);
 }
+export const portraitPath="wiki/media/u08.png";
+const portraitAlias=state=>"~portrait/"+state.publicId+".jpg";
+
+export async function checkPortrait({member,request,campaign,state},image){
+  const wiki=await request(member,base(campaign.id)+"/wiki");
+  const mask=wiki.pages.find(p=>p.slug===state.publicId);
+  assert.equal(mask.frontmatter.name,state.alias);
+  assert.equal(mask.body,"");
+  assert.equal(mask.frontmatter.cover,image?portraitAlias(state):undefined);
+  assert.doesNotMatch(JSON.stringify(wiki),/Тайный|Hidden motive|u08\.png|entityId|lastEditedBy|sha"/);
+  await request(member,state.sourceUrl,"GET",undefined,404);
+  for(const prefix of [base(campaign.id)+"/media/","/campaign-media/"+campaign.id+"/"]){
+    for(const file of [portraitPath.slice("wiki/media/".length),portraitAlias(state)]){
+      const bytes=await request(member,prefix+file,"GET",undefined,image?200:404);
+      if(image)assert.deepEqual(bytes,image);
+    }
+  }
+}
+
+export async function portraitChecks(args,image){
+  const {admin,member,userId,request,campaign,state}=args;
+  const role=role=>request(admin,base(campaign.id)+"/admin/members","PATCH",{userId,role});
+  await checkPortrait(args);
+  await role("gm");
+  const {page}=await request(member,state.sourceUrl);
+  assert.equal(page.frontmatter.hidePortraitFromPlayers,true);
+  // Match the GM editor's partial update. The server must retain cover and public ID.
+  const {name,category,summary,playerName}=page.frontmatter;
+  const save=(sha,hidden,status=200)=>request(member,state.sourceUrl,"PUT",{
+    sha,body:page.content,frontmatter:{name,category,summary,playerName,hidePortraitFromPlayers:hidden}
+  },status);
+  const shown=await save(page.sha,false);
+  assert.notEqual(shown.sha,page.sha);
+  await role("player");
+  await checkPortrait(args,image);
+  await role("gm");
+  const hidden=await save(shown.sha,true);
+  await save(shown.sha,false,409);
+  await role("player");
+  await checkPortrait(args);
+  await role("gm");
+  state.portraitSha=(await save(hidden.sha,false)).sha;
+  assert.ok(state.portraitSha);
+  await role("player");
+  await checkPortrait(args,image);
+}
+
 export async function nativeChecks(args){
   const {admin,member,request,campaign}=args;
   const slug="m52-shadow",browserSlug="m52-browser";
@@ -60,7 +107,7 @@ export async function nativeChecks(args){
   assert.match(template.content,/^# Тайный источник/);
   const alias="Сущность во Тьме";
   const visible=await request(admin,sourceUrl,"PUT",{
-    sha:npc.sha,content:"Hidden motive",frontmatter:{...template.frontmatter,visibility:"players",playerName:alias,playerDescription:"A voice",hidePortraitFromPlayers:true}
+    sha:npc.sha,content:"Hidden motive",frontmatter:{...template.frontmatter,visibility:"players",playerName:alias,playerDescription:"A voice",cover:portraitPath,hidePortraitFromPlayers:true}
   });
   await request(admin,sourceUrl,"PUT",{sha:visible.sha,frontmatter:{name:"Forgot alias"},content:"Unsafe"},409);
   const witness=await request(admin,pages,"POST",{name:"Witness",category:"location",visibility:"players",
@@ -84,6 +131,8 @@ export async function fallbackChecks({member,request,campaign,state}){
   const mask=(await request(member,pages+state.publicId+"?mode=player")).page;
   assert.equal(mask.frontmatter.name,state.alias);
   assert.equal(mask.content,"");
+  assert.equal(mask.frontmatter.cover,portraitAlias(state));
+  assert.equal((await request(member,state.sourceUrl)).page.sha,state.portraitSha);
   const {page}=await request(member,pages+state.slug);
   compare(page,state.sha,edited,"content");
   verifyShadow(page);
@@ -101,6 +150,12 @@ export async function restoredChecks({admin,member,request,campaign,state}){
   assert.equal(pages.length,5);
   const masked=pages.find(p=>p.frontmatter.playerName===state.alias);
   assert.equal(masked.frontmatter.playerId,state.publicId);
+  assert.equal(masked.sha,state.portraitSha);
+  assert.equal(masked.frontmatter.hidePortraitFromPlayers,false);
+  assert.equal(masked.frontmatter.cover,portraitPath);
+  const projection=await request(admin,wiki+"?mode=player");
+  assert.equal(projection.pages.find(p=>p.slug===state.publicId).frontmatter.cover,portraitAlias(state));
+  await request(member,"/campaign-media/"+campaign.id+"/"+portraitAlias(state),"GET",undefined,404);
   const page=pages.find(p=>p.slug===state.slug);
   compare(page,state.fallbackSha,legacy,"body");
   verifyShadow(page);
