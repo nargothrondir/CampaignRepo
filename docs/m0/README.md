@@ -2,7 +2,7 @@
 
 **M0 closed · 2026-12-20 · Linux amd64.** UX06 passed two offline cold boots on fresh Docker engines in separate KVM guests on the owner's laptop. Both runs reproduced the pinned runtime and preserved the synthetic board across container recreation. This establishes fallback availability. Recovery of actual campaign state belongs to M1.
 
-Approved plan · ADR 0002 · [Workflow cases](features.md) · [Page mapping](pages.tsv) · [HTTP registry](routes.md)
+[Approved plan](../migration-plan.md) · [ADR 0002](../adr/0002-rust-svelte-vite-sqlite.md) · [Workflow cases](features.md) · [Page mapping](pages.tsv) · [HTTP registry](routes.md)
 
 ## Which revision can return to service?
 

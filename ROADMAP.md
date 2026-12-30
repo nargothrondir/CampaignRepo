@@ -1,5 +1,7 @@
 # CampaignRepo Roadmap
 
+**Historical scope.** [ADR 0002](docs/adr/0002-rust-svelte-vite-sqlite.md) supersedes the runtime and UI choices in ADR 0001. Later decisions refined the client with [SvelteKit Static](docs/m5/kit-static.md) and [Skeleton](docs/adr/0003-skeleton.md). The [M0–M8 plan](docs/migration-plan.md) requires a separate 24-hour soak in M6. The [P0 register](docs/acceptance/private-group.md) has no record of a completed 24-hour soak.
+
 ## Fork priorities at discovery · 2026-12-17
 
 **Architecture approved.** Follow [ADR 0001](docs/adr/0001-modular-monolith.md) and the [P0 register](docs/acceptance/private-group.md). The upstream roadmap below remains a historical inventory and source of ideas. Its sequencing and release labels refer to upstream. Start with the [audit](docs/audit.md) and [architecture comparison](docs/architecture.md).

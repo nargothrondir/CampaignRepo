@@ -4,7 +4,14 @@
 
 Reuse the [workspace sources](https://github.com/nargothrondir/CampaignRepo/tree/1a7c822cb9fb263e0bbad2e2ffa1a5c332826cac/bench/patterns/workspace) from `bench/ux-patterns` at `1a7c822cb9fb263e0bbad2e2ffa1a5c332826cac` ([experiment](https://github.com/nargothrondir/CampaignRepo/actions/runs/52469924815)). Keep this reference independent of the candidate. Changing the approved reference requires owner acceptance.
 
-Preserve the layout, controls, Inter headings, Literata body text, system-default appearance, adjustable panes and audience-specific views. Replace synthetic state with authorized application data. Compare identical fixtures, roles, viewports, locales, themes and interaction states. Review visual fidelity separately from functional behavior.
+Check the approved workspace against these criteria.
+
+- Use Inter headings and Literata body text at 16, 18 or 20 px. Center the document in the available workspace as either side panel is resized. Both panels are adjustable.
+- Keep one compact row on mobile. Place the GM eye for player preview on the left and reading settings on the right. The later theme decision replaces the menu with a click cycle through system, light and dark.
+- Preserve browser Back and Forward. Use familiar Lucide icons with tooltips, visible keyboard focus and accessible names via text or ARIA. Keep Save, Cancel and destructive confirmations explicit in text.
+- Only the GM can preview the player view. Players see no hints of restricted content. The server enforces live permissions.
+
+Replace synthetic state with authorized application data. Compare identical fixtures, roles, viewports, locales, themes and interaction states. Review visual fidelity separately from functional behavior.
 
 Use [UI Foundation](../../.github/workflows/foundation.yml) to reproduce the [paired comparison](pair.mjs) and [Rust rehearsal](check.mjs). The [run for `2c78736`](https://github.com/nargothrondir/CampaignRepo/actions/runs/52571227005) records verification, not owner acceptance.
 
@@ -14,11 +21,11 @@ E0 references the synthetic workspace on 5079f0f (Kit run 52170565976). Its web 
 
 The Edition palette and Inter headings supersede the original visual choices of ADR 0003. Skeleton remains the token and component foundation. E1 bundles Latin and Cyrillic Inter and Literata from locked packages in a local chunk since Rust only serves script and stylesheet assets. The build includes their notices. Only appearance, language, text size and bounded pane widths belong in browser preferences.
 
-E2–E5 and E7 target existing routes. Use the projected wiki for player references and the authenticated manager snapshot for authoring. A GM checking a saved player projection still has their own group membership and board privileges. The reference dialog must keep the original editor mounted. Validate focus, keyboard navigation, unsaved changes, resize, CSP, role changes and stale revisions before release.
+E2–E5 target existing routes. E7 covers only part of the remaining screens. Use the projected wiki for player references and the authenticated manager snapshot for authoring. A GM checking a saved player projection still has their own group membership and board privileges. The reference dialog must keep the original editor mounted. Validate focus, keyboard navigation, unsaved changes, resize, CSP, role changes and stale revisions before release.
 
-E6 uses the revision-bound editor for visibility review. No quick write while drafting. The existing write path can normalize content and change public identity fields (m3/server/src/wiki_write.rs). It cannot verify the exact prospective projection. Do not automatically approve or retry, or infer access from an eye icon.
+E6 uses the revision-bound editor for visibility review. Parallel publication remains blocked while a draft is open. The existing write path can normalize content and change public identity fields (m3/server/src/wiki_write.rs). It cannot verify the exact prospective projection. Do not automatically approve or retry, or infer access from an eye icon.
 
-E8 requires independent review, the Foundation browser matrix, full Kit checks, recovery verification and owner approval before replacing Preview. On rollback drain pending writes, switch back to the verified matching UI and server, then check current revisions and access. Never restore an older database to reverse a UI change.
+E8 remains open for recovery and owner acceptance. It requires independent review, the Foundation browser matrix, full Kit checks, recovery verification and owner approval before replacing Preview. On rollback drain pending writes, switch back to the verified matching UI and server, then check current revisions and access. Never restore an older database to reverse a UI change.
 
 ## Source transfer and comparison
 

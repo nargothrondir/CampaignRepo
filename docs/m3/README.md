@@ -1,6 +1,6 @@
 # M3 · Isolated read-only slice
 
-The approved plan and ADR 0002 guide this experiment. The reference is [M2](../m2/README.md) at 7867819. Production routes, schema, Docker inputs and writer ownership remain unchanged. Use synthetic data only.
+The [approved plan](../migration-plan.md) and [ADR 0002](../adr/0002-rust-svelte-vite-sqlite.md) guide this experiment. The reference is [M2](../m2/README.md) at 7867819. Production routes, schema, Docker inputs and writer ownership remain unchanged. Use synthetic data only.
 
 ## Scope
 

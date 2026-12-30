@@ -37,3 +37,9 @@ Independent review led to hard-link rejection, canonical repository UUID validat
 ## Remaining differences
 
 The active game catalog, manager controls and shared article renderer cover a subset of U04–U06. The rehearsal does not establish parity for other game catalogs, every Markdown extension, sheet and dice interaction, full custom field editing, visual application of campaign branding and widget layouts, muted feeds, account navigation or notification delivery across interruptions. Drafts are memory-only. Remote editing and Git history are outside this local fixture. The legacy local history route is unavailable with GitHub disabled. Unsupported input can make the bounded reader unavailable. YAML formatting and comments do not round-trip byte-for-byte. Keep the pinned writer, tested recovery procedures and the production fence until the remaining [matrix](matrix.md) passes.
+
+## Read-only audit · 2026-12-26
+
+Global maintenance, a read-only viewer, missing permission, a blocked operation and a revision conflict have different scopes. A revision conflict (HTTP 409) keeps the draft in memory with no guarantee of recovery after a crash. Do not retry automatically or lock the whole application for a local condition.
+
+**Open recommendation.** Explain why the affected action is unavailable without revealing restricted content. No new architecture was approved.
