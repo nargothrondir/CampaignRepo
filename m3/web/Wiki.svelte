@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import { page as route } from '$app/state';
   import { resolve } from '$app/paths';
-  import type { Translate, ArticleData, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
+  import type { Translate, ArticleData, WikiVisit, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
   import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, SlidersHorizontal} from '@lucide/svelte';
   import Tip from './Tip.svelte';
   import Divider from './Divider.svelte';
@@ -14,7 +14,7 @@
   import {slugify} from '../../lib/slug.ts';
 
   let {t, visits, campaign, wiki, api, boardPath, dossier, signal, denied, editing = $bindable(), workspace = $bindable(false), viewHref = $bindable(''), utilities}: {
-    visits: {key:string; slug:string; query:string; category:string}[];
+    visits: WikiVisit[];
     t: Translate; campaign: Campaign; wiki: Snapshot; api: string; boardPath: BoardPath;
     dossier: (slug: string) => DossierPath; signal: AbortSignal; denied: () => void; editing?: boolean; workspace?: boolean; viewHref?: string; utilities: Snippet;
   } = $props();
@@ -130,8 +130,17 @@
   }
 
   onMount(() => {
-    const visit = manager && currentVisit();
-    if (!visit) return;
+    if (!manager) return;
+    const visit = currentVisit();
+    if (!visit) {
+      // Back to the original catalog entry. The filter stays in campaign memory.
+      const last = visits.at(-1);
+      if (last) {
+        ({query,category} = last);
+        searchInput?.focus();
+      }
+      return;
+    }
     const item = pages.find(p => p.slug === visit.slug);
     if (!item) return;
     catalogFilter = {query:visit.query, category:visit.category};
@@ -149,7 +158,7 @@
     const visit = crypto.getRandomValues(new Uint32Array(4)).join('-');
     await goto(resolve(`campaigns/${campaign.id}${route.url.search}${route.url.hash}`), {state:{visit}});
     if (signal.aborted || !('visit' in route.state) || route.state.visit !== visit) return;
-    visits.push({key:visit, slug:page.slug, ...catalogFilter});
+    visits.push({key:visit, slug:page.slug, fromCatalog:!reading, ...catalogFilter});
     if (visits.length > 100) visits.shift();
     await show(page);
   }
@@ -436,8 +445,9 @@
 
 {#snippet toolbar()}
   {#if reading}
-    <Tip type="button" data-prev data-wiki-back label={t('All pages','Все страницы')} class="btn-icon btn-icon-sm" disabled={saving}
-      onclick={() => {reading = null;close();}}><ArrowLeft size={18}/></Tip>
+    <Tip type="button" data-prev data-wiki-back class="btn-icon btn-icon-sm" disabled={saving}
+      label={currentVisit()?.fromCatalog ? t('All pages','Все страницы') : t('Back','Назад')}
+      onclick={() => history.back()}><ArrowLeft size={18}/></Tip>
   {/if}
   {#if desktop}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-toggle aria-expanded={!folded && !zoom}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { AppBar } from '@skeletonlabs/skeleton-svelte';
   import { resolve } from '$app/paths';
-  import type { ArticleData, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
+  import type { ArticleData, WikiVisit, Campaign, Person, Invite, Snapshot, DossierPath, BoardPath } from './src/models';
   import { sessionChanges } from './src/session.js';
   import { onMount, tick } from 'svelte';
 
@@ -89,7 +89,7 @@
   let sessionError = $state(false);
 
   // Per mounted campaign only. Kit stores an opaque key, never a slug or filter.
-  const visits: {key:string; slug:string; query:string; category:string}[] = [];
+  const visits: WikiVisit[] = [];
   let visitOwner: number | undefined;
   afterNavigate(({type,from,to}) => {
     if (portal && type === 'popstate' && from?.url.pathname === to?.url.pathname && from?.url.search === to?.url.search) {

@@ -307,6 +307,11 @@ async function exercise(role, touch, lang, mode) {
       }
       await activate(page.locator('[data-wiki-back]'));
       await expect(search).toHaveValue('Альбрехт');
+      await expect(search).toBeFocused();
+      await page.goForward();
+      await dossier('Альбрехт');
+      await page.goBack();
+      await expect(search).toHaveValue('Альбрехт');
       await activate(target.locator('[data-player-view]'));
       await expect(page.locator('[data-projection]')).toBeVisible();
       await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
