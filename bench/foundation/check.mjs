@@ -12,6 +12,11 @@ const findings = [];
 const desktop={width:1200,height:675};
 const mobile={width:390,height:844};
 
+async function login(context,role) {
+  const response=await context.request.post(origin+'/api/auth/login',{headers:{origin},data:{login:role,password:users[role]}});
+  assert.equal(response.status(),200);
+}
+
 async function exercise(role, touch, lang, mode) {
   const viewport=touch?mobile:desktop;
   const prefix=[role,lang,mode,touch?'mobile':'desktop'].join('-');
@@ -108,8 +113,7 @@ async function exercise(role, touch, lang, mode) {
     await expect(page.locator('html')).toHaveAttribute('lang',lang==='ru'?'en':'ru');
     await activate(language);
     // Use the API so credentials can never be captured in a screenshot.
-    const login=await context.request.post(origin+'/api/auth/login',{headers:{origin},data:{login:role,password:users[role]}});
-    assert.equal(login.status(),200);
+    await login(context,role);
     await page.goto(origin+'/dashboard');
     await page.locator('.campaign').first().waitFor();
     await expect(page.locator('html')).toHaveAttribute('lang',lang);
@@ -401,15 +405,93 @@ async function exercise(role, touch, lang, mode) {
       await expect(body).toHaveValue(changed.body);
       const restored=await write(original);
       assert.equal(restored.body,original);
-      // Intercept only this synthetic page. No additional write reaches Rust.
+      // Keep this editor on the original revision while a second GM tab saves.
+      let expectedSha=restored.sha;
+      const endpoint=origin+'/api/campaigns/1/pages/albrecht';
       await activate(target.locator('[data-visibility]'));
       await expect(page.locator('select[name="visibility"]')).toBeFocused();
       await body.fill(edited);
-      await page.route(origin+'/api/campaigns/1/pages/albrecht',route=>{
-        assert.equal(route.request().method(),'PUT');
-        return touch?route.abort('failed'):route.fulfill({status:409,json:{}});
-      },{times:1});
-      await activate(save);
+      if(mode==='light'){
+        const player=await browser.newContext({viewport,hasTouch:touch,locale:lang,serviceWorkers:'block'});
+        const writer=await context.newPage();
+        try {
+          await login(player,'player');
+          await player.route('**/*',route=>{
+            const req=route.request();
+            if(new URL(req.url()).origin===origin && req.method()==='GET') return route.continue();
+            findings.push([prefix,'unexpected player request']);
+            return route.abort();
+          });
+          const reader=await player.newPage();
+          const {playerId,cover}=restored.frontmatter;
+          assert.match(playerId,/^person-/);
+          assert.equal(cover,'wiki/media/u08.png');
+          const url=origin+'/campaign-media/1/~portrait/'+playerId+'.jpg';
+          const checkPlayer=async stage=>{
+            const shown=stage==='shown';
+            await reader.goto(origin+'/campaigns/1/pages/'+playerId);
+            await expect(reader.locator('.dossier h1')).toHaveText('Сущность во Тьме');
+            assert.doesNotMatch(await reader.locator('body').innerText(),/Альбрехт|Ищет старый реестр|Совет хранителей/);
+            assert.doesNotMatch(await reader.content(),/albrecht|u08\.png/i);
+            const img=reader.locator('.dossier .portrait img');
+            const media=await player.request.get(url,{maxRedirects:0});
+            assert.equal(media.status(),shown?200:404);
+            if(shown){
+              assert.equal(media.headers()['content-type'],'image/png');
+              await expect(img).toBeVisible();
+              assert.equal(await img.evaluate(el=>el.src),url);
+              await img.evaluate(el=>el.decode());
+              assert.equal(await img.evaluate(el=>el.naturalWidth),1);
+            } else await expect(img).toHaveCount(0);
+            await reader.screenshot({path:'bench/foundation/'+prefix+'-player-'+stage+'.png'});
+          };
+          const toggle=async box=>touch?box.tap():box.press('Space');
+          const change=async hidden=>{
+            await writer.goto(origin+'/campaigns/1');
+            await activate(writer.locator('[data-page="albrecht"] [data-visibility]'));
+            const box=writer.locator('input[name="hidePortrait"]');
+            await expect(box).toBeChecked({checked:!hidden});
+            await toggle(box);
+            await expect(box).toBeChecked({checked:hidden});
+            writing=true;
+            try {
+              await activate(writer.locator('[data-save]'));
+              await expect(writer.locator('[data-page="albrecht"]')).toBeVisible();
+            } finally {writing=false;}
+            const current=await read();
+            assert.deepEqual(current.frontmatter,{...restored.frontmatter,hidePortraitFromPlayers:hidden});
+            assert.equal(current.body,original);
+            return current.sha;
+          };
+          await checkPlayer('initial');
+          await toggle(portrait);
+          const shownSha=await change(false);
+          assert.notEqual(shownSha,restored.sha);
+          await checkPlayer('shown');
+          writing=true;
+          try {
+            const response=page.waitForResponse(r=>r.url()===endpoint && r.request().method()==='PUT');
+            await activate(save);
+            assert.equal((await response).status(),409);
+          } finally {writing=false;}
+          await expect(portrait).not.toBeChecked();
+          await expect(body).toHaveValue(edited);
+          assert.equal((await read()).sha,shownSha);
+          expectedSha=await change(true);
+          assert.notEqual(expectedSha,shownSha);
+          await checkPlayer('hidden');
+          console.log('U08 masked PNG, stale draft and revoked URL passed',prefix);
+        } finally {
+          await writer.close();
+          await player.close();
+        }
+      } else {
+        await page.route(endpoint,route=>{
+          assert.equal(route.request().method(),'PUT');
+          return touch?route.abort('failed'):route.fulfill({status:409,json:{}});
+        },{times:1});
+        await activate(save);
+      }
       await expect(page.locator('#wiki-editor [role="alert"]')).toBeVisible();
       await expect(body).toHaveValue(edited);
       page.once('dialog',prompt=>prompt.accept());
@@ -418,7 +500,7 @@ async function exercise(role, touch, lang, mode) {
       await expect(target.locator('[data-player-view],[data-visibility]')).toHaveCount(0);
       await activate(edit);
       await expect(page.locator('.revision')).toContainText(lang==='ru'?'не подтверждена':'unconfirmed');
-      assert.equal((await read()).sha,restored.sha);
+      assert.equal((await read()).sha,expectedSha);
     }
     console.log('UX',JSON.stringify(metrics));
   } finally {
