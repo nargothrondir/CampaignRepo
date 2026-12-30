@@ -11,7 +11,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import Database from "better-sqlite3";
 import {parse} from "yaml";
 import {exerciseSettings,checkSettings} from "./m52-settings.mjs";
-import {nativeChecks,fallbackChecks,restoredChecks} from "./m52-check.mjs";
+import {portraitPath,portraitChecks,checkPortrait,nativeChecks,fallbackChecks,restoredChecks} from "./m52-check.mjs";
 import {browserChecks} from "./m5-browser.mjs";
 
 const pin="253e3e465148e5fdc6500ef1ce312f216674a36b";
@@ -117,7 +117,7 @@ function manifest(path,semantic=false){
     if(entry.isDirectory())continue;
     assert.ok(entry.isFile());
     const file=join(entry.parentPath,entry.name);
-    const data=readFileSync(file,"utf8");
+    const data=readFileSync(file,semantic?"utf8":undefined);
     const frontmatter=semantic && data.match(/^---\n([\s\S]+?)\n---\n([\s\S]*)$/);
     out[file.slice(path.length)]=frontmatter?[parse(frontmatter[1]),frontmatter[2]]:
       createHash("sha256").update(data).digest("hex");
@@ -135,6 +135,7 @@ async function request(actor,path,method="GET",body,status=200,source=origin){
     assert.match(cookie,/HttpOnly/i);
     actor.cookie=cookie.split(";")[0];
   }
+  if(res.ok && res.headers.get("content-type")==="image/png")return Buffer.from(await res.arrayBuffer());
   if(res.ok)return res.json();
   await res.arrayBuffer();
 }
@@ -180,7 +181,27 @@ try{
   assert.deepEqual(board.nodes,[]);
   await request(member,campaigns+"/"+campaign.id+"/pages/getting-started", "GET",undefined,404);
   const starter=manifest(join(root,campaign.repo),true);
+  // Mutate only the stopped disposable media fixture, never the page or its journal.
+  const image=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  const publishedSha=createHash("sha1").update(image).digest("hex");
+  async function setMedia(playerVisible,bytes){
+    await stop();
+    writeFileSync(join(root,campaign.repo,portraitPath),bytes);
+    writeFileSync(join(root,campaign.repo,"wiki/media/media.json"),JSON.stringify({
+      [portraitPath]:{playerVisible,publishedSha}
+    }));
+    await native();
+  }
+  await setMedia(true,image);
   const state=await nativeChecks({origin,admin,member,userId,request,campaign,login,password,memberEmail,memberPassword});
+  const portrait={admin,member,userId,request,campaign,state};
+  await portraitChecks(portrait,image);
+  await setMedia(false,image);
+  await checkPortrait(portrait);
+  await setMedia(true,Buffer.concat([image,Buffer.from("changed")]));
+  await checkPortrait(portrait);
+  await setMedia(true,image);
+  await checkPortrait(portrait,image);
   await exerciseSettings({admin,member,campaign,request});
   const detail=campaigns+"/"+campaign.id+"/pages/";
   const extra=await request(admin,detail.slice(0,-1),"POST",{
