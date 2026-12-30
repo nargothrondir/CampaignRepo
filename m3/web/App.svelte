@@ -542,7 +542,7 @@
             if(mobile.current) catalog?.showModal();
             else if(zoom){zoom=false;fold=false}
             else fold=!fold;
-          }}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+          }}><PanelLeft size={18}/></Tip>
       {/snippet}
       {#snippet heading()}
         {#if mobile.current}<div class="tools">{@render utilities()}</div>{/if}

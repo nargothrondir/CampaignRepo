@@ -121,7 +121,7 @@ async function exercise(role, touch, lang, mode) {
     await expect(html).toHaveAttribute('data-scale','20');
     await size(18);
     await capture('dashboard');
-    await page.goto(origin+'/campaigns/1/investigation');
+    await activate(page.locator('.library .campaign').first());
     const pin=page.locator('.pin').filter({hasText:'Сущность во Тьме'}).first();
     await pin.waitFor();
     await capture('board');
@@ -131,13 +131,14 @@ async function exercise(role, touch, lang, mode) {
       await gate.promise;
       await route.continue();
     },{times:1});
-    await page.emulateMedia({reducedMotion:'reduce'});
     try {
       await activate(pin);
       const status=page.locator('main[aria-busy="true"] [data-loading]');
       await expect(page.locator('[data-loading-status][role="status"]')).toHaveText(lang==='ru'?'Загрузка…':'Loading…');
       await expect(status).toHaveText('');
       await expect(status.locator('svg')).toBeVisible();
+      await expect(status.locator('svg')).toHaveCSS('animation-name','spin');
+      await page.emulateMedia({reducedMotion:'reduce'});
       await expect(status.locator('svg')).toHaveCSS('animation-name','none');
       await page.screenshot({path:'bench/foundation/'+prefix+'-loading.png'});
     } finally {
@@ -222,7 +223,10 @@ async function exercise(role, touch, lang, mode) {
     await expect(page.getByRole('dialog')).not.toBeVisible();
     const pier=page.locator('[data-page]').filter({hasText:'Северная пристань'}).first();
     await activate(role==='gm'?pier.locator('[data-read]'):pier);
-    await activate(page.locator('[data-connections]'));
+    const connections=page.locator('[data-connections]');
+    await expect(connections).toHaveText(/^[0-9]+$/);
+    await expect(connections).toHaveAccessibleName(lang==='ru'?/^Связи /:/^Connections /);
+    await activate(connections);
     const panel=page.locator('[data-connections-panel]');
     await expect(panel).toBeVisible();
     await expect(panel).toContainText('Ирина Волкова');
@@ -248,6 +252,7 @@ async function exercise(role, touch, lang, mode) {
       assert.ok(!/albrecht/i.test(page.url()));
       assert.ok(!/Альбрехт|Совет хранителей|Ищет старый реестр/.test(await page.locator('body').innerText()));
       await expect(page.locator('[data-projection],[data-read],[data-edit],[data-visibility]')).toHaveCount(0);
+      await expect(page.locator('.dossier [data-menu]')).toHaveText('');
       await capture('reading');
       await page.goBack();
       await expect(search).toBeVisible();
@@ -260,6 +265,8 @@ async function exercise(role, touch, lang, mode) {
       await activate(target.locator('[data-read]'));
       const reading=page.locator('[data-reading]');
       await expect(reading).toBeVisible();
+      await expect(reading.locator('[data-menu]')).toHaveText('');
+      await expect(reading.locator('[data-edit]')).toHaveText('');
       await capture('reading');
       const heading=reading.locator('.head h1');
       const dossier=async name=>{

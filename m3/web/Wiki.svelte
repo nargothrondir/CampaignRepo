@@ -455,7 +455,7 @@
       onclick={fold}><PanelLeft size={18}/></Tip>
   {:else if reading}
     <Tip type="button" class="btn btn-sm tool" data-menu aria-controls="catalog" aria-haspopup="dialog"
-      label={t('Catalog','Каталог')} onclick={()=>catalog?.showModal()}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+      label={t('Catalog','Каталог')} onclick={()=>catalog?.showModal()}><PanelLeft size={18}/></Tip>
   {:else if draft}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-reference label={t('Reference','Справка')} onclick={()=>consult(null)}><PanelLeft size={18}/></Tip>
 
@@ -469,7 +469,7 @@
 {#snippet readingHeading()}
   {#if reading}
     {@render statusLabel(reading.frontmatter)}
-    <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/><span class="touch">{t('Edit','Править')}</span></Tip>
+    <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/></Tip>
     <Tip class="btn btn-sm tool" label={t('Page actions','Действия со страницей')} data-actions popovertarget="page-actions"><SlidersHorizontal size={18}/></Tip>
     <div id="page-actions" class="preferences" popover="auto" bind:this={actions}>
       <button class="btn" data-watch disabled={saving || watching===null} onclick={()=>watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>

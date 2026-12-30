@@ -20,7 +20,7 @@
 <div class="head"><h1 tabindex="-1">{name}</h1>{#if subtitle}<span>{subtitle}</span>{/if}</div>
 {#if items.length}
  <div class="targets">
-  <Tip class="btn btn-sm tool" type="button" data-connections data-all aria-expanded={active} label={t('Connections','Связи')+' '+items.length} description={t('Character connections','Связи персонажа')} onclick={e=>active?close():open(-1,e.currentTarget)}><Link2 size={18}/><span class="touch">{t('Connections','Связи')} {items.length}</span><span class="compact-count">{items.length}</span></Tip>
+  <Tip class="btn btn-sm tool" type="button" data-connections data-all aria-expanded={active} label={t('Connections','Связи')+' '+items.length} description={t('Character connections','Связи персонажа')} onclick={e=>active?close():open(-1,e.currentTarget)}><Link2 size={18}/><span>{items.length}</span></Tip>
   {#each items.slice(0,2) as item,i (item.slug)}
    <button type="button" class="btn btn-sm shortcut" onclick={e=>open(i,e.currentTarget)}>{item.name} <ChevronRight size={18}/></button>
   {/each}
