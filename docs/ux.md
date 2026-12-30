@@ -87,3 +87,12 @@ With six synthetic pages and three players, six entries were visible to the auth
 Application `46dbb9a`, Node 24.24.0 and Chromium on Linux amd64. Typecheck, 407 tests across 57 files, standalone production build, HTTP and mobile smoke, Docker build and readiness passed. ESLint had 27 warnings and no errors. The smoke test compares a drag with another account's displayed placement and verifies persistence after a server restart. The independent 24-hour P0 workload uses a different build.
 
 On a separate local synthetic campaign, two browser sessions confirmed automatic position refresh. Emulated touch drag, pinch zoom and keyboard movement worked after a restart. A GM hid and restored a portrait, both player URLs returned 404 while hidden and the GM retained access. A private tag stayed out of another player's filter list. These checks do not establish physical-device compatibility or performance for large graphs.
+
+## Edition UI backlog
+
+Keep the [accepted Edition workspace](../bench/foundation/EDITION.md#e8-acceptance) and existing controls. These requests are pending implementation.
+
+- **Appearance.** Keep System, Light and Dark independent of the campaign accent palette, for example green or burgundy. Check text, controls and focus contrast for each palette in both modes, including changes to the system theme. Who chooses the campaign default and whether personal overrides are allowed remain open.
+- **Mobile toolbar.** Let users move the single toolbar with Back, panel controls, theme and menu to the top or bottom. Remember their choice. Respect safe areas and the on-screen keyboard, keeping focused controls and edits visible. Desktop keeps the toolbar at the top.
+- **Fullscreen.** Offer the Fullscreen API through a menu item or icon on an explicit user gesture. Provide a visible exit and respect browser exit controls. Preserve scroll position and adjust the viewport on entry and exit. Keep the ordinary view usable when unsupported or denied. No PWA requirement or forced hiding of browser controls.
+- **Diagnostics for discussion.** Opt in to sanitized UI events and errors correlated with API requests by opaque request ID. Exclude passwords, tokens, cookies, private content and raw request or response bodies. Keep production audit logging a separate decision.

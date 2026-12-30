@@ -62,3 +62,35 @@ The owner accepted [Edition E8](../../bench/foundation/EDITION.md#e8-acceptance)
 - M5.7 · P0 · Storage, jobs, backup and recovery in parallel
 - M5.8 · P1 · Git, Foundry and MCP
 - M5.9 · P0 · Parity and audit
+
+## Instance and campaign access · M5 backlog
+
+**Owner-confirmed requirements for [M5](../migration-plan.md#m5--complete-functional-parity), U01–U03.** Resolve these gaps before M6 qualification. The earlier rehearsal and [M2 permissions](../m2/permissions.md) describe the baseline. This section records the target only.
+
+| Scope | Required authority |
+| --- | --- |
+| Instance Owner | Administer all accounts, grant and revoke rights, and access and manage every campaign without joining it. This is distinct from the current campaign `owner` role. |
+| Campaign creation | Outside the instance Owner, only a GM with an explicit creation grant may create a campaign. Check the grant independently of existing memberships. It gives no access to anyone else's campaigns. |
+| Campaign membership | A GM manages content and players only in campaigns they created or were explicitly authorized to manage. The same account may be a GM in several campaigns and a player in others. Players see only assigned campaigns and published content authorized for their audience. |
+
+Resolve the active account and check live rights on the server for each action, campaign and resource. Apply the same boundaries to lists, direct reads and writes, search, links, media, history, exports and enabled integrations. Filter before ranking, counting or following links. Hidden resources must leave no identifiers, titles, counts, snippets, thumbnails, repository metadata or existence signals. Deny on errors. Keep [author-only personal notes](../security.md) protected. Resolve any conflict with full Owner access explicitly before changing that privacy rule.
+
+### Differences from the baseline
+
+- [ADR 0001](../adr/0001-modular-monolith.md) and M2 allow active accounts to create campaigns. Both the [legacy endpoint](../../app/api/campaigns/route.ts) and [Rust handler](../../m3/server/src/access.rs) lack a separate creation check. The [creation form](../../m3/web/Access.svelte) needs to reflect the server decision.
+- M2 grants no implicit campaign membership to an administrator. Rust [account administration](../../m3/server/src/accounts.rs) uses `isAdmin`, while [campaign reads](../../m3/server/src/main.rs) depend on membership. Do not silently promote existing admins to instance Owner. The [legacy admin contract](../../app/api/admin/users/route.ts) also accepts campaign role changes that the Rust admin handler lacks.
+- **Open decisions.** How should existing accounts map to Owner and creation grants? Who can appoint or remove additional GMs, transfer ownership, delete campaigns or accounts, or elevate privileges? Reconcile the current [membership and transfer rules](../../m3/server/src/members.rs) before changing them. Preserve v1 and follow the [contract change procedure](../m2/contracts.md) with independent permissions review and fallback tests.
+
+### Proposed isolation checks
+
+Use synthetic campaigns A and C created by GM1, and B created by GM2. Give each campaign distinct published and hidden records, media and links. Exercise the UI and direct server requests with the same identities.
+
+| Account | Must succeed | Must be denied |
+| --- | --- | --- |
+| Instance Owner, no memberships | List, read and manage A, B and C. Grant and revoke creation rights. | A disabled account or expired session cannot exercise Owner rights. |
+| GM1, player in B | Manage A and C and their players. Read B as a player. | Edit B, manage its members, read GM content there or elevate self. |
+| GM2, no other membership | Manage B. Create a campaign while granted. | Discover A or C. Create after revocation, including through a direct POST. |
+| Player 1, assigned A and B | Read permitted records in A and B. | Discover C, hidden content or source history. Create a campaign or manage members. |
+| Player 2, assigned C only | Read permitted records in C. | Reuse Player 1's links, media URLs or export requests for A or B. |
+
+Warm caches, revoke Player 1 in A and repeat without signing out. A must disappear on the next request while B remains available. Compare inaccessible and absent targets. Verify denied mutations leave no new campaign, files, grants or queued writes. Repeat after restart and fallback using the latest accepted state. Extend the [M2 matrix tests](../../tests/m2-permissions.test.ts) and [M5 HTTP drill](../../scripts/m5-compare.mjs) when implementation is authorized.
