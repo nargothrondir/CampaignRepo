@@ -289,3 +289,10 @@
    still needs the normal section break before the first Markdown heading. */
 .edition .document-main .reader .prose > p:first-child,
 .edition .document-main .reader .prose > div:first-child > :is(h2,h3):first-child {margin-top:0}
+@media(max-width:420px){
+ .edition .actions:has([data-actions]) [data-edit] .touch{display:none}
+}
+@media(max-width:340px){
+ .edition .document-main .actions:has([data-actions]),
+ .edition .document-main .actions:has([data-actions]) .tools{padding-inline:0;gap:0}
+}

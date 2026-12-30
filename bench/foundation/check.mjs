@@ -203,6 +203,11 @@ async function exercise(role, touch, lang, mode) {
       assert.ok(!/Альбрехт|Совет хранителей|Ищет старый реестр/.test(await page.locator('body').innerText()));
       await expect(page.locator('[data-projection],[data-read],[data-edit],[data-visibility]')).toHaveCount(0);
       await capture('reading');
+      await page.goBack();
+      await expect(search).toBeVisible();
+      await page.goForward();
+      await expect(page.locator('.dossier h1')).toHaveText('Сущность во Тьме');
+      await expect(page.locator('[data-edit],[data-visibility],[data-player-view]')).toHaveCount(0);
     } else {
       await activate(page.locator('[data-wiki-back]'));
       await search.fill('Альбрехт');
@@ -210,6 +215,61 @@ async function exercise(role, touch, lang, mode) {
       const reading=page.locator('[data-reading]');
       await expect(reading).toBeVisible();
       await capture('reading');
+      const heading=reading.locator('.head h1');
+      const dossier=async name=>{
+        await expect(heading).toHaveText(name);
+        await expect(heading).toBeFocused();
+        await expect(page).toHaveURL(origin+'/campaigns/1');
+        assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(history.state)),/albrecht|Альбрехт|Ирина|Волкова|UX draft/i);
+      };
+      await dossier('Альбрехт');
+      if(touch){
+        const menu=reading.locator('[data-menu]');
+        await expect(menu).toHaveAccessibleName(lang==='ru'?'Каталог':'Catalog');
+        const controls=reading.locator('.actions button:visible');
+        const oneRow=async()=>assert.ok(await controls.evaluateAll(buttons=>buttons.length>=7 && buttons.every(button=>{
+          const box=button.getBoundingClientRect();
+          return box.left>=0 && box.right<=innerWidth && Math.abs(box.top-buttons[0].getBoundingClientRect().top)<8;
+        })), 'Keep GM tools in one mobile row');
+        await oneRow();
+        await page.setViewportSize({width:320,height:700});
+        await oneRow();
+        await page.setViewportSize(viewport);
+        await activate(menu);
+        await expect(page.locator('#catalog')).toBeVisible();
+        await capture('catalog');
+      }
+      const second=page.locator('.rail-row [data-id]').filter({hasText:'Ирина Волкова'}).first();
+      if(!touch && mode==='light') await second.click();
+      else await activate(second);
+      await dossier('Ирина Волкова');
+      await page.goBack();
+      await dossier('Альбрехт');
+      await page.goForward();
+      await dossier('Ирина Волкова');
+      await activate(reading.locator('[data-edit]'));
+      const draft=page.locator('textarea[name="body"]');
+      await draft.fill('UX draft');
+      await draft.evaluate(el=>el.setSelectionRange(1,5));
+      const entry=await page.evaluate(()=>history.state);
+      for(const discard of [false,true]){
+        const prompt=page.waitForEvent('dialog').then(async dialog=>{
+          assert.equal(dialog.type(),'confirm');
+          if(discard) await dialog.accept();
+          else await dialog.dismiss();
+        });
+        await Promise.all([prompt,page.goBack()]);
+        if(!discard){
+          await expect.poll(()=>page.evaluate(()=>history.state)).toEqual(entry);
+          await expect(draft).toBeFocused();
+          await expect(draft).toHaveValue('UX draft');
+          assert.deepEqual(await draft.evaluate(el=>[el.selectionStart,el.selectionEnd]),[1,5]);
+          assert.ok(!JSON.stringify(await page.evaluate(()=>history.state)).includes('UX draft'));
+        }
+      }
+      await dossier('Альбрехт');
+      await expect(draft).toHaveCount(0);
+      console.log('GM history and draft guard passed',prefix);
       if(!touch) {
         const collapse=page.locator('[data-wiki-toggle]');
         const rail=page.locator('[data-wiki-rail]');
