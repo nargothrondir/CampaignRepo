@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Tip from './Tip.svelte';
+  import {Search} from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import type { WikiPage, Campaign, Translate, BoardPath, DossierPath } from './src/models';
   let {t, pages, manager, campaign, boardPath, dossier, read, shortcutOnly=false}: {
@@ -46,7 +48,7 @@
   }
 </script>
 <svelte:window onkeydown={key}/>
-{#if !shortcutOnly}<button data-palette onclick={open}>{t('Jump to','Перейти')} · Ctrl K</button>{/if}
+{#if !shortcutOnly}<Tip class="btn btn-icon" data-palette label={t('Jump to','Перейти')+' · Ctrl K'} aria-keyshortcuts="Control+k Meta+k" onclick={open}><Search size={18}/></Tip>{/if}
 <dialog bind:this={dialog} aria-label={t('Jump to','Перейти')}>
   <div>
     <input type="search" aria-label={t('Find a page or action','Поиск страницы или действия')} bind:this={input} bind:value={term} oninput={()=>selected=-1} maxlength="120"/>

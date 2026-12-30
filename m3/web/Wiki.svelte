@@ -3,7 +3,7 @@
   import { page as route } from '$app/state';
   import { resolve } from '$app/paths';
   import type { Translate, ArticleData, WikiVisit, WikiPage, Fields, Snapshot, Campaign, BoardPath, DossierPath } from './src/models';
-  import {ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, SlidersHorizontal} from '@lucide/svelte';
+  import {ScanEye, Settings as SettingsIcon, FilePlus2, ArrowLeft, Eye, EyeOff, PanelLeft, Pencil, BookOpen, X, LockKeyhole, FileText, SlidersHorizontal} from '@lucide/svelte';
   import Tip from './Tip.svelte';
   import Divider from './Divider.svelte';
   import Palette from "./Palette.svelte";
@@ -346,9 +346,9 @@
     <Palette {t} {pages} {manager} {campaign} {boardPath} {dossier} {read}/>
   {/if}
   {#if manager && !draft && !reading && !settings}
-    <button data-settings onclick={()=>settings=true}>{t('Settings','Настройки')}</button>
+    <Tip class="btn btn-icon" data-settings label={t('Settings','Настройки')} onclick={()=>settings=true}><SettingsIcon size={18}/></Tip>
     <button data-new-template onclick={() => open(null,true,true)}>{t('New template','Новый шаблон')}</button>
-    <button class="btn" data-new-page onclick={() => open(null)}>＋ {t('New page','Новая страница')}</button>
+    <Tip class="btn btn-icon" data-new-page label={t('New page','Новая страница')} onclick={() => open(null)}><FilePlus2 size={18}/></Tip>
   {/if}
 </div>
 {/if}
@@ -431,8 +431,8 @@
           <div>{@render heading(page)}</div>
           {@render publication(page)}
           {@render eye(page)}
-          <Tip data-read label={t('Read','Открыть')} onclick={() => read(page)}><BookOpen size={18}/><span class="touch-label">{t('Read','Открыть')}</span></Tip>
-          <Tip data-edit label={t('Edit','Изменить')} onclick={() => open(page,false)}><Pencil size={18}/><span class="touch-label">{t('Edit','Изменить')}</span></Tip>
+          <Tip data-read label={t('Read','Открыть')} onclick={() => read(page)}><BookOpen size={18}/></Tip>
+          <Tip data-edit label={t('Edit','Изменить')} onclick={() => open(page,false)}><Pencil size={18}/></Tip>
         </article>
       {:else}
         <a class="campaign" data-page={page.slug} href={resolve(dossier(page.slug))}><div>{@render heading(page)}</div></a>
@@ -455,7 +455,7 @@
       onclick={fold}><PanelLeft size={18}/></Tip>
   {:else if reading}
     <Tip type="button" class="btn btn-sm tool" data-menu aria-controls="catalog" aria-haspopup="dialog"
-      label={t('Catalog','Каталог')} onclick={()=>catalog?.showModal()}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+      label={t('Catalog','Каталог')} onclick={()=>catalog?.showModal()}><PanelLeft size={18}/></Tip>
   {:else if draft}
     <Tip type="button" class="btn btn-sm tool" data-menu data-wiki-reference label={t('Reference','Справка')} onclick={()=>consult(null)}><PanelLeft size={18}/></Tip>
 
@@ -469,7 +469,7 @@
 {#snippet readingHeading()}
   {#if reading}
     {@render statusLabel(reading.frontmatter)}
-    <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/><span class="touch">{t('Edit','Править')}</span></Tip>
+    <Tip class="btn btn-sm tool" data-edit disabled={saving} label={t('Edit document','Править документ')} onclick={()=>open(reading,false)}><Pencil size={18}/></Tip>
     <Tip class="btn btn-sm tool" label={t('Page actions','Действия со страницей')} data-actions popovertarget="page-actions"><SlidersHorizontal size={18}/></Tip>
     <div id="page-actions" class="preferences" popover="auto" bind:this={actions}>
       <button class="btn" data-watch disabled={saving || watching===null} onclick={()=>watch(watching?'DELETE':'POST')}>{watching?t('Unwatch','Отписаться'):t('Watch','Подписаться')}</button>
@@ -594,7 +594,6 @@
   <Tip class={reading ? "btn-icon btn-icon-sm eye" : ""} data-muted={!hasPlayerView(page.frontmatter)} data-visibility label={visibilityLabel(page.frontmatter)+' · '+page.frontmatter.name} description={visibilityLabel(page.frontmatter)}
     disabled={saving || !page.sha} onclick={() => open(page,false,false,true)}>
     {#if hasPlayerView(page.frontmatter)}<Eye size={18}/>{:else}<EyeOff size={18}/>{/if}
-    {#if !reading}<span class="touch-label">{t('Visibility','Видимость')}</span>{/if}
   </Tip>
   {/if}
 {/snippet}
@@ -629,8 +628,8 @@
   {#if unconfirmed(f)}
     <small>{t('Visibility unconfirmed','Видимость не подтверждена')}</small>
   {:else if hasPlayerView(f)}
-    <a data-player-view class="btn preset-tonal" href={resolve(dossier(f.playerId || slug))}
-      aria-label={t('Player view','Вид игрока')+' · '+f.name}>{t('Player view','Вид игрока')}</a>
+    <Tip data-player-view class="btn btn-icon preset-tonal" href={dossier(f.playerId || slug)}
+      label={t('Player view','Вид игрока')+' · '+f.name}><ScanEye size={18}/></Tip>
   {:else}
     <small>{t('Unpublished','Не опубликовано')}</small>
   {/if}
@@ -646,11 +645,6 @@
 {/snippet}
 
 <style>
-  .touch-label {display:none}
-  @media(pointer:coarse), (max-width:640px) {
-    .directory .touch-label {display:inline;margin-left:.3rem;font-size:.875rem}
-  }
-
   [data-reading] {min-width:0;min-height:0;display:flex;flex:1}
   #wiki-editor {align-items:stretch;min-width:0;min-height:0;flex:1;flex-direction:column}
   .editing .metadata:not([hidden]) {display:flex;flex-wrap:wrap;gap:.5rem .85rem;flex:0 1 auto;max-height:48dvh;overflow:auto;padding:.35rem}
@@ -682,26 +676,26 @@
   .directory :global(button:hover:not(:disabled)) {
     background:var(--wash);color:var(--accent)
   }
-  [data-player-view] {min-height:44px;color:var(--accent);background:var(--wash)}
+  .directory :global([data-player-view]) {min-width:44px;min-height:44px;color:var(--accent);background:var(--wash)}
   .wide {flex:1 1 100%;min-width:0}
   summary {padding:.75rem 0;cursor:pointer;color:var(--accent)}
-  [data-new-page] {background:var(--accent);color:var(--paper)}
+  .workspace :global([data-new-page]) {background:var(--accent);color:var(--paper)}
   @media(min-width:70rem) {
     .directory .campaign > div:first-child {display:grid;grid-template-columns:8.5rem minmax(0,1fr) minmax(0,1.5fr) minmax(0,.65fr)}
     .directory .tags {grid-column:4;justify-content:end}
-    .directory .campaign > :is(small,[data-player-view]) {width:10rem;text-align:center}
+    .directory .campaign > small {width:10rem;text-align:center}
   }
   @media(max-width:640px) {
-    .directory .campaign [data-player-view] {padding-inline:.375rem;font-size:.8125rem}
     .directory .campaign > small {max-width:6rem;font-size:.75rem;line-height:1.3;letter-spacing:0;text-transform:none}
     .directory .campaign :global(button[data-visibility]),
     .directory .campaign :global(button[data-read]),
     .directory .campaign :global(button[data-edit]) {
-      flex:1 0 auto;flex-direction:column;gap:.2rem;padding:.25rem;line-height:1.2
+      flex:1 0 44px;padding:.25rem
     }
-    .directory .campaign .touch-label {margin:0;font-size:.8125rem}
   }
+  .tools.workspace :global(.btn-icon) {min-width:44px}
   .tools.workspace > div {margin-right:auto}
+  @media(max-width:640px){.tools.workspace > div {flex-basis:100%}}
   .tools.workspace h1, .filters h2 {margin:0}
   .filters {padding:.5rem .75rem;align-items:center}
   .filters label {grid-template-columns:auto minmax(0,1fr);align-items:center}

@@ -180,7 +180,6 @@
 & .reference h2,& .release h3,& .editing textarea{font:var(--body);padding-inline:0 10px}
 & .editing textarea:focus-visible{box-shadow:-7px 0 var(--bg),-10px 0 var(--a)}
 & .tool{padding-inline:8px;min-width:34px;justify-content:center}
-& .touch{display:none}
 & .edition-tip{background:#182c25;color:#fffef7;border-radius:6px;padding:6px 10px;font:500 13px/19px inter,system-ui,sans-serif;max-width:280px;box-shadow:0 4px 14px #102a2026;z-index:80}
 & .edition-tip[hidden]{display:none}
 & .divider{display:none}
@@ -192,20 +191,14 @@
  .workspace nav{border:0}
 }
 @media(max-width:1100px){&:has(.desk.side){--pad:16px}.side .actions small{display:none}}
-@media(max-width:900px),(pointer:coarse){
- & .touch{display:inline}
- & .compact-count{display:none}
-}
 @media(max-width:900px){
  & .document-main .actions{padding-inline:6px;gap:2px;border-bottom:1px solid var(--rule)}
  & .document-main .actions .tools{display:flex;flex:none;width:auto;flex-wrap:nowrap;align-items:center;margin-left:auto;gap:2px}
- & .actions .desk-status,& .actions .tools .touch,& .actions [data-view]:disabled{display:none}
+ & .actions .desk-status,& .actions [data-view]:disabled{display:none}
  & .actions small{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
- & .actions:has([data-resume]) [data-menu] .touch{display:none}
  & .actions .btn-icon,& .actions .tools .tool{width:44px;padding:0}
  & .actions [data-save],& .actions [data-cancel]{flex:none}
  & .actions .tools [data-theme-mode]{margin:0}
- & .actions:has([data-save]) [data-menu] .touch{display:none}
  & .document-main .actions .tool{flex:none;width:max-content;gap:5px}
  & .document-main .actions small{min-width:0;overflow-wrap:anywhere}
  & .targets{flex-wrap:wrap}
@@ -244,10 +237,8 @@
  & dialog:modal .picker input,& dialog:modal .line{flex-shrink:0}
 }
 @media(max-width:380px){
- & .actions [data-menu] .touch{display:none}
  & .actions:has([data-save]) [data-theme-mode]{display:none}
 }
-@media(max-width:340px){& .actions [data-edit] .touch{display:none}}
 
 & .editing[hidden]{display:none}
 & .tools button.btn-icon{flex:none}
@@ -289,9 +280,6 @@
    still needs the normal section break before the first Markdown heading. */
 .edition .document-main .reader .prose > p:first-child,
 .edition .document-main .reader .prose > div:first-child > :is(h2,h3):first-child {margin-top:0}
-@media(max-width:420px){
- .edition .actions:has([data-actions]) [data-edit] .touch{display:none}
-}
 @media(max-width:340px){
  .edition .document-main .actions:has([data-actions]),
  .edition .document-main .actions:has([data-actions]) .tools{padding-inline:0;gap:0}

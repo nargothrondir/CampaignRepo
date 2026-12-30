@@ -8,7 +8,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ArrowLeft, Box, Check, ChevronRight, Ellipsis, Monitor, Moon, PanelLeft, ScanEye, Search, Sun, X } from '@lucide/svelte';
+  import { ArrowLeft, Box, Check, ChevronRight, Ellipsis, LoaderCircle, LogOut, Monitor, Moon, PanelLeft, ScanEye, Search, Sun, X } from '@lucide/svelte';
   import Access from './Access.svelte';
   import Divider from './Divider.svelte';
   import Tip from './Tip.svelte';
@@ -376,7 +376,7 @@
 {#snippet account()}
   <Tip class="btn" data-language label={t('RU — Switch to Russian', 'EN — Перейти на английский')}
     onclick={() => {ru = !ru;if(writable)preference('cr-locale',ru?'ru':'en')}}>{t('RU','EN')}</Tip>
-  {#if user}<button class="btn" data-logout onclick={logout}>{t('Sign out','Выйти')}</button>{/if}
+  {#if user}<Tip class="btn btn-icon" data-logout label={t('Sign out','Выйти')} onclick={logout}><LogOut size={18}/></Tip>{/if}
 {/snippet}
 
 {#snippet utilities()}
@@ -446,7 +446,8 @@
     {@render account()}
   {/if}
 </div>
-<main class={{'edition-main':edition}}>
+<span role="status" class="sr-only" data-loading-status>{status === 'loading' || !active ? t('Loading…','Загрузка…') : ''}</span>
+<main aria-busy={status === 'loading' || !active} class={{'edition-main':edition}}>
   {#if sessionError}<p role="alert">{t('Sign out failed.','Не удалось выйти.')}</p>{/if}
   {#if !edition && (id || screen === 'dashboard' || status === 'accounts')}
     <nav class="trail" aria-label={t('Sections','Разделы')}>
@@ -476,7 +477,9 @@
     <p role="alert">{t('Unavailable. Check your session and access.', 'Недоступно. Проверьте сеанс и права доступа.')}</p>
     <button class="btn preset-outlined" onclick={() => load()}>{t('Retry','Повторить')}</button>
   {:else if status === 'loading' || !active}
-    <p role="status">{t('Loading…','Загрузка…')}</p>
+    <div data-loading class="flex justify-center py-8">
+      <LoaderCircle aria-hidden="true" class="motion-safe:animate-spin" size={24}/>
+    </div>
   {:else if status === 'portal' && Wiki && campaign && wiki}
     <Wiki {t} {visits} {campaign} {wiki} {api} {boardPath} {dossier} signal={active.signal} {denied} bind:editing bind:workspace bind:viewHref {utilities} />
   {:else if status !== 'ready'}
@@ -539,7 +542,7 @@
             if(mobile.current) catalog?.showModal();
             else if(zoom){zoom=false;fold=false}
             else fold=!fold;
-          }}><PanelLeft size={18}/><span class="touch">{t('Catalog','Каталог')}</span></Tip>
+          }}><PanelLeft size={18}/></Tip>
       {/snippet}
       {#snippet heading()}
         {#if mobile.current}<div class="tools">{@render utilities()}</div>{/if}
